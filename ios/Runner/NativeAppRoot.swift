@@ -1671,7 +1671,7 @@ final class NativeAppModel {
         guard isRelayBroadcasting else { return }
         latestRelayFrameMetadata = MonitorRelayFrameMetadata(
             timecode: frame.timecode,
-            isRecording: frame.isRecording,
+            isRecording: frame.isRecording ?? isRecording,
             focus: frame.focus.map { focus in
                 MonitorRelayFrameMetadata.Focus(
                     coordinateWidth: focus.coordinateWidth,
@@ -2601,6 +2601,13 @@ final class NativeAppModel {
     /// When the app last sent a record start/stop, so the camera-authoritative record state (from the
     /// live-view header) doesn't fight the optimistic flip while the body catches up.
     @ObservationIgnored private var appRecordCommandAt: Date?
+    /// False once a live-view header arrives without record state: first-generation bodies (Z 5,
+    /// Z 6, Z 7, Z 50) send a 512-byte header that has none (OPENZCINE-IOS-1V). Their record state
+    /// comes from the record events and, when none arrives, from the camera's OK to the command.
+    @ObservationIgnored private var liveHeaderReportsRecording = true
+    /// Whether a record event (0xC10A / 0xC108 / 0xC105) arrived since the app queued its last
+    /// record command. Such an event outranks the command's OK reply.
+    @ObservationIgnored private var recordEventSinceCommand = false
     /// Apple Watch companion relay. The phone owns the PTP session and forwards a downscaled feed +
     /// state snapshot to the watch, relaying a Record toggle back. Foreground-only; no-ops when no
     /// watch is paired/reachable.
@@ -2727,7 +2734,9 @@ final class NativeAppModel {
         mediaFetchInProgress ? mediaProducer?.service.listedCount ?? 0 : 0
     }
     /// Per-clip download progress (`clip.id` → 0…1) while a clip streams from the camera.
-    var mediaDownloadProgress: [String: Double] = [:]
+    let mediaDownloadProgress = MediaDownloadProgressBoard()
+    /// Gallery cells' on-disk byte counts, one file read per clip until its bytes change.
+    let mediaClipDiskSizes = MediaClipDiskSizes()
     /// Per-clip download speed while a clip streams from the camera (OpenCine's one rate source,
     /// the same the shared library feeds for its own transfers).
     @ObservationIgnored let mediaDownloadRates = MonitorTransferRates<String>()
@@ -7224,7 +7233,10 @@ final class NativeAppModel {
             let usbTransport = USBCameraTransport(device: device)
             do {
                 try requireCurrent()
-                try await usbTransport.open()
+                // The USB handshake's whole budget: ImageCaptureCore answers the open only after
+                // reading the card, and a full card takes longer than the open's old 30 s
+                // (OPENZCINE-IOS-16). The phase watchdog still bounds the attempt.
+                try await usbTransport.open(timeout: CameraConnectionTimeout.usbSessionOpen)
                 try requireCurrent()
             } catch {
                 scanTicker.cancel()
@@ -7260,7 +7272,8 @@ final class NativeAppModel {
                 let retryTransport = USBCameraTransport(device: device)
                 do {
                     try requireCurrent()
-                    try await retryTransport.open(recycleFirst: true)
+                    try await retryTransport.open(
+                        timeout: CameraConnectionTimeout.usbSessionOpen, recycleFirst: true)
                     try requireCurrent()
                 } catch let openError {
                     retryTransport.close()
@@ -8396,6 +8409,7 @@ final class NativeAppModel {
                 if event.eventCode == .captureComplete || event.eventCode == .objectAdded {
                     handleBodyFiredCapture(session: session)
                 } else if event.eventCode == .movieRecordInterrupted {
+                    recordEventSinceCommand = true
                     gyroCapture.receive(.recording(false, at: ProcessInfo.processInfo.systemUptime))
                     applyCameraRecordState(isRecording: false, force: true)
                     let error =
@@ -8404,6 +8418,7 @@ final class NativeAppModel {
                     showMonitorNotice("Recording was interrupted by the camera (error \(error)).")
                     await refreshWarningStatus(session: session)
                 } else if let recordState = event.inferredRecordState {
+                    recordEventSinceCommand = true
                     applyCameraRecordState(isRecording: recordState == .recording)
                 } else {
                     noteCameraAnnouncedPropertyChange(event)
@@ -8440,6 +8455,7 @@ final class NativeAppModel {
                 gyroCapture.receive(.recording(false, at: ProcessInfo.processInfo.systemUptime))
             }
             if let state = event.inferredRecordState {
+                recordEventSinceCommand = true
                 applyCameraRecordState(isRecording: state == .recording)
             }
         case .devicePropChanged:
@@ -8664,9 +8680,11 @@ final class NativeAppModel {
             captureRelayFrameMetadata(frame)
             broadcastRelayFrame(image: cleanFrame)
             let watchEffects = image === cleanFrame ? liveImageEffects : nil
+            // A first-generation header carries neither: no timecode, and the current record state.
             watchRelay.ingestFrame(
-                image: image, applying: watchEffects, timecode: frame.timecode,
-                isRecording: frame.isRecording)
+                image: image, applying: watchEffects,
+                timecode: frame.timecode ?? Self.noHeaderTimecode,
+                isRecording: frame.isRecording ?? isRecording)
             sampleScopesIfDue(clean: cleanFrame) { [weak self] in self?.cameraSession === session }
         }
         incident?.published()
@@ -9227,7 +9245,11 @@ final class NativeAppModel {
         // flight or briefly after one was sent so the optimistic flip isn't undone before the safe
         // point runs (and while the body catches up).
         // Observed at arrival: decoding must not replay an older REC report after a newer event.
-        applyCameraRecordState(isRecording: frame.isRecording, observeGyro: false)
+        // A first-generation header has no record state: that is unknown, never standby, so it
+        // leaves the button and the reported state alone (OPENZCINE-IOS-1V).
+        liveHeaderReportsRecording = frame.isRecording != nil
+        guard let recording = frame.isRecording else { return }
+        applyCameraRecordState(isRecording: recording, observeGyro: false)
     }
 
     /// Applies camera-authoritative record state from the live-view header or async PTP events.
@@ -9546,7 +9568,12 @@ final class NativeAppModel {
     }
 
     /// Constant camera-header TC sync — every live-view frame updates the hero readout.
-    private func applyLiveViewHeaderTimecode(_ timecode: Timecode) {
+    /// The clock a header without one shows: off, never a frozen or zero running clock.
+    private static let noHeaderTimecode = Timecode(
+        on: false, hour: 0, minute: 0, second: 0, frame: 0)
+
+    private func applyLiveViewHeaderTimecode(_ reported: Timecode?) {
+        let timecode = reported ?? Self.noHeaderTimecode
         if timecode != liveTimecode { liveTimecode = timecode }
         if timecode.on != cameraReportsTimecode { cameraReportsTimecode = timecode.on }
     }
@@ -11543,6 +11570,7 @@ final class NativeAppModel {
                     return false
                 }
                 self.mediaClipStore.purgeClip(cameraID: clip.cameraID, filename: clip.filename)
+                self.mediaClipDiskSizes.forget(clip.id)
                 return true
             },
             finish: { [weak self] in
@@ -13987,14 +14015,20 @@ extension NativeAppModel {
                 guard let self, monitorRuntime === runtime else { return }
                 isRecording = start
                 pendingRecordToggle = true
+                recordEventSinceCommand = false
                 appRecordCommandAt = Date()
                 cameraState = cameraState.updating(recordState: start ? .recording : .standby)
                 publishWatchState()
             }
-            runtime.onRecordCommand = { [weak self, weak runtime] _, accepted in
+            runtime.onRecordCommand = { [weak self, weak runtime] start, accepted in
                 guard let self, monitorRuntime === runtime else { return }
                 pendingRecordToggle = false
                 appRecordCommandAt = Date()
+                if accepted, !liveHeaderReportsRecording, !recordEventSinceCommand {
+                    // A first-generation body's header never reports the take, and no record
+                    // event came: the camera's OK is its report, so the next press stops.
+                    applyCameraRecordState(isRecording: start, force: true)
+                }
                 if accepted {
                     applyThermalStreamStepDownIfNeeded()
                 } else if let reportedRecording {
@@ -14973,6 +15007,9 @@ extension NativeAppModel {
 
     /// Reloads the library list from the on-disk cache + index for the active browser bucket.
     func refreshMediaClips() {
+        // The library is read from disk again, and so is every cell's file (a cache clear, an
+        // import or a delete changed them).
+        mediaClipDiskSizes.forgetAll()
         let bucket = mediaBrowserSource == .camera ? mediaBucketID : MediaClipStore.localBucketID
         let rows: [MediaClip]
         if !isConnected, mediaBrowserSource == .camera {
@@ -15157,8 +15194,19 @@ extension NativeAppModel {
                 cameraID: clip.cameraID, filename: clip.filename)
         else { return false }
         // One stat(2): playback asks this on every body pass (see MediaFileFacts).
-        guard let facts = MediaFileFacts.read(url.path, followingLinks: true) else { return false }
-        let onDisk = facts.size
+        return Self.isDownloaded(
+            clip, onDisk: MediaFileFacts.read(url.path, followingLinks: true)?.size)
+    }
+
+    /// `isClipDownloaded` for gallery cells: the clip's file is read once and the answer kept
+    /// until its bytes change (OPENZCINE-IOS-1W).
+    func isGalleryClipDownloaded(_ clip: MediaClip) -> Bool {
+        Self.isDownloaded(clip, onDisk: mediaClipDiskSizes.size(of: clip, in: mediaClipStore))
+    }
+
+    /// Whether `onDisk` cached bytes (nil: no file) are the whole clip.
+    static func isDownloaded(_ clip: MediaClip, onDisk: UInt64?) -> Bool {
+        guard let onDisk else { return false }
         // A local-only legacy row can use the existing nonempty-file fact without claiming a
         // camera extent. Active unknown/sentinel objects cannot establish transfer completion.
         if clip.sizeBytes == 0 {
@@ -15228,19 +15276,15 @@ extension NativeAppModel {
         clipStreamClipID == clip.id && mediaDownloadProgress[clip.id] != nil
     }
 
-    /// Byte-fraction of this clip cached locally (0…1), or `nil` when fully cached or unknown.
-    /// During an active camera stream prefers the live `mediaDownloadProgress` value; otherwise
-    /// derives from on-disk size so partially cached clips show buffer state before resuming.
-    func clipBufferedFraction(_ clip: MediaClip) -> Double? {
+    /// Byte-fraction of this clip cached locally (0…1) from `onDisk` cached bytes, or `nil` when
+    /// fully cached, not cached or of unknown size, so a partly cached clip shows its buffer state
+    /// before its stream resumes.
+    static func bufferedFraction(_ clip: MediaClip, onDisk: UInt64?) -> Double? {
         let total = clip.sizeBytes
         guard total > 0 else { return nil }
-        let cached = mediaClipStore.cachedByteCount(
-            cameraID: clip.cameraID, filename: clip.filename)
+        let cached = onDisk ?? 0
         if cached >= total { return nil }
         let byteFraction = min(1.0, Double(cached) / Double(total))
-        if let live = mediaDownloadProgress[clip.id] {
-            return min(1.0, max(byteFraction, live))
-        }
         return byteFraction > 0 ? byteFraction : nil
     }
 
@@ -15379,19 +15423,19 @@ extension NativeAppModel {
                     mediaDownloadRates.record(clip.id, totalBytes: offset)
                 })
             if Task.isCancelled {
-                mediaDownloadProgress[clip.id] = nil
+                endClipProgress(clip.id)
                 return
             }
-            mediaDownloadProgress[clip.id] = nil
+            endClipProgress(clip.id)
             mediaLibraryLogger.info(
                 "streamed \(clip.filename, privacy: .private(mask: .hash)) (\(offset, privacy: .public) bytes)"
             )
         } catch {
             if Task.isCancelled {
-                mediaDownloadProgress[clip.id] = nil
+                endClipProgress(clip.id)
                 return
             }
-            mediaDownloadProgress[clip.id] = nil
+            endClipProgress(clip.id)
             if NativeCameraSessionError.isLinkFailure(error) {
                 mediaStreamsLostCamera.insert(clip.id)
             }
@@ -15400,6 +15444,13 @@ extension NativeAppModel {
             )
         }
         refreshMediaClips()
+    }
+
+    /// A clip's stream ended and its cached bytes changed: the next cell render reads its file
+    /// again, then the reading ends (which re-renders that clip's cell).
+    private func endClipProgress(_ clipID: String) {
+        mediaClipDiskSizes.forget(clipID)
+        mediaDownloadProgress[clipID] = nil
     }
 
     /// Downloads a clip into the local cache and reports whether it's fully on disk. Awaits the
