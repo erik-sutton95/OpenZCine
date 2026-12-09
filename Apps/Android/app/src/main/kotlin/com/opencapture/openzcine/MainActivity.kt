@@ -550,7 +550,8 @@ class MainActivity : ComponentActivity() {
                 val monitorNote = remember { mutableStateOf<String?>(null) }
                 val shell = remember(camerasModel, connectionScope) {
                     ShellModel(camerasModel, MonitorControlModel(connectionScope)).also {
-                        camerasModel.onConnected = { camera -> it.present(shellSessions.cameraForMonitor(camera)) }
+                        val present = camerasModel.onConnected
+                        camerasModel.onConnected = { camera -> present(shellSessions.cameraForMonitor(camera)) }
                         it.control.onNote = { note -> monitorNote.value = note }
                         if (pairingScript != null) it.beginPairing()
                         if (debugInitialSettingsTab != null) it.open(ShellModel.Cover.SETTINGS)
