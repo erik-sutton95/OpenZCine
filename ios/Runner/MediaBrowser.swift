@@ -826,8 +826,9 @@ struct MediaPhotoViewer: View {
     }
     private func burstDeletionMessage(_ targets: [MediaClip]) -> String {
         let plan = model.deletionPlan(for: targets)
+        let files = plan.fileCount > targets.count ? " (\(plan.fileCount) files)" : ""
         var message =
-            "Delete this burst of \(targets.count) frames? This removes every frame in the series from the card."
+            "Delete this burst of \(targets.count) frames\(files)? This removes every frame in the series from the card."
         if plan.pairCount > 0 {
             message += " Both the RAW and JPEG files of each pair are removed."
         }

@@ -11549,6 +11549,14 @@ final class NativeAppModel {
         /// Shots whose copy also lives on the other card (backup recording) — deleting the
         /// shot clears both cards.
         let backupCount: Int
+
+        /// Captures (shots) the request removes: each requested clip the plan did not already
+        /// take along as another shot's RAW or master. A RAW+JPEG pair is one capture.
+        var captureCount: Int { targets.count - pairCount - masterCount }
+
+        /// Files removed: one per card copy of every target (a backup row holds one per card),
+        /// and one for a phone-only row. Android `NikonMediaDeletionPlan.fileCount`.
+        var fileCount: Int { targets.reduce(0) { $0 + max(1, $1.allLocations.count) } }
     }
 
     /// Same-stem camera masters (`.R3D` / `.NEV`) on the same card as a playable proxy — the
@@ -11604,21 +11612,26 @@ final class NativeAppModel {
     }
 
     /// Destructive-confirmation copy for a deletion, naming only what this request actually
-    /// removes: still wording for stills, master wording for proxies with hidden masters, and
-    /// the cross-card note only when backup copies really exist.
+    /// removes: the exact captures and files, still wording for stills, master wording for
+    /// proxies with hidden masters, and the cross-card note only when backup copies really
+    /// exist. Android `deleteConfirmationMessage` says the same.
     func deletionConfirmMessage(for clips: [MediaClip]) -> String {
         deletionConfirmMessage(for: clips, plan: deletionPlan(for: clips))
     }
 
     func deletionConfirmMessage(for clips: [MediaClip], plan: DeletionPlan) -> String {
         var message: String
+        let files = plan.fileCount == 1 ? "1 file" : "\(plan.fileCount) files"
         if clips.count == 1, let only = clips.first {
+            let subject = only.mediaKind == .photo ? "this photo" : only.filename
             message =
-                only.mediaKind == .photo
-                ? "Delete this photo from the camera card?"
-                : "Delete \(only.filename) from the camera card?"
+                plan.fileCount > 1
+                ? "Delete \(subject) (\(files)) from the camera card?"
+                : "Delete \(subject) from the camera card?"
         } else {
-            message = "Delete \(clips.count) items from the camera card?"
+            let captures =
+                plan.captureCount == 1 ? "1 capture" : "\(plan.captureCount) captures"
+            message = "Delete \(captures) (\(files)) from the camera card?"
         }
         if plan.pairCount > 0 {
             message += " Both the RAW and JPEG files of a pair are removed."

@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed: the delete confirmation counts captures and files
+
+- iOS and Android: the confirmation before deleting from the camera card states the exact number of
+  captures and files, for example "Delete 12 captures (19 files) from the camera card?". A RAW+JPEG
+  pair is one capture and two files; a proxy's hidden camera master and a backup copy on the other
+  card count as files too. A single item names its file count when it removes more than one
+  (OpenCine #442).
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of
