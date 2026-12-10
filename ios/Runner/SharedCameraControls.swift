@@ -60,6 +60,9 @@ extension NativeAppModel: SessionRecoveryHost {
     /// A Nikon body drops its session when another device scans for cameras, so a paused drop
     /// storm names that as the likely cause.
     var recoveryDropSuspect: SessionDropSuspect? { .otherDeviceScanning }
+
+    /// The camera is still rolling (#429): the card says the take is safe.
+    var recoveryCameraRecording: Bool { sessionRecoveryCameraRecording }
 }
 
 /// The shared live chrome reads the monitor's palette.

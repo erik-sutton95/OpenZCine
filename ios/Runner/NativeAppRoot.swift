@@ -1007,6 +1007,19 @@ final class NativeAppModel {
     /// views — the timer that was supposed to reveal the card could never start, which left a
     /// stalled attempt 1 as a permanent RECOV chip with no card and no way out.
     private(set) var sessionRecoveryCardGraceElapsed = false
+    /// The camera is still rolling as far as recovery knows (#429): it reported recording when
+    /// the link dropped, or refused the reconnect because it records. The card says the take is safe.
+    private(set) var sessionRecoveryCameraRecording = false
+    /// The record state the camera last reported. `reportedRecording` returns to unknown when the
+    /// link drops, so the drop reads this instead.
+    @ObservationIgnored private var lastReportedRecording = false
+    /// The camera was recording when the link dropped (#429), for the recovery copy.
+    @ObservationIgnored private var recoveryRecordingAtDrop = false
+    /// The last recovery attempt's OpenSession was refused because the body records (#429).
+    @ObservationIgnored private var recoveryRefusedWhileRecording = false
+    /// The app left while the camera recorded: the first record state after return decides
+    /// whether the operator is told the take runs on (#429).
+    @ObservationIgnored private var stillRecordingNoticePending = false
     /// Last dialled / connected host. Empty until a real address is known — never a guessed IP.
     var cameraHost = ""
     var connectionMessage = "Join your camera's Wi‑Fi network, then come back here to connect."
@@ -4569,6 +4582,8 @@ final class NativeAppModel {
                         $0.host == PTPIPPairedHosts.normalizedHost(session.identity.host)
                     }
                 )
+                // A new session reports its own record state; never carry the last one's (#429).
+                lastReportedRecording = false
                 logConnection(
                     "connected host=\(session.identity.host) pairing=\(requestedPairing) summary=\(session.identity.establishmentSummary)"
                 )
@@ -4581,6 +4596,8 @@ final class NativeAppModel {
                 // already abandoned; don't overwrite the current connection state or message.
                 guard let self, self.connectionGeneration == generation else { return }
                 lastConnectError = error
+                // A body recording a movie refuses OpenSession until the take ends (#429).
+                recoveryRefusedWhileRecording = NativeCameraSessionError.isCameraRecording(error)
                 let acceptedPairing = acceptedPairingForCurrentAttempt
                 if acceptedPairing {
                     savePendingPairingCamera()
@@ -4870,8 +4887,14 @@ final class NativeAppModel {
             }
             return
         }
+        let leftRecording = reportedRecording == true
+        let cameraName = connectionProgressDeviceName
         disconnectCameraSession(resetConnection: true)
         startDiscoveryLoop(resetResults: false)
+        // Closing never stops a take (#429): say so where the operator lands.
+        if leftRecording {
+            connectionMessage = SessionRecoveryCopy.stillRecordingNotice(deviceName: cameraName)
+        }
     }
 
     // MARK: - Multiview
@@ -5670,7 +5693,20 @@ final class NativeAppModel {
     }
     /// Recording as the CAMERA last reported it (live-view header or record events), apart from
     /// the optimistic `isRecording` the button shows. `nil` until the body says.
-    @ObservationIgnored private var reportedRecording: Bool?
+    @ObservationIgnored private var reportedRecording: Bool? {
+        didSet {
+            guard let reportedRecording else { return }
+            lastReportedRecording = reportedRecording
+            if stillRecordingNoticePending {
+                stillRecordingNoticePending = false
+                if reportedRecording {
+                    showMonitorNotice(
+                        SessionRecoveryCopy.stillRecordingNotice(
+                            deviceName: connectionProgressDeviceName))
+                }
+            }
+        }
+    }
     /// Property values exactly as read from the camera. `cameraPropertySnapshot` also carries the
     /// pickers' optimistic bytes; the seam reports only these.
     @ObservationIgnored private var reportedPropertySnapshot = PTPCameraPropertySnapshot()
@@ -7684,6 +7720,7 @@ final class NativeAppModel {
             }
         #endif
         cameraHost = host
+        recoveryRefusedWhileRecording = false
         connectToCamera(preservingMonitorSurface: true)
     }
 
@@ -7703,7 +7740,10 @@ final class NativeAppModel {
         return .init(
             ownsConnection: true,
             progress: establishing || hasControlSession ? .running : .failed,
-            sourceAt: picture.sourceAt, presentedAt: picture.presentedAt)
+            sourceAt: picture.sourceAt, presentedAt: picture.presentedAt,
+            cameraRecording: recoveryRecordingAtDrop,
+            refusedWhileRecording: !establishing && !hasControlSession
+                && recoveryRefusedWhileRecording)
     }
 
     private func cleanUpRecovery(
@@ -7711,6 +7751,8 @@ final class NativeAppModel {
     ) {
         switch kind {
         case .initialDrop:
+            recoveryRecordingAtDrop = lastReportedRecording
+            recoveryRefusedWhileRecording = false
             connection = .reconnecting
             isStreamRecovering = true
             applyLinkChip()
@@ -7739,6 +7781,9 @@ final class NativeAppModel {
         if previous != snapshot.state { sessionRecovery = snapshot.state }
         if sessionRecoveryCardGraceElapsed != snapshot.cardGraceElapsed {
             sessionRecoveryCardGraceElapsed = snapshot.cardGraceElapsed
+        }
+        if sessionRecoveryCameraRecording != snapshot.cameraRecording {
+            sessionRecoveryCameraRecording = snapshot.cameraRecording
         }
         guard fromEpisode, previous != snapshot.state else { return }
         switch snapshot.state {
@@ -7842,6 +7887,7 @@ final class NativeAppModel {
         relayRecoveryHeartbeatTask = nil
         // A painted state (`forceSessionRecoveryState`) never reached the episode.
         sessionRecoveryCardGraceElapsed = false
+        sessionRecoveryCameraRecording = false
         sessionRecovery = .idle
     }
 
@@ -8728,11 +8774,21 @@ final class NativeAppModel {
         cancelThumbnailWork(resumingWaiters: false)
         // Best-effort: also tell the camera to drop live view (saves its battery/thermal). Tracked so
         // a quick foreground return waits for it before restarting; iOS may suspend us before it
-        // completes, which is harmless.
+        // completes, which is harmless. Never mid-take (#429): the field report says EndLiveView
+        // while recording can freeze the body's own monitor, so the session and the body's live
+        // view stay as they are and the operator hears on return whether the take still runs.
+        let endsBodyLiveView = Self.backgroundEndsBodyLiveView(reportedRecording: reportedRecording)
+        stillRecordingNoticePending = !endsBodyLiveView
         backgroundStopTask = Task {
             await pumpRetirement?.value
+            guard endsBodyLiveView else { return }
             await session.stopLiveView()
         }
+    }
+
+    /// Whether backgrounding sends EndLiveView: not while the camera reports recording (#429).
+    nonisolated static func backgroundEndsBodyLiveView(reportedRecording: Bool?) -> Bool {
+        reportedRecording != true
     }
 
     /// Pauses both an admitted cursor and an open request that has not returned a binding yet.

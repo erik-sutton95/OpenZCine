@@ -1,7 +1,10 @@
 New and changed
 
 - The red recording border is back on the monitor. Settings > Display > Panel > Recording Border turns it off; it is on by default.
+- Losing the camera mid-take no longer looks like a failure: the monitor says "Connection lost while recording. Camera still rolling." and reconnects when the take ends. Leaving the app while recording keeps the camera's own picture running and tells you on return that it is still recording.
 
 What to test
 
 - Start a take from the phone and from the camera: a red frame should surround the monitor while the camera records and clear when it stops. Turn Recording Border off and check the frame stays away.
+- While recording, walk out of Wi-Fi range or switch the camera Wi-Fi off and on: the card should say the camera is still rolling, and the picture should come back once you stop the take on the camera.
+- While recording, swipe to the home screen for a few seconds and come back: the camera keeps recording and the monitor says it is still recording.
