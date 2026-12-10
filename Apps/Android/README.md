@@ -361,3 +361,7 @@ edge-to-edge runtime theme. Do not replace either raster with an Android-specifi
   insertion fails, its pending row is deleted, and a retry through the same screen can succeed. The
   release harness ignores this extra.
 - **Local SDK:** put `sdk.dir=<your Android SDK path>` in `Apps/Android/local.properties` (gitignored).
+  Every module compiles against API 37.1 (`androidCompileSdk` and `androidCompileSdkMinor` in
+  `gradle/libs.versions.toml`), which Compose 1.13 and OpenCine's Android libraries require: install
+  it with `sdkmanager "platforms;android-37.1"` or let Gradle install it after accepting the SDK
+  licenses. `targetSdk` is unchanged.
