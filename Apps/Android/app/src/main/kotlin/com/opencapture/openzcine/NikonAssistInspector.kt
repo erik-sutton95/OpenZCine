@@ -170,9 +170,10 @@ internal fun NikonLutOptions(
         ), embedded = !includesComparison, message = feedback,
         footer = if (includesComparison) ({
             LUTSplitComparisonBar(shared.splitComparison, shared.splitVertical,
-                lutExposureStops = null,
+                lutExposureStops = shared.lutExposureStops,
                 onToggleSplit = { shared.setSplitComparison(!shared.splitComparison) },
-                onSplitVertical = { shared.setSplitComparison(true, it) })
+                onSplitVertical = { shared.setSplitComparison(true, it) },
+                onExposure = shared::updateLutExposure)
         }) else null,
     )
 }

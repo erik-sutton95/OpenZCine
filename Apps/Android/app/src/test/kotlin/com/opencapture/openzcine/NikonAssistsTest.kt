@@ -90,21 +90,22 @@ class NikonAssistsTest {
     @Test
     fun `lut toggles on with the recording's own look and off again`() {
         val state = restore()
-        assertFalse(state.shared.isOn(MonitorAssistTool.LUT))
-        state.shared.toggle(MonitorAssistTool.LUT)
-        // #426: a fresh install follows the recording, N-Log until the body reports otherwise.
+        // #448: the preview starts on. #426: a fresh install follows the recording, N-Log until
+        // the body reports otherwise.
+        assertTrue(state.shared.isOn(MonitorAssistTool.LUT))
         assertTrue(state.followsRecording)
         assertEquals(FeedLutSelection.BuiltIn(FeedLut.NLOG_709), state.live.lut)
         state.shared.toggle(MonitorAssistTool.LUT)
         assertNull(state.live.lut)
         assertTrue(state.live.isIdentity)
+        state.shared.toggle(MonitorAssistTool.LUT)
+        assertEquals(FeedLutSelection.BuiltIn(FeedLut.NLOG_709), state.live.lut)
     }
 
     /** #426. iOS `testMonitoringLUTFollowsTheReportedRecording`. */
     @Test
     fun `a following lut reads the recording and a pick holds on every recording`() {
         val state = restore()
-        state.shared.toggle(MonitorAssistTool.LUT)
         val red = requireNotNull(StoredLutSelection.fromPersisted("RED", "red-000000000002.cube"))
         for ((tone, expected) in listOf(
             "SDR" to null, "HLG" to null, "N-Log" to FeedLutSelection.BuiltIn(FeedLut.NLOG_709),
@@ -192,6 +193,7 @@ class NikonAssistsTest {
     fun `audio meter toggle persists independently of image assists and scopes`() {
         val state = restore()
         assertFalse(state.shared.isOn(MonitorAssistTool.AUDIO))
+        state.shared.toggle(MonitorAssistTool.LUT) // the fresh LUT preview off, so only audio is on
         state.shared.toggle(MonitorAssistTool.AUDIO)
         val restored = restore()
         assertTrue(restored.shared.isOn(MonitorAssistTool.AUDIO))
@@ -351,13 +353,46 @@ class NikonAssistsTest {
     }
 
     @Test
-    fun `fresh installs take the Nikon zebra and compensation defaults with the look off`() {
+    fun `fresh installs take the Nikon zebra and compensation defaults with the look on`() {
         // ZAA-227 / ZAA-228: Z shipped 100 IRE highlight zebras and a quarter stop of crush/clip
         // tolerance on both platforms; the shared 99 / 0 are Pocket's.
         val state = restore().shared
         assertEquals(100.0, state.zebraHighlightIRE)
         assertEquals(MonitorCrushClipCompensation.QUARTER, state.crushClipCompensation)
+        assertTrue(state.isOn(MonitorAssistTool.LUT))
+    }
+
+    @Test
+    fun `a fresh install starts with the LUT preview on and an operator's off survives`() {
+        // S02-001 (#448; iOS testAFreshInstallStartsWithTheLUTPreviewOn): a log body's first
+        // picture is graded. The preview is phone side only.
+        val state = restore().shared
+        assertEquals(setOf(MonitorAssistTool.LUT), MonitorAssistTool.entries.filter(state::isOn).toSet())
+        state.toggle(MonitorAssistTool.LUT)
+        assertFalse(restore().shared.isOn(MonitorAssistTool.LUT))
+    }
+
+    @Test
+    fun `an old install's saved effect list keeps its LUT off`() {
+        assist.edit().putString("tokens", "peaking").apply()
+        val state = restore().shared
+        assertTrue(state.isOn(MonitorAssistTool.PEAK))
         assertFalse(state.isOn(MonitorAssistTool.LUT))
+    }
+
+    @Test
+    fun `Match Exposure rides the look it pulls and nothing else`() {
+        // S02-015 (#448; iOS testMatchExposureReachesEveryLookInTheRecordingCurve).
+        val state = restore()
+        assertEquals(0.0, state.live.lutExposureStops)
+        state.shared.updateLutExposure(-1.0)
+        assertEquals(-1.0, state.live.lutExposureStops)
+        state.shared.togglePlayback(MonitorAssistTool.LUT)
+        assertEquals(-1.0, state.feedEffects(state.shared::isPlaybackVisible).lutExposureStops)
+        state.shared.toggle(MonitorAssistTool.LUT)
+        assertNull(state.live.lut)
+        assertEquals(0.0, state.live.lutExposureStops, "no LUT, nothing to pull")
+        assertEquals(-1.0, restore().shared.lutExposureStops)
     }
 
     @Test
@@ -371,7 +406,8 @@ class NikonAssistsTest {
         val restored = restore().shared
         for (tool in listOf(MonitorAssistTool.LUT, MonitorAssistTool.WAVE, MonitorAssistTool.AUDIO, MonitorAssistTool.GUIDES)) {
             assertTrue(restored.isPlaybackVisible(tool), tool.name)
-            assertFalse(restored.isOn(tool), tool.name)
+            // Live keeps its own set: only the fresh LUT preview (#448).
+            assertEquals(tool == MonitorAssistTool.LUT, restored.isOn(tool), tool.name)
         }
     }
 
@@ -482,7 +518,7 @@ class NikonAssistsTest {
     @Test
     fun `fresh installs start from the shared assist defaults`() {
         val state = restore().shared
-        for (tool in MonitorAssistTool.entries) assertFalse(state.isOn(tool), tool.name)
+        for (tool in MonitorAssistTool.entries - MonitorAssistTool.LUT) assertFalse(state.isOn(tool), tool.name)
         assertTrue(state.gridThirds)
         assertFalse(state.gridPhi)
         assertFalse(state.gridDiagonal)

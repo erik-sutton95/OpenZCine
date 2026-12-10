@@ -28,12 +28,7 @@ data class ExposureAssistMapping(
 ) {
     /** The shared monitor transfer naming this curve, which every shared assist reads (Swift `monitorTransfer`). */
     val transfer: MonitorTransfer
-        get() = when (curveOrdinal) {
-            ExposureCurveOrdinals.NIKON_NLOG -> MonitorTransfer.NLOG
-            ExposureCurveOrdinals.RED_LOG3G10 -> MonitorTransfer.LOG3G10
-            ExposureCurveOrdinals.HLG -> MonitorTransfer.HDR
-            else -> MonitorTransfer.SRGB
-        }
+        get() = exposureCurveTransfer(curveOrdinal)
 
     /** The camera's clip on the shared 0...255 tap axis: the ceiling the shared assists take. */
     val clipByte: Int get() = clipNative.roundToInt().coerceIn(1, 255)
@@ -335,3 +330,12 @@ fun zebraMonitorPercent(
 /** Highest canonical zebra percent: code 255 for the highlight, the 0 to 100 axis otherwise. */
 internal fun zebraPercentCeiling(highlight: Boolean): Float =
     if (highlight) ScopeDisplayScale.ZEBRA_HIGHLIGHT_CEILING_PERCENT.toFloat() else 100f
+
+/** The shared monitor transfer naming a Swift exposure curve ordinal (Swift `monitorTransfer`). */
+internal fun exposureCurveTransfer(curveOrdinal: Int): MonitorTransfer =
+    when (curveOrdinal) {
+        ExposureCurveOrdinals.NIKON_NLOG -> MonitorTransfer.NLOG
+        ExposureCurveOrdinals.RED_LOG3G10 -> MonitorTransfer.LOG3G10
+        ExposureCurveOrdinals.HLG -> MonitorTransfer.HDR
+        else -> MonitorTransfer.SRGB
+    }

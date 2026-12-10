@@ -226,6 +226,8 @@ data class FeedEffects(
     /** The operator's 50/50 comparison choice, carried even while there is no LUT to apply it to. */
     val splitComparison: FeedSplitOrientation? = null,
     val falseColorRec709: Boolean = false,
+    /** Match Exposure (#448): the snapped pull before [lut], in the recording curve. 0 with no LUT. */
+    val lutExposureStops: Double = 0.0,
 ) {
     /**
      * The comparison actually rendered. Derived rather than stored so it can never outlive the
