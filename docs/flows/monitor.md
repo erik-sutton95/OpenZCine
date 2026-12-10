@@ -164,10 +164,13 @@ flowchart TD
 ### MONITOR-12 — REC border tally
 
 - **Status:** shipped
-- **Screen:** Red stroke border on the physical-screen layer (bezel to bezel), shadow glow.
-- **Code:** `RecordingBorderModule` in `MonitorExperience.swift`.
-- **Detail:** Shown when `cameraState.recordState == .recording` (camera-authoritative, including
-  body-side record start).
+- **Screen:** Red stroke border on the physical-screen layer (bezel to bezel), shadow glow and a
+  slow pulse. Settings > Display > Panel > Recording Border turns it off (on by default).
+- **Code:** OpenCine `MonitorRecordingBorder`, mounted by the shared `MonitorScreen` under
+  `MonitorOperatorLiveSurface` (iOS and Android); the switch is the display owner's
+  `recordingBorder`, stored under `monitorDisplay.recordingBorder.v1`.
+- **Detail:** Follows the header's record state: the camera's report (including body-side record
+  start), or what a relay viewer or the demo forwards.
 - 📝 Notes:
 
 ### MONITOR-05 — Capture pickers
