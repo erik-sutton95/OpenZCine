@@ -1,6 +1,10 @@
 New and changed
 
-- The red recording border is back on the monitor. Settings > Display > Panel > Recording Border turns it off; it is on by default.
+- Settings > Display > Panel > Recording Border turns the red recording frame on or off. It is on by default.
+
+Fixes
+
+- The red recording border shows again around the monitor while the camera records.
 
 What to test
 
