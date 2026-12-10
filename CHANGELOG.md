@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed: Android rotation with Operator Setup open
+
+- Android: the app no longer closes when the phone rotates with Operator Setup open.
+
 ### Fixed: camera presets on older saved setups
 
 - iOS and Android: saving and recalling camera presets now works on older saved setups. The
