@@ -13601,19 +13601,18 @@ final class NativeAppModel {
             selectedFileName == lut.fileName
         else { return }
 
-        switch category {
-        case .builtIn:
-            assistConfiguration.selectedLUT = .builtIn(.log3G10Rec709)
-        case .red:
-            assistConfiguration.selectedLUT =
-                LUTLibraryIndex.defaultRedLUT(from: redLUTs)
-                .map { .stored(category: .red, fileName: $0.fileName) }
-                ?? .builtIn(.log3G10Rec709)
-        case .custom:
-            assistConfiguration.selectedLUT =
-                customLUTs.first
-                .map { .stored(category: .custom, fileName: $0.fileName) }
-                ?? .builtIn(.log3G10Rec709)
+        // A deleted pick moves to the next look in its library, and with none left returns the
+        // LUT to the recording's own conversion (#426), not to a Log3G10 look that only fits R3D NE.
+        let next: StoredCustomLUT? =
+            switch category {
+            case .builtIn: nil
+            case .red: LUTLibraryIndex.defaultRedLUT(from: redLUTs)
+            case .custom: customLUTs.first
+            }
+        if let next {
+            assistConfiguration.selectedLUT = .stored(category: category, fileName: next.fileName)
+        } else {
+            assistConfiguration.lutFollowsRecording = true
         }
     }
 
@@ -13643,8 +13642,11 @@ final class NativeAppModel {
                 forKey: LUTSelection.stored(category: .red, fileName: lut.fileName).cacheKey)
         }
         refreshRedLUTs()
-        if let chosen = LUTLibraryIndex.defaultRedLUT(from: stored) {
-            assistConfiguration.selectedLUT = .stored(category: .red, fileName: chosen.fileName)
+        // The pack's default preset is the Log3G10 look a following LUT uses (#426): an R3D NE
+        // recording shows it at once, an N-Log one keeps its own conversion (RED's presets read
+        // Log3G10 only). Picking a preset by hand still works from the picker.
+        if LUTLibraryIndex.defaultRedLUT(from: stored) != nil {
+            assistConfiguration.lutFollowsRecording = true
             setAssist(.lut, visible: true)
         }
         return result
@@ -15687,7 +15689,8 @@ extension NativeAppModel {
     /// Resolves the operator's currently selected LUT to a colour cube, for baking onto media
     /// playback preview / export. Returns nil if a stored `.cube` can't be loaded.
     func currentLUTCube() -> CubeLUT? {
-        switch assistConfiguration.selectedLUT {
+        switch effectiveLUTSelection {
+        case nil: return nil
         case .builtIn(let look): return look.cube()
         case .stored(let category, let fileName):
             return lutFileStore.cube(category: category, fileName: fileName)?
@@ -15764,6 +15767,19 @@ extension NativeAppModel {
 
     /// The header colour readout: the active codec's tone, nil while unknown.
     var movieToneReadout: String? { codecColorChoices.selectedColorChoice?.label }
+
+    /// The tone the body reports for the active codec (R3D NE: Log3G10), nil while unknown. The
+    /// exposure assists key their curve on it, so an SDR or HLG movie is not measured as N-Log.
+    var activeMovieTone: NikonMovieTone? {
+        activeCodecMode.flatMap { cameraPropertySnapshot.movieTone(forFileType: $0.raw) }
+    }
+
+    /// The monitoring look for the active recording (#426): the operator's pick, or while the LUT
+    /// follows the recording its own conversion, nil for SDR and HLG (already display-referred).
+    var effectiveLUTSelection: LUTSelection? {
+        assistConfiguration.effectiveLUT(
+            tone: activeMovieTone, codec: cameraState.codec, redLUTs: redLUTs)
+    }
 
     /// Selects an offered tone for the active codec through the safe-point write queue.
     func applyMovieTone(_ label: String) {

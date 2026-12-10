@@ -802,22 +802,32 @@ struct NikonLUTPicker: View {
     /// These descriptors are also used by composition tests, without substituting another provider.
     var libraries: [LUTPickerLibrary] {
         let selected = model.assistConfiguration.selectedLUT
-        let builtIn = MonitorLUT.allCases.map {
-            LUTPickerLibrary.Entry(id: $0.rawValue, title: $0.rawValue)
-        }
+        let following = model.assistConfiguration.lutFollowsRecording
+        let auto = LUTPickerLibrary.Entry(id: LUTPickerAuto.id, title: LUTPickerAuto.title)
+        let builtIn =
+            [auto]
+            + MonitorLUT.allCases.map {
+                LUTPickerLibrary.Entry(id: $0.rawValue, title: $0.rawValue)
+            }
         let builtInLook: MonitorLUT? = {
-            if case .builtIn(let look) = selected { return look }
+            if !following, case .builtIn(let look) = selected { return look }
             return nil
         }()
         let builtInLibrary = LUTPickerLibrary(
             title: LUTCategory.builtIn.rawValue, entries: builtIn,
-            isCurrent: builtInLook != nil, selectedID: builtInLook?.rawValue,
-            representative: .init(
-                id: MonitorLUT.log3G10Rec709.rawValue,
-                title: MonitorLUT.log3G10Rec709.rawValue), caption: builtInLook?.credit ?? "",
+            isCurrent: following || builtInLook != nil,
+            selectedID: following ? auto.id : builtInLook?.rawValue,
+            representative: auto,
+            caption: following
+                ? LUTPickerAuto.caption(model.effectiveLUTSelection) : builtInLook?.credit ?? "",
             select: { entry in
-                guard let look = MonitorLUT(rawValue: entry.id) else { return }
-                model.assistConfiguration.selectedLUT = .builtIn(look)
+                if entry.id == auto.id {
+                    model.assistConfiguration.lutFollowsRecording = true
+                } else if let look = MonitorLUT(rawValue: entry.id) {
+                    model.assistConfiguration.selectedLUT = .builtIn(look)
+                } else {
+                    return
+                }
                 model.setAssist(.lut, visible: true)
             })
         let availability = InternetReachability.shared.redLUTDownloadAvailability
@@ -854,7 +864,8 @@ struct NikonLUTPicker: View {
         empty: LUTPickerLibrary.Empty
     ) -> LUTPickerLibrary {
         let selectedID: String? = {
-            if case .stored(let current, let name) = model.assistConfiguration.selectedLUT,
+            if !model.assistConfiguration.lutFollowsRecording,
+                case .stored(let current, let name) = model.assistConfiguration.selectedLUT,
                 current == category
             {
                 return name
@@ -1562,7 +1573,8 @@ struct OperatorSettingsPanel: View {
             legal: .z)
     }
     private var lookLabel: String {
-        switch model.assistConfiguration.selectedLUT {
+        switch model.effectiveLUTSelection {
+        case nil: return LUTPickerAuto.noConversion
         case .builtIn(let look): return look.rawValue
         case .stored(_, let name): return (name as NSString).deletingPathExtension
         }
@@ -1752,3 +1764,26 @@ struct MFDriveVerticalScrub: View {
         }
     }
 #endif
+
+/// The built-in library's first row: the LUT follows the recording (#426). Android twin
+/// `LUT_AUTO_*` in `NikonAssistInspector.kt`.
+enum LUTPickerAuto {
+    static let id = "Auto"
+    static let title = "Auto"
+    /// The look label while an SDR or HLG recording needs no conversion.
+    static let noConversion = "No LUT (SDR/HLG)"
+
+    /// What Auto resolves to for the active recording.
+    static func caption(_ selection: LUTSelection?) -> String {
+        let look: String
+        switch selection {
+        case nil: look = noConversion
+        case .builtIn(let builtIn): look = builtIn.rawValue
+        case .stored(let category, let name):
+            look =
+                category == .red
+                ? "RED \(RedPresetName.short(name))" : (name as NSString).deletingPathExtension
+        }
+        return "Follows the recording: \(look)"
+    }
+}

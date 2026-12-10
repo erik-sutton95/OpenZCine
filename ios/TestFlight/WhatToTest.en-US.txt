@@ -10,6 +10,7 @@ Fixes
 - VoiceOver no longer reads the monitor's header readouts twice.
 - Z 5, Z 6, Z 7 and Z 50: the record button no longer falls back to standby during a take, so the next press stops it.
 - Opening Media on a large card, or after swapping cards, no longer freezes the app.
+- LUT now starts on the look your recording needs: N-Log to Rec.709 for N-Log and N-RAW, Log3G10 to Rec.709 (RED's default look once downloaded) for R3D NE, and none for SDR or HLG. Pick Auto in the LUT list to return to it.
 
 What to test
 

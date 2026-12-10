@@ -45,6 +45,57 @@ sealed interface FeedLutSelection {
     data class Stored(val value: StoredLutSelection) : FeedLutSelection
 }
 
+/**
+ * The monitoring look a recording needs to reach Rec.709 when the operator has not picked one
+ * (#426). iOS `RecordingLUT`, checked against the same vectors.
+ *
+ * Log3G10 (R3D NE) gets Log3G10 to Rec.709, preferring RED's own IPP2 preset once the pack is
+ * downloaded; N-Log gets N-Log to Rec.709; SDR and HLG are already display-referred and get no
+ * conversion. A body that has not reported its tone reads its codec: R3D is Log3G10, anything else
+ * is N-Log, the log every Z body records. [tone] is the shared `NikonMovieTone` raw value.
+ */
+object RecordingLut {
+    fun builtIn(tone: String?, codec: String?): FeedLut? = when (tone) {
+        "Log3G10" -> FeedLut.LOG3G10_709
+        "N-Log" -> FeedLut.NLOG_709
+        "SDR", "HLG" -> null
+        else -> if (codec != null && isRedLog3G10Codec(codec)) FeedLut.LOG3G10_709 else FeedLut.NLOG_709
+    }
+
+    fun selection(tone: String?, codec: String?, redDefault: StoredLutSelection?): FeedLutSelection? {
+        val look = builtIn(tone, codec) ?: return null
+        return if (look == FeedLut.LOG3G10_709 && redDefault != null) FeedLutSelection.Stored(redDefault)
+        else FeedLutSelection.BuiltIn(look)
+    }
+
+    /** Swift `PTPCameraPropertyDecoders.isRedLog3G10Codec`. */
+    private fun isRedLog3G10Codec(codec: String): Boolean =
+        codec.uppercase().let { it.contains("R3D") || it.contains("LOG3G10") }
+
+    /**
+     * RED's default output transform from a downloaded set (iOS `LUTLibraryIndex.defaultRedLUT`):
+     * Rec.709 BT.1886, medium contrast, medium highlight roll-off, then the plain soft roll-off
+     * (not very soft), then any medium-contrast Rec.709, any Rec.709 and any preset.
+     */
+    fun defaultRedFileName(fileNames: List<String>): String? {
+        fun String.has(needle: String) = uppercase().contains(needle)
+        val rec709 = fileNames.filter { it.has("REC709") || it.has("REC.709") }
+        val medium = rec709.filter { it.has("MEDIUM_CONTRAST") || it.has("MEDIUM CONTRAST") }
+        val mediumRollOff = medium.firstOrNull {
+            it.has("R_2_MEDIUM") || it.has("MEDIUM_HIGHLIGHT") || it.has("MEDIUM HIGHLIGHT")
+        }
+        val soft = medium.firstOrNull { it.has("SOFT") && !it.has("VERYSOFT") && !it.has("VERY_SOFT") }
+        return mediumRollOff ?: soft ?: medium.firstOrNull() ?: rec709.firstOrNull() ?: fileNames.firstOrNull()
+    }
+}
+
+/** What a following LUT reads from the body (#426): its tone, codec and RED's default preset. */
+data class RecordingLutSource(
+    val tone: String? = null,
+    val codec: String? = null,
+    val redDefault: StoredLutSelection? = null,
+)
+
 /** False-colour scales. [wireOrdinal] mirrors `FeedEffectsWire.bakedFalseColor`. */
 enum class FeedFalseColorScale(val id: String, val wireOrdinal: Int, val label: String) {
     STOPS("stops", 0, "CineStop"),

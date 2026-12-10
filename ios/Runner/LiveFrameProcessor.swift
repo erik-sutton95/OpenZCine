@@ -230,8 +230,7 @@ extension NativeAppModel {
         photographyPreview: Bool
     ) -> LiveImageEffects {
         LiveImageEffects(
-            lut: LUTResolution.active(
-                visibleTools: visible, selected: assistConfiguration.selectedLUT),
+            lut: LUTResolution.active(visibleTools: visible, selected: effectiveLUTSelection),
             falseColor: visible.contains(.falseColor)
                 ? FalseColorSettings(
                     scale: assist.falseColorScale.nikonScale,
@@ -349,7 +348,7 @@ extension NativeAppModel {
     func armedLUT(visibleTools: Set<MonitorAssistTool>) -> (key: String, cube: CubeLUT)? {
         guard
             let selection = LUTResolution.active(
-                visibleTools: visibleTools, selected: assistConfiguration.selectedLUT),
+                visibleTools: visibleTools, selected: effectiveLUTSelection),
             let cube = LUTCubeCache.cube(
                 forKey: selection.cacheKey,
                 {
