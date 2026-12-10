@@ -227,6 +227,17 @@ enum PreferencesStore {
         }
     }
 
+    /// Settings > Storage > Cache Limit (#441), in decimal gigabytes: 40 GB until the operator
+    /// picks one, and an unknown stored value reads back as that default.
+    static var mediaCacheLimit: MediaCacheLimit {
+        get {
+            MediaCacheLimit(
+                storedGigabytes: UserDefaults.standard.object(forKey: mediaCacheLimitKey) as? Int)
+        }
+        set { UserDefaults.standard.set(newValue.gigabytes, forKey: mediaCacheLimitKey) }
+    }
+    private static let mediaCacheLimitKey = "OpenZCine.CacheLimitGigabytes"
+
     private static let commonKeys = MonitorOperatorPreferences.Keys(
         keepScreenAwake: "OpenZCine.KeepScreenAwake", hdrDisplay: "OpenZCine.HDRDisplay",
         recordConfirmation: "OpenZCine.RecordConfirmation", haptics: "OpenZCine.HapticsEnabled",
@@ -1144,6 +1155,16 @@ final class NativeAppModel {
         didSet { LiveHDRDisplay.app.setScreenCaptured(screenCaptured) }
     }
     var hdrDisplayActive: Bool { hdrDisplay && !screenCaptured }
+    /// The camera-media cache's cap (#441). A lower limit evicts at once; downloads keep to it.
+    var mediaCacheLimit: MediaCacheLimit = PreferencesStore.mediaCacheLimit {
+        didSet {
+            guard mediaCacheLimit != oldValue else { return }
+            PreferencesStore.mediaCacheLimit = mediaCacheLimit
+            Task { await enforceMediaCacheLimit() }
+        }
+    }
+    /// Bumped when the cache limit removed clips; Settings observes it and counts the cache again.
+    private(set) var mediaCacheEvictionRevision: UInt64 = 0
     /// The app's one internet hop (A2-16): the shared owner over the Nikon Wi‑Fi joiner.
     @ObservationIgnored lazy var internetHop = MonitorInternetHop<NikonHopRoute>(
         port: .init(
@@ -15275,10 +15296,12 @@ extension NativeAppModel {
     func captureOperatorMediaCacheSource() -> MonitorSettingsCacheSource {
         let root = mediaClipStore.root
         let revision = mediaActionStoreGeneration
-        // Delivery exports nothing holds count and clear with it (A2-58).
+        // Delivery exports nothing holds count and clear with it (A2-58). A limit eviction also
+        // asks for a fresh count, without retiring the actions the generation guards.
         return delivery.cacheSource(
             .init(
-                identity: .init(namespace: root.path, source: nil), revision: revision,
+                identity: .init(namespace: root.path, source: nil),
+                revision: revision &* 1_000_003 &+ mediaCacheEvictionRevision,
                 isCurrent: { [weak self] in self?.mediaClipStore.root == root },
                 count: { [weak self] in (try? await self?.totalMediaCacheByteCount()) ?? 0 },
                 clear: { [weak self] in
@@ -15370,6 +15393,37 @@ extension NativeAppModel {
         }
         if let readFailure { throw readFailure }
         if !cleared.remainingFiles.isEmpty { throw cleared }
+    }
+
+    /// Keeps the camera cache within ``mediaCacheLimit`` (#441), leaving room for `incomingBytes`.
+    /// Clips used longest ago go first; thumbnails and index rows stay, so a removed clip still
+    /// lists from the camera. Downloads in flight, the clip streaming into the player and
+    /// `protecting` are never removed, the on-device library is never touched, and a delivery run
+    /// reading originals holds eviction until the next download or limit change.
+    func enforceMediaCacheLimit(incomingBytes: UInt64 = 0, protecting: Set<String> = []) async {
+        guard !delivery.coversPlayback else { return }
+        let limit = mediaCacheLimit.bytes
+        let target = limit > incomingBytes ? limit - incomingBytes : 0
+        var protected = protecting.union(mediaDownloadFlights.keys)
+        if let clipStreamClipID { protected.insert(clipStreamClipID) }
+        let store = mediaClipStore
+        let removed = await Task.detached(priority: .utility) {
+            (try? store.evictCameraClips(limitBytes: target, protecting: protected)) ?? []
+        }.value
+        guard !removed.isEmpty else { return }
+        for id in removed { mediaClipDiskSizes.forget(id) }
+        mediaCacheEvictionRevision &+= 1
+        mediaLibraryLogger.info(
+            "cache limit removed \(removed.count, privacy: .public) clip(s) from this phone")
+        refreshMediaClips()
+    }
+
+    /// Opening a cached clip counts as using it, so the cache limit removes it last.
+    func noteCachedClipUsed(_ clip: MediaClip) {
+        guard
+            let url = try? mediaClipStore.localURL(cameraID: clip.cameraID, filename: clip.filename)
+        else { return }
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
     }
 
     func isClipDownloaded(_ clip: MediaClip) -> Bool {
@@ -15597,6 +15651,10 @@ extension NativeAppModel {
         }
         let bucket = clip.cameraID
         let total = clip.sizeBytes
+        // Make room for the bytes still to come before they arrive (#441); this clip is in
+        // flight, so it is protected.
+        let cached = mediaClipStore.cachedByteCount(cameraID: bucket, filename: clip.filename)
+        await enforceMediaCacheLimit(incomingBytes: total > cached ? total - cached : 0)
         do {
             let offset = try await NikonMediaObjectTransfer.stream(
                 session: session, handle: handle, totalBytes: total, store: mediaClipStore,

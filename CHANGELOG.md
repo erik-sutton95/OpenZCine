@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added: a size limit for the playback cache
+
+- Settings > Storage > Cache Limit caps the clips and photos cached on the phone at 20, 30, 40 or
+  50 GB (40 by default). When a download would pass it, the clips used longest ago are removed from
+  the phone first; their thumbnails stay and they reopen from the camera. Clips playing, downloading
+  or being exported are kept, the on-device library is never touched and the camera card is never
+  changed. A lower limit applies at once (OpenCine #441).
+- iOS: Clear Cache now says how much space it freed, as Android already did.
+- Android: Wi-Fi media reads use 1 MiB requests, as on iOS, so live view keeps its deadline while a
+  clip downloads.
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of

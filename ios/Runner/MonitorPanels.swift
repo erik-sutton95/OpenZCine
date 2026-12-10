@@ -1170,7 +1170,9 @@ struct OperatorSettingsPanel: View {
             cache: .init(
                 source: model.captureOperatorMediaCacheSource(),
                 clearHelp:
-                    "Removes cached clip files, thumbnails, and camera indexes for every camera. The on-device library is left intact. Connected, the gallery reloads from the camera; favorites of remote-only shots are rebuilt only if those shots are still on the card."
+                    "Removes cached clip files, thumbnails, and camera indexes for every camera. The on-device library is left intact. Connected, the gallery reloads from the camera; favorites of remote-only shots are rebuilt only if those shots are still on the card.",
+                limit: Binding(
+                    get: { model.mediaCacheLimit }, set: { model.mediaCacheLimit = $0 })
             ),
             account: accountSource, support: supportSource,
             information: .init(
