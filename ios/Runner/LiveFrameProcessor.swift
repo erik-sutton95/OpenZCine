@@ -186,9 +186,9 @@ extension NativeAppModel {
     /// Shared 0–100 black-to-clip mapping used by every live exposure assist. In photography
     /// mode the live view is a display-referred preview, so the mapping follows the stills
     /// tone mode (sRGB, or HLG when the body reports it) — the movie codec's log curve would
-    /// anchor mid grey and the clip line in the wrong places. Video keeps the codec-derived
-    /// log mapping; R3D NE follows Nikon's base-circuit/metadata-ISO warning table instead of
-    /// assuming a fixed 70% native endpoint.
+    /// anchor mid grey and the clip line in the wrong places. Video follows the movie tone the
+    /// body reports for the active codec (SDR on Rec.709, HLG on HLG, N-Log, R3D NE on
+    /// Log3G10 with Nikon's base-circuit/metadata-ISO warning table).
     var exposureSignalMapping: ExposureSignalMapping {
         if isPhotographyMode {
             return .stills(toneMode: cameraPropertySnapshot.stillToneMode)
@@ -201,17 +201,17 @@ extension NativeAppModel {
     private var videoExposureSignalMapping: ExposureSignalMapping {
         ExposureSignalMapping.camera(
             codec: cameraState.codec,
+            movieTone: activeMovieTone,
             iso: cameraPropertySnapshot.iso,
             baseISO: cameraPropertySnapshot.baseISO)
     }
 
     /// The mapping playback assists use. Clips do not yet persist a verified tone profile, so
-    /// this follows the connected camera like every other assist — but with no camera at all it
-    /// falls back to Log3G10 (the ZR's primary R3D NE profile) instead of `forCameraCodec("")`'s
-    /// N-Log default, so reviewing R3D-derived clips offline anchors correctly.
+    /// this follows the connected camera like every other assist; with no camera at all it
+    /// takes the shared unreported-movie fallback (N-Log), the same one Android resolves.
     var playbackExposureSignalMapping: ExposureSignalMapping {
         guard isConnected || isDemoSession else {
-            return ExposureSignalMapping(curve: .redLog3G10)
+            return ExposureSignalMapping(curve: ExposureToneCurve.unreportedMovieFallback)
         }
         return videoExposureSignalMapping
     }

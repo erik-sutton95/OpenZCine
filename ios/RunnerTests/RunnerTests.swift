@@ -1575,8 +1575,35 @@ final class RunnerTests: XCTestCase {
         model.cameraState = model.cameraState.updating(codec: "N-RAW")
         model.connection = .disconnected
         XCTAssertEqual(model.liveImageEffects.falseColor?.curve, .nikonNLog)
-        XCTAssertEqual(model.playbackExposureSignalMapping.curve, .redLog3G10)
-        XCTAssertEqual(model.playbackImageEffects.falseColor?.curve, .redLog3G10)
+        // No camera: the shared unreported-movie fallback, the same one Android resolves.
+        XCTAssertEqual(model.playbackExposureSignalMapping.curve, .nikonNLog)
+        XCTAssertEqual(model.playbackImageEffects.falseColor?.curve, .nikonNLog)
+    }
+
+    /// #425: the tone the body reports for the active codec drives every exposure assist, so an
+    /// SDR or HLG movie on a log-capable codec is never measured as N-Log.
+    /// SIMULATED: a Z6III-shaped codec descriptor on H.265 10-bit, no camera session.
+    @MainActor
+    func testExposureAssistsFollowTheReportedMovieTone() {
+        let model = NativeAppModel(assist: .scratch())
+        model.assist.set(.falseColor, visible: true, context: .liveView)
+        model.assist.set(.zebra, visible: true, context: .liveView)
+        model.connection = .connected
+        model.cameraFileTypeModes = PTPCameraPropertyDecoders.fileTypeModes(
+            fromEnum: [0x0000_0801, 0x0001_0800, 0x0001_0A00, 0x0031_0A03])
+        model.applyDemoProperty(
+            .movieFileType, data: PTPCameraPropertyWrite.fileType(raw: 0x0001_0A00).data)
+        model.cameraMovieTones[.movieH265ToneMode] = [.sdr, .hlg, .nLog]
+        let cases: [(raw: UInt8, tone: NikonMovieTone, curve: ExposureToneCurve)] = [
+            (0, .sdr, .rec709), (2, .hlg, .hlg), (1, .nLog, .nikonNLog),
+        ]
+        for value in cases {
+            model.applyDemoProperty(.movieH265ToneMode, data: Data([value.raw]))
+            XCTAssertEqual(model.activeMovieTone, value.tone)
+            XCTAssertEqual(model.exposureSignalMapping.curve, value.curve)
+            XCTAssertEqual(model.liveImageEffects.falseColor?.curve, value.curve)
+            XCTAssertEqual(model.liveImageEffects.zebra?.curve, value.curve)
+        }
     }
 
     @MainActor
@@ -1865,6 +1892,7 @@ final class RunnerTests: XCTestCase {
             switch curve {
             case .redLog3G10: .log3G10
             case .nikonNLog: .nlog
+            case .rec709: .rec709
             case .srgb: .srgb
             case .hlg: .hdr
             }

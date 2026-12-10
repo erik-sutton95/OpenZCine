@@ -391,6 +391,7 @@ internal fun MonitorScreen(
     val exposureAssistCameraInput =
         remember(
             cameraProperties.codec,
+            cameraProperties.movieTone,
             cameraProperties.iso,
             cameraProperties.baseIso,
             cameraProperties.captureSelector,
@@ -398,6 +399,7 @@ internal fun MonitorScreen(
         ) {
             ExposureAssistCameraInput(
                 codec = cameraProperties.codec,
+                movieTone = cameraProperties.movieTone,
                 iso = cameraProperties.iso,
                 baseIso = cameraProperties.baseIso,
                 // Photography live view is a display-referred stills preview, so the

@@ -2,4 +2,4 @@
 - New Multiview: up to four Z bodies on one screen. Not yet tested on camera hardware.
 - Camera presets for exposure and white balance, Action safe and Title safe guides, and the lock holds rotation.
 - USB-C retries once when the camera's first reply fails.
-- Highlight zebra can go above N-Log white.
+- Highlight zebra can go above N-Log white. SDR and HLG movies get their own false colour and zebra scale.
