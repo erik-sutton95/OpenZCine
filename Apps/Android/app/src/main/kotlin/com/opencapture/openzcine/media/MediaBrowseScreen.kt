@@ -219,6 +219,8 @@ internal fun MediaBrowseScreen(
     catalogIndex: MediaLibraryIndex? = null,
     /** Records a closed rating-write breadcrumb (attempted / confirmed / refused). */
     onRatingDiagnostic: (AndroidDiagnosticEvent) -> Unit = {},
+    /** Opt-in continuity reference: playback offers "Use as reference" when set. */
+    referenceStore: com.opencapture.opencine.appkitnative.MonitorReferenceStore? = null,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -624,6 +626,7 @@ internal fun MediaBrowseScreen(
                     }
                     MediaPlaybackScreen(
                         cacheStore = cacheStore,
+                        referenceStore = referenceStore,
                         library = actual,
                         playbackRecords = opening.playlist,
                         initialClip = clip,

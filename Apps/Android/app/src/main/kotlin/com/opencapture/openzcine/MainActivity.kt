@@ -1,5 +1,7 @@
 package com.opencapture.openzcine
 
+import com.opencapture.opencine.appkitnative.MonitorReferenceStore
+
 import com.opencapture.opencine.platform.WifiLowLatencyLock
 import com.opencapture.opencine.appkit.retainedMonitorRoot
 import com.opencapture.opencine.appkit.MonitorActivityLaunch
@@ -249,8 +251,10 @@ class MainActivity : ComponentActivity() {
         // edge to edge with forced-dark transparent bars (the transient overlay is never an opaque
         // white band) and the feed under the punch-hole (the cutout arrives as a safe-area inset
         // for the zone map); the bars themselves are sticky-immersive.
+        val referenceStore = MonitorReferenceStore(applicationContext)
         launch.setContent(this) {
             OpenZCineTheme {
+                LaunchedEffect(referenceStore) { referenceStore.load() }
                 GyroFeatureHost(gyroCapture, ZMediaShare) {
                 val operatorHaptics =
                     rememberOperatorHaptics { operatorSettings.hapticsEnabled.value }
@@ -753,6 +757,7 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.fillMaxSize()) {
                         MonitorScreen(
                             watching.session,
+                            reference = referenceStore,
                             commonSession = watchCommon,
                             commonControl = watchControl,
                             operatorSession = watchOperatorSession,
@@ -1129,6 +1134,7 @@ class MainActivity : ComponentActivity() {
                         Box {
                             MonitorScreen(
                                 active,
+                                reference = referenceStore,
                                 commonSession = shellSessions.acquire(active),
                                 commonControl = shell.control,
                                 operatorSession = operatorSession,
@@ -1333,6 +1339,7 @@ class MainActivity : ComponentActivity() {
                                 ShellModel.Cover.MEDIA ->
                                     MediaBrowseScreen(
                                         cacheStore = mediaCacheStore,
+                                        referenceStore = referenceStore,
                                         catalogIndex = mediaLibraryIndex,
                                         cameraID = cameraID,
                                         mediaService = shellSessions.media(active, shellSessions.acquire(active)),
@@ -1375,6 +1382,7 @@ class MainActivity : ComponentActivity() {
                             }
                         MediaBrowseScreen(
                             cacheStore = mediaCacheStore,
+                            referenceStore = referenceStore,
                             catalogIndex = mediaLibraryIndex,
                             cameraID = primary?.cameraID ?: "offline-all-cameras",
                             cameraConnected = false,

@@ -58,6 +58,24 @@ Turn the body on its side and the picture follows, in video and photo, with a
 portrait layout built for it. **Settings → Controls → Auto-Rotate Feed** turns
 the upright rotation off. The recording is never affected.
 
+## Reference frame
+
+Expand the View Assist tray in Live View and tap **REF** to open the Reference
+options, then tap **Save live frame**. You can also pause a video in Media and
+tap the reference button (**Use as reference**) in the header. A reference saved
+from Media shows when you return to a compatible live picture. The app keeps one
+reference on this phone after a restart or camera reconnect. Saving again asks
+**Replace reference?** first.
+
+With a saved reference that fits the live picture, tap **REF** to show or hide
+it. Touch and hold **REF** to open the options. Choosing a **Mode** shows the
+reference. **Blend** starts at 50% opacity. In **Split**, choose **Left** or
+**Right** for the reference and drag the divider to change how much of each
+image you see. Split starts at 100% opacity. Lower it to see the live picture
+through the reference on the chosen side. Each mode keeps its own opacity.
+If the framing differs, match the aspect and desqueeze or replace the
+reference. The comparison appears in Live View only.
+
 ## Level
 
 The level reads the camera's own virtual-horizon angles from the live-view

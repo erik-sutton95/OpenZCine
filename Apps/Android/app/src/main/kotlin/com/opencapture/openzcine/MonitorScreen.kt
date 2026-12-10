@@ -1,5 +1,18 @@
 package com.opencapture.openzcine
 
+import android.graphics.Bitmap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.asImageBitmap
+import com.opencapture.monitorui.MonitorReferenceOverlay
+import com.opencapture.monitorui.MonitorReferenceSplitHandle
+import com.opencapture.monitorui.monitorReferenceMatches
+import com.opencapture.opencine.appkitnative.MonitorReferenceStore
+import com.opencapture.opencine.appkitnative.rememberMonitorOperatorReference
+import com.opencapture.opencine.runtime.MonitorReferenceCapture
+import com.opencapture.opencine.runtime.MonitorReferenceFrame
+
 import com.opencapture.opencine.nikon.codecColorChoices
 import com.opencapture.opencine.media.StorageReadoutCycle
 import com.opencapture.opencine.nikon.LiveFocusInfo
@@ -281,6 +294,8 @@ internal fun MonitorScreen(
      */
     liveStream: LiveStreamAdoption? = null,
     mediaRemoteShutter: MonitorRemoteShutter? = null,
+    /** Opt-in continuity reference; only the owning monitor saves and compares. */
+    reference: MonitorReferenceStore? = null,
     isMonitorFront: Boolean = true,
     sessionRecoveryEnabled: Boolean = true,
     /** The device holding this camera now; recovery stops with Camera taken over instead. */
@@ -1385,6 +1400,26 @@ internal fun MonitorScreen(
         // can hold the shared Swift source open, so its final collector ends
         // live view.
         val monitorFrameSource = monitorPreviewFrameSource(activeFrameSource, isCommand)
+        val referenceStore = reference?.takeIf { !borrowed && availability == MonitorDataAvailability.OWNING }
+        val referenceCapture = remember(referenceStore, monitorFrameSource, sessionState) {
+            referenceStore?.let { MonitorReferenceCapture<MonitorReferenceFrame>() }
+        }
+        var referenceSourceReady by remember(referenceCapture) { mutableStateOf(false) }
+        DisposableEffect(referenceCapture) { onDispose { referenceCapture?.cancel() } }
+        fun referenceAspect(width: Int, height: Int): Float {
+            if (width <= 0 || height <= 0) return 0f
+            val aspect = width.toFloat() / height *
+                localFraming.horizontalPresentationScale / localFraming.verticalPresentationScale
+            return if (isVerticalFeed) 1f / aspect else aspect
+        }
+        val liveReferenceAspect = referenceAspect(liveFeedPresentation.sourceWidth, liveFeedPresentation.sourceHeight)
+        val referenceReady = referenceSourceReady && monitorFrameSource != null && isMonitorFront &&
+            (recoveryStateOverride ?: sessionRecoveryState) == SessionRecoveryUi.Idle
+        val currentReferenceReady by rememberUpdatedState(referenceReady)
+        val activeReferenceCapture by rememberUpdatedState(referenceCapture)
+        val savedReference = referenceStore?.reference?.takeIf {
+            referenceStore.shown && referenceReady && monitorReferenceMatches(it.aspect, liveReferenceAspect)
+        }
         // Whether a picture has ever reached the screen on this session. Scoped to the session, not
         // to the source, on purpose: a DISP 3 round trip drops the source and the decoder keeps the
         // last JPEG on screen, so re-arming here would flash "waiting" over a frame that is visibly
@@ -2117,6 +2152,43 @@ internal fun MonitorScreen(
         val rendered = nikonLiveRenderedTools(liveAssistTools, scopesSampled = scopeSource !== emptyScopes) {
             assists.shared.rendersLive(it, effectiveDisplayMode, isPhotographyMode)
         }
+        val referenceRect: (Size) -> Rect? = { well ->
+            val width = if (isVerticalFeed) well.height else well.width
+            val height = if (isVerticalFeed) well.width else well.height
+            val source = liveBackdropImageRect(width, height, liveFeedPresentation.sourceWidth,
+                liveFeedPresentation.sourceHeight, portraitRasterFill,
+                localFraming.horizontalPresentationScale, localFraming.verticalPresentationScale)
+            source?.let {
+                val zoom = committedZoom
+                val offset = Offset((it.center.x - width / 2f) * zoom.scale + zoom.offsetX,
+                    (it.center.y - height / 2f) * zoom.scale + zoom.offsetY)
+                val rotation = displayedFeedRotation.displayDegreesClockwise.toInt()
+                val rotatedOffset = when (rotation) {
+                    90, -270 -> Offset(-offset.y, offset.x)
+                    -90, 270 -> Offset(offset.y, -offset.x)
+                    180, -180 -> -offset
+                    else -> offset
+                }
+                val halfWidth = (if (isVerticalFeed) it.height else it.width) * zoom.scale / 2f
+                val halfHeight = (if (isVerticalFeed) it.width else it.height) * zoom.scale / 2f
+                val centre = Offset(well.width / 2f, well.height / 2f) + rotatedOffset
+                Rect(centre.x - halfWidth, centre.y - halfHeight,
+                    centre.x + halfWidth, centre.y + halfHeight)
+            }
+        }
+        // The shared surface places the REF tray chip, its inspector and the split handle, and
+        // gates them on the operator lock; capture stays with this monitor's presented frames.
+        val referenceAction = if (referenceStore != null && referenceCapture != null && isMonitorFront) {
+            rememberMonitorOperatorReference(referenceStore, referenceReady, liveReferenceAspect.takeIf { it > 0f },
+                handle = {
+                    MonitorReferenceSplitHandle(referenceStore.split, { referenceStore.split = it },
+                        referenceRect, Modifier.zone(effectiveFeed).clipToBounds())
+                }) {
+                val captured = referenceCapture
+                if (!currentReferenceReady || activeReferenceCapture !== captured) null
+                else captured.capture()?.takeIf { currentReferenceReady && activeReferenceCapture === captured }
+            }
+        } else null
         key(session) {
             // The instant review covers the whole monitor (iOS): the floating assist palette moves
             // into this window beneath it rather than staying in its popup window above it.
@@ -2125,6 +2197,7 @@ internal fun MonitorScreen(
                 MonitorOperatorLiveAssists(assistSource, palette, rendered, null, signal, usage,
                     { usage = it; usageStore.value = it }, nikonUsageSeed),
                 MonitorOperatorBodyViews(
+                    reference = referenceAction,
                     dashboard = { accepts ->
                         // DISP 3 hero: the header's status, with no hero digits when nothing feeds
                         // timecode (iOS `commandHeroPresentation`).
@@ -2203,6 +2276,28 @@ internal fun MonitorScreen(
                             localFraming.horizontalPresentationScale, localFraming.verticalPresentationScale),
                         mirrored = renderedFraming.mirrorsHorizontally,
                         flippedVertically = renderedFraming.flipsVertically))
+                }
+                val drawPictureAnnotations: @Composable () -> Unit = {
+                    LocalFramingAssistOverlay(
+                        configuration = renderedFraming,
+                        presentationState = liveFeedPresentation,
+                        aspectFill = portraitRasterFill,
+                        splitComparison = renderedEffects.activeSplitComparison,
+                    )
+                    LiveFrameMetadataOverlay(
+                        presentationState = liveFeedPresentation,
+                        configuration = renderedFraming,
+                        isPortrait = isPortrait,
+                        aspectFill = portraitRasterFill,
+                        gaugeBottomChromeInset = levelGaugeBottomChromeInset,
+                        focusPointLocked = focusPointLocked,
+                        focusLockProgress = focusLockProgress,
+                        focusBoxVisible = mounted(MonitorDisplaySection.FOCUS_BOX),
+                        focusBoxAlpha = 1f,
+                        // The editor's outline, dimming and badge, through the surface's one editor.
+                        focusBoxEditModifier = if (editingDisplay == null) null
+                            else Modifier.monitorOperatorChromeEditable(MonitorDisplaySection.FOCUS_BOX),
+                    )
                 }
                 Box(
                     // Vertical mode first: the whole feed stack — raster, AF boxes, punch-in,
@@ -2283,6 +2378,18 @@ internal fun MonitorScreen(
                                 hasPresentedFrame = true
                                 recoveryPictures.notePresented()
                                 inspectorPreview.accept(pictureFrameSource, bitmap)
+                                if (referenceCapture != null && monitorFrameSource != null && isMonitorFront) {
+                                    if (!referenceSourceReady) referenceSourceReady = true
+                                    referenceCapture.offer(frame.timestampNanos) {
+                                        val rotation = frame.rotation.displayed(operatorSettings.autoRotateFeedEnabled.value)
+                                        val aspect = bitmap.width.toFloat() / bitmap.height *
+                                            localFraming.horizontalPresentationScale / localFraming.verticalPresentationScale
+                                        bitmap.copy(Bitmap.Config.ARGB_8888, false)?.let {
+                                            MonitorReferenceFrame(it, if (rotation.isVertical) 1f / aspect else aspect,
+                                                rotation.displayDegreesClockwise.toInt())
+                                        }
+                                    }
+                                }
                                 wearRelay.ingestPresentedFrame(session, frame, bitmap, baker)
                                 liveBackdrop?.accept(pictureFrameSource, bitmap, look)
                                 liveStream?.accept(frame, bitmap, look,
@@ -2309,26 +2416,25 @@ internal fun MonitorScreen(
                         // picture carries no texture (A3-04). Without a feed the plate carries the
                         // camera status (MonitorOperatorLivePicture.notice).
                     }
-                    LocalFramingAssistOverlay(
-                        configuration = renderedFraming,
-                        presentationState = liveFeedPresentation,
-                        aspectFill = portraitRasterFill,
-                        splitComparison = renderedEffects.activeSplitComparison,
-                    )
-                    LiveFrameMetadataOverlay(
-                        presentationState = liveFeedPresentation,
-                        configuration = renderedFraming,
-                        isPortrait = isPortrait,
-                        aspectFill = portraitRasterFill,
-                        gaugeBottomChromeInset = levelGaugeBottomChromeInset,
-                        focusPointLocked = focusPointLocked,
-                        focusLockProgress = focusLockProgress,
-                        focusBoxVisible = mounted(MonitorDisplaySection.FOCUS_BOX),
-                        focusBoxAlpha = 1f,
-                        // The editor's outline, dimming and badge, through the surface's one editor.
-                        focusBoxEditModifier = if (editingDisplay == null) null
-                            else Modifier.monitorOperatorChromeEditable(MonitorDisplaySection.FOCUS_BOX),
-                    )
+                    if (savedReference == null) drawPictureAnnotations()
+                }
+                if (savedReference != null) {
+                    MonitorReferenceOverlay(savedReference.bitmap.asImageBitmap(), referenceStore.mode,
+                        referenceStore.opacity, referenceStore.split,
+                        imageRect = referenceRect,
+                        mirrorX = if (isVerticalFeed) renderedFraming.flipsVertically else renderedFraming.mirrorsHorizontally,
+                        mirrorY = if (isVerticalFeed) renderedFraming.mirrorsHorizontally else renderedFraming.flipsVertically,
+                        modifier = Modifier.matchParentSize(),
+                        splitSide = referenceStore.splitSide, splitOpacity = referenceStore.splitOpacity)
+                    // This body-space chrome stays above the comparison. Its scale and rotation
+                    // follow the feed as before; the split divider remains screen-vertical.
+                    Box(Modifier.matchParentSize().liveFeedBodyRotation(displayedFeedRotation).graphicsLayer {
+                        val zoom = committedZoom
+                        scaleX = zoom.scale
+                        scaleY = zoom.scale
+                        translationX = zoom.offsetX
+                        translationY = zoom.offsetY
+                    }) { drawPictureAnnotations() }
                 }
                     // Outside the rotated stack: reads as screen chrome, never sideways text.
                     LiveFeedColorModeNotice(
