@@ -1,17 +1,15 @@
 package com.opencapture.openzcine
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
 import com.opencapture.monitorui.MonitorReferenceOverlay
-import com.opencapture.monitorui.MonitorReferenceMode
 import com.opencapture.monitorui.MonitorReferenceSplitHandle
 import com.opencapture.monitorui.monitorReferenceMatches
-import com.opencapture.opencine.appkitnative.LocalMonitorReferenceStore
-import com.opencapture.opencine.appkitnative.rememberMonitorReferencePaletteAction
+import com.opencapture.opencine.appkitnative.MonitorReferenceStore
+import com.opencapture.opencine.appkitnative.rememberMonitorOperatorReference
 import com.opencapture.opencine.runtime.MonitorReferenceCapture
 import com.opencapture.opencine.runtime.MonitorReferenceFrame
 
@@ -296,6 +294,8 @@ internal fun MonitorScreen(
      */
     liveStream: LiveStreamAdoption? = null,
     mediaRemoteShutter: MonitorRemoteShutter? = null,
+    /** Opt-in continuity reference; only the owning monitor saves and compares. */
+    reference: MonitorReferenceStore? = null,
     isMonitorFront: Boolean = true,
     sessionRecoveryEnabled: Boolean = true,
     /** The device holding this camera now; recovery stops with Camera taken over instead. */
@@ -1400,7 +1400,7 @@ internal fun MonitorScreen(
         // can hold the shared Swift source open, so its final collector ends
         // live view.
         val monitorFrameSource = monitorPreviewFrameSource(activeFrameSource, isCommand)
-        val referenceStore = LocalMonitorReferenceStore.current.takeIf { !borrowed && availability == MonitorDataAvailability.OWNING }
+        val referenceStore = reference?.takeIf { !borrowed && availability == MonitorDataAvailability.OWNING }
         val referenceCapture = remember(referenceStore, monitorFrameSource, sessionState) {
             referenceStore?.let { MonitorReferenceCapture<MonitorReferenceFrame>() }
         }
@@ -1420,14 +1420,6 @@ internal fun MonitorScreen(
         val savedReference = referenceStore?.reference?.takeIf {
             referenceStore.shown && referenceReady && monitorReferenceMatches(it.aspect, liveReferenceAspect)
         }
-        val referenceAction = if (referenceStore != null && referenceCapture != null && isMonitorFront) {
-            rememberMonitorReferencePaletteAction(referenceStore, referenceReady && !locked,
-                liveReferenceAspect.takeIf { it > 0f }) {
-                val captured = referenceCapture
-                if (!currentReferenceReady || activeReferenceCapture !== captured) null
-                else captured.capture()?.takeIf { currentReferenceReady && activeReferenceCapture === captured }
-            }
-        } else null
         // Whether a picture has ever reached the screen on this session. Scoped to the session, not
         // to the source, on purpose: a DISP 3 round trip drops the source and the decoder keeps the
         // last JPEG on screen, so re-arming here would flash "waiting" over a frame that is visibly
@@ -2184,23 +2176,28 @@ internal fun MonitorScreen(
                     centre.x + halfWidth, centre.y + halfHeight)
             }
         }
-        val referenceHandle: (@Composable BoxScope.() -> Unit)? =
-            if (savedReference != null && referenceStore.mode == MonitorReferenceMode.SPLIT) {
-                {
+        // The shared surface places the REF tray chip, its inspector and the split handle, and
+        // gates them on the operator lock; capture stays with this monitor's presented frames.
+        val referenceAction = if (referenceStore != null && referenceCapture != null && isMonitorFront) {
+            rememberMonitorOperatorReference(referenceStore, referenceReady, liveReferenceAspect.takeIf { it > 0f },
+                handle = {
                     MonitorReferenceSplitHandle(referenceStore.split, { referenceStore.split = it },
                         referenceRect, Modifier.zone(effectiveFeed).clipToBounds())
-                }
-            } else null
+                }) {
+                val captured = referenceCapture
+                if (!currentReferenceReady || activeReferenceCapture !== captured) null
+                else captured.capture()?.takeIf { currentReferenceReady && activeReferenceCapture === captured }
+            }
+        } else null
         key(session) {
             // The instant review covers the whole monitor (iOS): the floating assist palette moves
             // into this window beneath it rather than staying in its popup window above it.
             com.opencapture.opencine.cameracontrols.MonitorInstantReviewHost(presented = instantReviewState != null) {
-            CompositionLocalProvider(LocalMonitorOperatorPaletteAction provides referenceAction,
-                LocalMonitorOperatorReferenceHandle provides referenceHandle) {
             MonitorOperatorLiveSurface(commonControl, operatorSession, geometry, source,
                 MonitorOperatorLiveAssists(assistSource, palette, rendered, null, signal, usage,
                     { usage = it; usageStore.value = it }, nikonUsageSeed),
                 MonitorOperatorBodyViews(
+                    reference = referenceAction,
                     dashboard = { accepts ->
                         // DISP 3 hero: the header's status, with no hero digits when nothing feeds
                         // timecode (iOS `commandHeroPresentation`).
@@ -2534,7 +2531,6 @@ internal fun MonitorScreen(
                     capturing = stillCapturing, timerRemaining = photoTimerRemaining, bodyPulse = bodyShutterPulse,
                     onPressed = photoShutterPressed, onReleased = photoShutterReleased) },
             )
-            }
             }
         }
 

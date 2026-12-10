@@ -432,30 +432,28 @@ internal fun rememberNikonPlaybackPicture(
             val receipts = referenceFrames ?: return@capture null
             val admission = attachment ?: return@capture null
             val texture = textureView ?: return@capture null
-            if (!native.isCurrent(admission) || playback.state.value.scrubbing || !texture.isAvailable) return@capture null
-            val parked = receipts.paused(player) ?: return@capture null
-            val surface = texture.surfaceTexture ?: return@capture null
-            // TextureView sends its update callback before the render thread latches the buffer.
-            // Sample the actual texture timestamp at readback. An update disambiguates zero PTS.
-            val timestamp = surface.timestamp
-            if (timestamp == 0L && !hasReferenceTextureUpdate.get()) return@capture null
-            val receipt = parked.frame(timestamp) ?: return@capture null
-            val video = player.videoSize
-            if (video.width <= 0 || video.height <= 0) return@capture null
-            val aspect = video.width * video.pixelWidthHeightRatio / video.height *
-                playbackFramingConfiguration.horizontalPresentationScale / playbackFramingConfiguration.verticalPresentationScale
-            val capture = if (fallbackDisplayAssistsActive) {
-                val raw = playbackReferenceSource?.frame(receipt.presentationUs) ?: return@capture null
-                withContext(Dispatchers.Default) { raw.referenceFrame(aspect) }
-            } else {
-                val scale = minOf(1f, 1280f / maxOf(video.width, video.height))
-                texture.getBitmap((video.width * scale).roundToInt().coerceAtLeast(1),
-                    (video.height * scale).roundToInt().coerceAtLeast(1))
-                    ?.let { MonitorReferenceFrame(it, aspect) }
-            }
-            capture?.takeIf {
-                native.isCurrent(admission) && !playback.state.value.scrubbing &&
-                    texture.surfaceTexture === surface && surface.timestamp == timestamp && receipts.isCurrent(player, parked)
+            val presentationScale = playbackFramingConfiguration.horizontalPresentationScale /
+                playbackFramingConfiguration.verticalPresentationScale
+            receipts.capturePaused(player, admitted = {
+                native.isCurrent(admission) && !playback.state.value.scrubbing && texture.isAvailable
+            }, presentationScale = presentationScale) read@{ parked, aspect ->
+                val surface = texture.surfaceTexture ?: return@read null
+                // TextureView sends its update callback before the render thread latches the buffer.
+                // Sample the actual texture timestamp at readback. An update disambiguates zero PTS.
+                val timestamp = surface.timestamp
+                if (timestamp == 0L && !hasReferenceTextureUpdate.get()) return@read null
+                val receipt = parked.frame(timestamp) ?: return@read null
+                val video = player.videoSize
+                val capture = if (fallbackDisplayAssistsActive) {
+                    val raw = playbackReferenceSource?.frame(receipt.presentationUs) ?: return@read null
+                    withContext(Dispatchers.Default) { raw.referenceFrame(aspect) }
+                } else {
+                    val scale = minOf(1f, 1280f / maxOf(video.width, video.height))
+                    texture.getBitmap((video.width * scale).roundToInt().coerceAtLeast(1),
+                        (video.height * scale).roundToInt().coerceAtLeast(1))
+                        ?.let { MonitorReferenceFrame(it, aspect) }
+                }
+                capture?.takeIf { texture.surfaceTexture === surface && surface.timestamp == timestamp }
             }
         },
         picture = { geometry ->

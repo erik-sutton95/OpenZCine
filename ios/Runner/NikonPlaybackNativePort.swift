@@ -391,7 +391,8 @@ import OpenCineMedia
         -> Bool
     {
         guard current(admitted), let item = player.currentItem else { return false }
-        let referenceSeek = feed.beginReferenceSeek()
+        // Fence reference capture only when this feed opted in, as the shared playback owner does.
+        let referenceSeek = feed.referenceCaptureEnabled ? feed.beginReferenceSeek() : nil
         let completed = await withCheckedContinuation { continuation in
             player.seek(
                 to: CMTime(seconds: seconds, preferredTimescale: 600),
@@ -402,7 +403,7 @@ import OpenCineMedia
             }
         }
         let currentSeek = completed && current(admitted) && player.currentItem === item && !Task.isCancelled
-        feed.finishReferenceSeek(referenceSeek, completed: currentSeek)
+        if let referenceSeek { feed.finishReferenceSeek(referenceSeek, completed: currentSeek) }
         return currentSeek
     }
 

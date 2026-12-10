@@ -19,8 +19,8 @@ import androidx.compose.ui.unit.dp
 import com.opencapture.monitorui.MonitorAssistTool
 import com.opencapture.monitorui.MonitorPlaybackInteractionOptions
 import com.opencapture.opencine.appkit.*
-import com.opencapture.opencine.appkitnative.LocalMonitorReferenceStore
-import com.opencapture.opencine.appkitnative.MonitorReferenceControls
+import com.opencapture.opencine.appkitnative.MonitorReferencePlaybackAction
+import com.opencapture.opencine.appkitnative.MonitorReferenceStore
 import com.opencapture.opencine.cameracontrols.*
 import com.opencapture.opencine.media.*
 import com.opencapture.opencine.nikon.NikonMediaClipRecord
@@ -67,6 +67,7 @@ internal fun MediaPlaybackScreen(
     sourceCurrent: () -> Boolean = { true },
     captureRecord: ((MonitorMediaRecord<NikonLibraryClip>) -> MonitorPlaybackAdmission)? = null,
     captureDeletion: ((MonitorMediaRecord<NikonLibraryClip>, suspend () -> Boolean) -> MonitorOperatorPlaybackDeletionRequest?)? = null,
+    referenceStore: MonitorReferenceStore? = null,
 ): Unit {
     val actualLibrary = library ?: run {
         com.opencapture.opencine.cameracontrols.MonitorOperatorMediaUnavailable(close = onClose); return
@@ -126,7 +127,6 @@ internal fun MediaPlaybackScreen(
     val native = playerContext.native
     val emptySource = remember { MutableStateFlow<NikonPlaybackNativePort.Source?>(null) }
     val prepared by (native?.preparedSource ?: emptySource).collectAsState()
-    val referenceStore = LocalMonitorReferenceStore.current
     val source = prepared
     val entry = (source?.preparation as? MediaTransferPreparation.Ready)?.entry
     val picture = if (logical != null && native != null && source != null && entry != null) key(source.token) {
@@ -200,7 +200,7 @@ internal fun MediaPlaybackScreen(
                 doubleTapResetsZoom = true, continuousPanBounds = true, zoomAgainstCanvas = true),
             referenceAction = {
                 if (referenceStore != null && picture != null && !cover && !closing && !redDownloadPresented) {
-                    MonitorReferenceControls(referenceStore, picture.canCaptureReference, picture.captureReference)
+                    MonitorReferencePlaybackAction(referenceStore, picture.canCaptureReference, picture.captureReference)
                 }
             },
             picture = { _, _, geometry -> picture?.picture?.invoke(geometry) })

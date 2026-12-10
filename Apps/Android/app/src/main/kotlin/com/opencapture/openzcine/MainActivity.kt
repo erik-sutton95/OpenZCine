@@ -1,6 +1,5 @@
 package com.opencapture.openzcine
 
-import com.opencapture.opencine.appkitnative.LocalMonitorReferenceStore
 import com.opencapture.opencine.appkitnative.MonitorReferenceStore
 
 import com.opencapture.opencine.platform.WifiLowLatencyLock
@@ -263,8 +262,7 @@ class MainActivity : ComponentActivity() {
                 val liveBackdrop = remember { NikonLiveBackdrop(applicationContext) }
                 DisposableEffect(liveBackdrop) { onDispose { liveBackdrop.close() } }
                 CompositionLocalProvider(LocalOperatorHaptics provides operatorHaptics,
-                    LocalMonitorBackdrops provides listOf(liveBackdrop.source),
-                    LocalMonitorReferenceStore provides referenceStore) {
+                    LocalMonitorBackdrops provides listOf(liveBackdrop.source)) {
                 Box(Modifier.fillMaxSize().reviewMetadata(localReview)) {
                 // The session, its HDMI feed and its saved profile live in the retained root.
                 var monitorSession by root::monitorSession
@@ -755,6 +753,7 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.fillMaxSize()) {
                         MonitorScreen(
                             watching.session,
+                            reference = referenceStore,
                             commonSession = watchCommon,
                             commonControl = watchControl,
                             operatorSession = watchOperatorSession,
@@ -1131,6 +1130,7 @@ class MainActivity : ComponentActivity() {
                         Box {
                             MonitorScreen(
                                 active,
+                                reference = referenceStore,
                                 commonSession = shellSessions.acquire(active),
                                 commonControl = shell.control,
                                 operatorSession = operatorSession,
@@ -1335,6 +1335,7 @@ class MainActivity : ComponentActivity() {
                                 ShellModel.Cover.MEDIA ->
                                     MediaBrowseScreen(
                                         cacheStore = mediaCacheStore,
+                                        referenceStore = referenceStore,
                                         catalogIndex = mediaLibraryIndex,
                                         cameraID = cameraID,
                                         mediaService = shellSessions.media(active, shellSessions.acquire(active)),
@@ -1377,6 +1378,7 @@ class MainActivity : ComponentActivity() {
                             }
                         MediaBrowseScreen(
                             cacheStore = mediaCacheStore,
+                            referenceStore = referenceStore,
                             catalogIndex = mediaLibraryIndex,
                             cameraID = primary?.cameraID ?: "offline-all-cameras",
                             cameraConnected = false,
