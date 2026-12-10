@@ -31,6 +31,8 @@ import enum MonitorPresentation.MonitorWatcherPasscodeRule
 import struct OpenCineCameraVocabulary.CaptureCodecColorChoice
 import struct OpenCineCameraVocabulary.CaptureCodecColorChoices
 import struct OpenCineCameraVocabulary.ControlCapabilities
+import enum OpenCineCameraVocabulary.ControlRefusal
+import enum OpenCineCameraVocabulary.ControlUnavailability
 import struct OpenCineCameraVocabulary.CustomLUTArchiveEntry
 import class OpenCineCameraVocabulary.CustomLUTStore
 import class OpenCineCameraVocabulary.LUTPreferences
@@ -465,6 +467,14 @@ enum PreferencesStore {
 enum DemoFocusDragTarget: Equatable {
     case focus
     case eye
+}
+
+/// The Remote Mode offer for a refused dial-owned setting: what the camera kept on its dial and
+/// what accepting costs (`NikonRemoteModeText`).
+struct RemoteModeOffer: Equatable, Identifiable {
+    let setting: String
+    var id: String { setting }
+    var title: String { ControlRefusal.setOnCameraDial.notice(setting: setting) }
 }
 
 /// Normalized centre for a draggable view-assist panel, relative to the overlay viewport bounds.
@@ -2594,6 +2604,12 @@ final class NativeAppModel {
     /// property reads engaged; cleared when a write succeeds or the poll reports unlocked. The bar
     /// shows a lock so the operator knows to change it on the camera (long-press for shutter).
     var lockedControls: Set<CameraPicker> = []
+    /// The Remote Mode offer after a dial body refused a dial-owned value (`NikonPCCameraMode`);
+    /// nil when none is showing.
+    var remoteModeOffer: RemoteModeOffer?
+    /// The session the operator put in remote mode. The dashboard reads it, so its dial tiles
+    /// light up once the camera holds remote mode; a new session starts in PC camera mode.
+    private(set) var remoteModeHeldSession: ObjectIdentifier?
     var activePanel: ActivePanel? {
         didSet {
             if case .picker(let picker) = activePanel, let setting = picker.nikonControlSetting {
@@ -9499,6 +9515,10 @@ final class NativeAppModel {
         let isFocusModeWrite = pending.write.property == .movieFocusMode
         let isShutterLockWrite = pending.write.property == .movieTVLockSetting
         var confirmed = false
+        // The camera's own values before this write: a readback equal to them, when the write
+        // asked for a change, means the camera kept its old value ("not applied").
+        let reportedBefore = reportedPropertySnapshot
+        var keptOldValue = false
         do {
             let writeStarted = ContinuousClock.now
             if let admission = pending.admission {
@@ -9533,6 +9553,13 @@ final class NativeAppModel {
             }
             if let readback {
                 confirmed = pending.gyroRestore == nil || readback == pending.write.data
+                keptOldValue =
+                    readback != pending.write.data
+                    && reportedBefore.applying(property: pending.write.property, data: readback)
+                        == reportedBefore
+                    && reportedBefore.applying(
+                        property: pending.write.property, data: pending.write.data)
+                        != reportedBefore
                 applyCameraRead(pending.write.property, readback)
             } else {
                 cameraPropertySnapshot = cameraPropertySnapshot.applying(
@@ -9599,6 +9626,9 @@ final class NativeAppModel {
                 connectionMessage = focusModeWriteMessage(
                     requested: pending.value,
                     reported: cameraPropertySnapshot.focusMode)
+            } else if keptOldValue {
+                // The camera answered OK but kept its old value (Android: ReadbackMismatch).
+                showMonitorNotice(ControlRefusal.notApplied.notice(setting: pending.picker.title))
             } else {
                 connectionMessage = "\(pending.picker.title) set to \(pending.value)."
             }
@@ -9639,9 +9669,9 @@ final class NativeAppModel {
                 showMonitorNotice(error.localizedDescription)
                 return true
             }
-            // The camera refused the write — the body's "Control lock" has this control locked
-            // (it can lock shutter / aperture / focus). Flag it so the bar shows a lock, and
-            // revert the optimistic value to what the camera actually reports.
+            // The camera refused the write, or the link lost it. Revert the optimistic value to
+            // what the camera reports and say why in the shared words (`ControlRefusal`): busy is
+            // not a lock, and "Control lock" only when the lock readback says so.
             if isShutterModeWrite {
                 pendingShutterMode = nil
             }
@@ -9684,11 +9714,11 @@ final class NativeAppModel {
                 }
                 syncShutterLockFromSnapshot()
                 showMonitorNotice(
-                    isShutterModeWrite
-                        ? "Shutter angle/speed mode change was rejected by the camera."
-                        : "ISO base circuit change was rejected by the camera.")
+                    writeFailureNotice(
+                        error, write: pending.write,
+                        setting: isShutterModeWrite ? "Shutter mode" : "ISO base", session: session)
+                )
             } else {
-                lockedControls.insert(pending.picker)
                 if let actual = try? await session.readCameraProperty(pending.write.property) {
                     guard cameraSession === session, connectionGeneration == sourceGeneration else {
                         return true
@@ -9701,15 +9731,91 @@ final class NativeAppModel {
                     return true
                 }
                 syncShutterLockFromSnapshot()
+                let refusal = writeRefusal(error, write: pending.write, session: session)
+                if refusal == .controlLocked { lockedControls.insert(pending.picker) }
+                if refusal == .setOnCameraDial, !isFocusModeWrite {
+                    remoteModeOffer = RemoteModeOffer(setting: pending.picker.title)
+                }
                 showMonitorNotice(
                     isFocusModeWrite
                         ? focusModeWriteFailureMessage(
                             requested: pending.value, reported: cameraPropertySnapshot.focusMode)
-                        : "\(pending.picker.title) is locked on the camera (Control lock).")
+                        : writeFailureNotice(
+                            error, write: pending.write, setting: pending.picker.title,
+                            session: session))
             }
         }
         finish(confirmed)
         return true
+    }
+
+    /// Why the camera refused `write`, in the shared operator words, or nil when it never
+    /// answered (a lost link). Access_Denied reads as the Control lock only when the lock
+    /// readback is on, and as a dial value only on a body that keeps this property on its dial
+    /// in PC camera mode (`NikonPCCameraMode`) while remote mode is not held.
+    private func writeRefusal(
+        _ error: any Error, write: PTPCameraPropertyWrite, session: NativeCameraSession
+    ) -> ControlRefusal? {
+        let shutterProperties: Set<PTPPropertyCode> = [.movieShutterSpeed, .movieShutterAngle]
+        return ControlRefusal(
+            nikonError: error,
+            controlLockEngaged: shutterProperties.contains(write.property)
+                && cameraPropertySnapshot.shutterLocked == true,
+            dialOwned: !session.holdsRemoteMode
+                && NikonPCCameraMode.isDialOwned(
+                    write.property.rawValue, cameraName: Self.modelName(session.identity))
+        )
+    }
+
+    /// The one-line notice for a failed write of `setting`: the camera's reason, or that the
+    /// change never reached it.
+    private func writeFailureNotice(
+        _ error: any Error, write: PTPCameraPropertyWrite, setting: String,
+        session: NativeCameraSession
+    ) -> String {
+        writeRefusal(error, write: write, session: session)?.notice(setting: setting)
+            ?? "\(setting): The change did not reach the camera."
+    }
+
+    /// The body's model as DeviceInfo names it, or the camera's own name before DeviceInfo.
+    static func modelName(_ identity: NativeCameraIdentity) -> String {
+        identity.model.isEmpty ? identity.cameraName : identity.model
+    }
+
+    /// True when the connected body keeps `property` on its dial: a dial body in PC camera mode
+    /// refuses the write (`NikonPCCameraMode`) until the operator holds remote mode.
+    func isSetOnCameraDial(_ property: PTPPropertyCode) -> Bool {
+        guard let session = cameraSession else { return false }
+        return Self.isSetOnCameraDial(
+            property, cameraName: Self.modelName(session.identity),
+            remoteModeHeld: remoteModeHeldSession == ObjectIdentifier(session)
+                && session.holdsRemoteMode)
+    }
+
+    /// `isSetOnCameraDial` for a body named `cameraName`.
+    static func isSetOnCameraDial(
+        _ property: PTPPropertyCode, cameraName: String, remoteModeHeld: Bool
+    ) -> Bool {
+        !remoteModeHeld && NikonPCCameraMode.isDialOwned(property.rawValue, cameraName: cameraName)
+    }
+
+    /// Enters remote mode for the rest of the session after the operator accepts the offer.
+    /// The camera then ignores its dials, and leaving remote mode would return every setting to
+    /// the dial positions, so the session holds it until disconnect.
+    func acceptRemoteModeOffer() {
+        remoteModeOffer = nil
+        guard let session = cameraSession else { return }
+        Task { [weak self] in
+            do {
+                try await session.holdRemoteMode()
+                guard let self, self.cameraSession === session else { return }
+                self.remoteModeHeldSession = ObjectIdentifier(session)
+                self.showMonitorNotice(NikonRemoteModeText.held)
+            } catch {
+                guard let self, self.cameraSession === session else { return }
+                self.showMonitorNotice(NikonRemoteModeText.refused)
+            }
+        }
     }
 
     /// Reflects `MovieTVLockSetting` poll readback into `lockedControls` for the shutter picker.
@@ -11899,12 +12005,22 @@ final class NativeAppModel {
         }
         AppDiagnostics.shared.record(
             response == .accessDenied ? .ratingWriteRefusedAccessDenied : .ratingWriteRefused)
+        return .refused(
+            code: rawCode, message: Self.ratingRefusalMessage(response, rawCode: rawCode))
+    }
+
+    /// The operator line for a refused rating write. Nikon MTP spec: 0x200F is Access_Denied
+    /// (the camera's state forbids it), 0x2013 Store_Not_Available (no card, or it is still
+    /// initialising, or the battery is exhausted).
+    static func ratingRefusalMessage(_ response: PTPResponseCode?, rawCode: UInt16) -> String {
         let hex = String(format: "0x%04X", rawCode)
-        let reason =
-            response == .accessDenied
-            ? "Access Denied \(hex); it may not accept ratings in this mode"
-            : "response \(hex)"
-        return .refused(code: rawCode, message: "Rating not saved: camera refused (\(reason)).")
+        return switch response {
+        case .accessDenied:
+            "Rating not saved: camera refused (Access Denied \(hex)). It may not accept ratings in this mode."
+        case .storeNotAvailable:
+            "Rating not saved: card not available (\(hex)). Check the card and the camera's battery."
+        default: "Rating not saved: camera refused (\(hex))."
+        }
     }
 
     /// Release a still when the body is in photo mode; demo mode simulates a brief pulse.
@@ -12418,6 +12534,13 @@ final class NativeAppModel {
     }
 
     func watchCapture() -> OpenZCineCore.WatchCommandResult { watchCapture(admission: nil) }
+
+    /// True while a record start or stop is in flight. The record button draws it as busy and
+    /// holds taps, as Android's record button does, so a tap that did nothing says why and a
+    /// second start cannot queue behind the first.
+    var recordCommandInFlight: Bool {
+        !isPhotographyMode && (pendingRecordToggle || shell.control.recordPending)
+    }
 
     private var watchCommandFacts: WatchCommandFacts {
         WatchCommandFacts(

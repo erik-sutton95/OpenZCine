@@ -3,6 +3,7 @@ package com.opencapture.openzcine
 import com.opencapture.opencine.nikon.WhiteBalanceTint
 import com.opencapture.opencine.nikon.CameraControl
 import com.opencapture.opencine.nikon.CameraControlCapabilities
+import com.opencapture.opencine.nikon.CameraControlException
 import com.opencapture.opencine.nikon.CameraIdentity
 import com.opencapture.opencine.nikon.CameraPropertyRefreshFailure
 import com.opencapture.opencine.nikon.CameraPropertyRefreshStatus
@@ -11,6 +12,8 @@ import com.opencapture.opencine.nikon.CameraSessionState
 import com.opencapture.opencine.nikon.CameraShutterMode
 import com.opencapture.opencine.nikon.CameraStorageStatus
 import com.opencapture.opencine.nikon.CameraTemperatureStatus
+import com.opencapture.opencine.vocabulary.ControlRefusal
+import com.opencapture.opencine.vocabulary.ControlUnavailability
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -20,6 +23,56 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CommandMonitorTest {
+    @Test
+    fun `a Zf in PC camera mode greys its dial tiles and offers Remote Mode`() {
+        fun presentation(remoteModeHeld: Boolean) =
+            commandDashboardPresentation(
+                snapshot =
+                    CameraPropertySnapshot(
+                        iso = 800,
+                        exposureMode = "M",
+                        shutterMode = CameraShutterMode.SPEED,
+                        shutterLocked = false,
+                        shutterSpeed = "1/50",
+                        codec = "H.265 10-bit",
+                        codecSelection = "H.265 10-bit",
+                    ),
+                refreshStatus = CameraPropertyRefreshStatus.Ready,
+                sessionState =
+                    CameraSessionState.Connected(
+                        CameraIdentity(name = "Nikon Z f", model = "Z f", serialNumber = "ZF-01"),
+                    ),
+                tileOrder = CommandTileKind.entries.toList(),
+                remoteModeHeld = remoteModeHeld,
+            )
+        val dialKinds = listOf(CommandTileKind.MODE, CommandTileKind.ISO, CommandTileKind.SHUTTER)
+
+        val pcMode = presentation(remoteModeHeld = false)
+        val titles = pcMode.tiles.map { it.title }
+        for (kind in dialKinds) {
+            val tile = pcMode.tiles.first { it.kind == kind }
+            assertNull(tile.request, "$kind is set on the dial")
+            val reason = assertNotNull(tile.unavailableReason)
+            assertEquals(ControlUnavailability.SET_ON_CAMERA_DIAL.notice(tile.title), reason)
+            assertEquals(tile.title, commandTileExplanation(reason, titles).remoteModeSetting)
+        }
+        // Remote Mode hands them to the app until disconnect.
+        val remote = presentation(remoteModeHeld = true)
+        for (kind in dialKinds) assertNotNull(remote.tiles.first { it.kind == kind }.request, "$kind")
+        // Any other greyed reason explains itself without the offer.
+        assertNull(commandTileExplanation("ISO: Locked while recording.", titles).remoteModeSetting)
+    }
+
+    @Test
+    fun `only a dial refusal offers Remote Mode`() {
+        val dial = assertNotNull(
+            commandDialRefusalExplanation("ISO", CameraControlException.Refused(ControlRefusal.SET_ON_CAMERA_DIAL)))
+        assertEquals("ISO: Set on the camera dial.", dial.message)
+        assertEquals("ISO", dial.remoteModeSetting)
+        assertNull(commandDialRefusalExplanation("ISO", CameraControlException.Refused(ControlRefusal.CAMERA_BUSY)))
+        assertNull(commandDialRefusalExplanation("ISO", IllegalStateException("x")))
+    }
+
     @Test
     fun `dashboard preserves raw frame size image area labels`() {
         val presentation =
