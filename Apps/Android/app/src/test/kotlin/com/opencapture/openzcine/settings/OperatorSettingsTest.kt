@@ -25,6 +25,8 @@ class OperatorSettingsTest {
         assertTrue(settings.autoRotateFeedEnabled.value)
         // The focus dial is opt-in on a fresh install, in video and photo mode alike.
         assertFalse(settings.mfDriveScrubEnabled.value)
+        // Focus pull is opt-in too: on, it takes the focus dial's place.
+        assertFalse(settings.focusPullEnabled.value)
         assertEquals(MonitorLevelStyle.HORIZON, settings.levelStyle)
         assertEquals(LiveViewStreamPreset.QUALITY, settings.streamPreset)
         assertEquals(LiveViewQualityBias.BALANCED, settings.qualityBias)
@@ -36,10 +38,12 @@ class OperatorSettingsTest {
         OperatorSettings(store).apply {
             hapticsEnabled.toggle()
             mfDriveScrubEnabled.toggle()
+            focusPullEnabled.toggle()
         }
         val reloaded = OperatorSettings(store)
         assertEquals(false, reloaded.hapticsEnabled.value)
         assertEquals(true, reloaded.mfDriveScrubEnabled.value)
+        assertEquals(true, reloaded.focusPullEnabled.value)
     }
 
     @Test

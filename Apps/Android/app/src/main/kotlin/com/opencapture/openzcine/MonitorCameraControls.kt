@@ -1045,6 +1045,10 @@ internal fun MonitorControlPickerPanel(
     mfScrubEnabled: Boolean = true,
     /** Flips the focus-scrub preference; null omits the FOCUS popup's toggle row. */
     onToggleMfScrub: (() -> Unit)? = null,
+    /** Current focus pull preference (#437), shown as a toggle row in the FOCUS popup. */
+    focusPullEnabled: Boolean = false,
+    /** Flips the focus pull preference; null omits the row. */
+    onToggleFocusPull: (() -> Unit)? = null,
     /** The body's AF speed when-to-apply readback, for the AF Speed tab's REC only row. */
     afSpeedApply: String? = null,
     /** The operator's touch focus style, shown under the AF Mode tab; null omits the row. */
@@ -1112,6 +1116,9 @@ internal fun MonitorControlPickerPanel(
             }
             if (picker.kind == MonitorPickerKind.FOCUS && onToggleMfScrub != null) {
                 MfScrubToggleRow(enabled = mfScrubEnabled, onToggle = onToggleMfScrub)
+            }
+            if (picker.kind == MonitorPickerKind.FOCUS && onToggleFocusPull != null) {
+                FocusPullToggleRow(enabled = focusPullEnabled, onToggle = onToggleFocusPull)
             }
             if (picker.kind == MonitorPickerKind.CODEC && codecColor?.showsColor == true) {
                 CaptureCodecColorSectionView(CaptureCodecColorSection.COLOR) {
@@ -1186,6 +1193,22 @@ internal fun touchFocusStyleHelp(style: TouchFocusStyle): String =
         TouchFocusStyle.INSTANT -> "Every tap focuses at once, like a half-press."
         TouchFocusStyle.CINEMATIC -> "AF-C and AF-F rack to the point at the camera's AF speed."
     }
+
+/** Focus pull between AF points (#437); on, the Focus Panel takes the focus dial's place. */
+@Composable
+private fun FocusPullToggleRow(enabled: Boolean, onToggle: () -> Unit) {
+    PrefToggle(
+        title = "Focus pull",
+        help = FOCUS_PULL_TOGGLE_HELP,
+        checked = enabled,
+        enabled = true,
+        onCheckedChange = { onToggle() },
+    )
+}
+
+/** Same words as the iOS focus footer. */
+internal const val FOCUS_PULL_TOGGLE_HELP: String =
+    "Pulls focus between up to six AF points you place on the picture. Replaces the focus dial while on."
 
 /** The shared capture toggle, matching the iOS focus footer; the host owns focus-dial visibility. */
 @Composable
