@@ -2693,7 +2693,7 @@ internal fun MonitorDataAvailability.monitorSections(
             MonitorDisplaySection.COLOR -> cameraControls && !isPhotographyMode && reportsColor
             MonitorDisplaySection.ZOOM_CHIP -> controls.zoom.isOffered
             MonitorDisplaySection.GIMBAL_STICK -> controls.gimbal.isOffered
-            // OpenZCine hosts no focus panel yet.
+            // The app composes no on-picture focus accessory, so its Focus Panel row stays hidden.
             MonitorDisplaySection.FOCUS_ACCESSORY -> false
         }
     }.toSet()
