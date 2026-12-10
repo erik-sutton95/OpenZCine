@@ -26,7 +26,11 @@ require(resolvedVersionCode != handheldVersionCode) {
 
 android {
     namespace = "com.opencapture.openzcine.wear"
-    compileSdk = libs.versions.androidCompileSdk.get().toInt()
+    compileSdk {
+        version = release(libs.versions.androidCompileSdk.get().toInt()) {
+            minorApiLevel = libs.versions.androidCompileSdkMinor.get().toInt()
+        }
+    }
 
     defaultConfig {
         // Data Layer peers must use the same signed application id. The
