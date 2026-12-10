@@ -563,7 +563,8 @@ struct NikonMonitorShell: View {
                     recording: model.forwardedRecording,
                     confirmation: model.pendingRecordConfirmation,
                     request: model.toggleRecording, cancel: model.cancelRecordToggle,
-                    confirm: model.confirmRecordToggle) : nil)
+                    confirm: model.confirmRecordToggle) : nil,
+            blockedReason: NativeAppModel.recordBlockedReason(model.recordBlocks))
     }
     private var source: MonitorOperatorLiveSource<NikonLiveReadoutKey, NikonOperatorQuickIdentity> {
         .init(

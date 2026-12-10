@@ -38,6 +38,8 @@ import class OpenCineCameraVocabulary.CustomLUTStore
 import class OpenCineCameraVocabulary.LUTPreferences
 import struct OpenCineCameraVocabulary.MonitorLinkMeter
 import struct OpenCineCameraVocabulary.MonitorLutPackImportResult
+import enum OpenCineCameraVocabulary.RecordBlock
+import enum OpenCineCameraVocabulary.RecordInterruption
 
 #if targetEnvironment(macCatalyst)
     import OpenCineVirtualCamera
@@ -2610,6 +2612,11 @@ final class NativeAppModel {
     /// The session the operator put in remote mode. The dashboard reads it, so its dial tiles
     /// light up once the camera holds remote mode; a new session starts in PC camera mode.
     private(set) var remoteModeHeldSession: ObjectIdentifier?
+    /// Why the camera refused the last record start (OpenCine #431), read by the shared record
+    /// note; empty after an accepted start.
+    @ObservationIgnored private var lastRecordRefusal: [RecordBlock] = []
+    /// The lasting reason the monitor last announced, so a poll repeating it stays quiet.
+    @ObservationIgnored private var lastAnnouncedRecordBlock: RecordBlock?
     var activePanel: ActivePanel? {
         didSet {
             if case .picker(let picker) = activePanel, let setting = picker.nikonControlSetting {
@@ -5598,7 +5605,10 @@ final class NativeAppModel {
         // record, monitor presented, watch reachability), so a change made ON THE CAMERA reached
         // the phone's own chrome and stopped there. `ingestState` coalesces, so a snapshot that
         // changed nothing the watch renders costs one comparison.
-        didSet { publishWatchState() }
+        didSet {
+            publishWatchState()
+            announceRecordBlock()
+        }
     }
     /// True while a still release is in flight (optimistic UI lock on the shutter).
     private(set) var isStillCapturing = false
@@ -8603,10 +8613,9 @@ final class NativeAppModel {
                     recordEventSinceCommand = true
                     gyroCapture.receive(.recording(false, at: ProcessInfo.processInfo.systemUptime))
                     applyCameraRecordState(isRecording: false, force: true)
-                    let error =
-                        event.recordingInterruptionErrorCode.map { String(format: "0x%08X", $0) }
-                        ?? "unknown"
-                    showMonitorNotice("Recording was interrupted by the camera (error \(error)).")
+                    showMonitorNotice(
+                        RecordInterruption(nikonErrorCode: event.recordingInterruptionErrorCode)
+                            .notice)
                     await refreshWarningStatus(session: session)
                 } else if let recordState = event.inferredRecordState {
                     recordEventSinceCommand = true
@@ -9780,6 +9789,55 @@ final class NativeAppModel {
     /// The body's model as DeviceInfo names it, or the camera's own name before DeviceInfo.
     static func modelName(_ identity: NativeCameraIdentity) -> String {
         identity.model.isEmpty ? identity.cameraName : identity.model
+    }
+
+    // MARK: Why the camera will not record (OpenCine #431; Kotlin `MonitorRecordNotices`)
+
+    /// Why the connected camera will not record now, most actionable first; nil until the body
+    /// reports it (MovieRecProhibitionCondition is only read during live view).
+    var recordBlocks: [RecordBlock]? {
+        Self.recordBlocks(
+            cameraPropertySnapshot.movieRecProhibition,
+            cameraName: cameraSession.map { Self.modelName($0.identity) })
+    }
+
+    /// `raw` MovieRecProhibitionCondition decoded for the body named `cameraName`.
+    static func recordBlocks(_ raw: UInt32?, cameraName: String?) -> [RecordBlock]? {
+        raw.map { NikonRecordProhibition.blocks($0, cameraName: cameraName) }
+    }
+
+    /// The reason the record control dims with: the camera's most actionable one, or nil.
+    static func recordBlockedReason(_ blocks: [RecordBlock]?) -> String? {
+        blocks.flatMap { RecordBlock.primary($0) }?.notice
+    }
+
+    /// The reason the monitor announces when it appears: a lasting one (a full card, not the
+    /// last take still writing), never while a take runs.
+    static func announcedRecordBlock(_ blocks: [RecordBlock]?, recording: Bool) -> RecordBlock? {
+        guard !recording, let block = blocks.flatMap({ RecordBlock.primary($0) }), block.isAnnounced
+        else { return nil }
+        return block
+    }
+
+    /// The note for a finished record command: a refused start names the camera's reason.
+    static func recordNote(
+        _ stage: CommandStage, label: String, refusal: [RecordBlock],
+        fallback: (CommandStage, String) -> String?
+    ) -> String? {
+        if label == "Record", stage == .rejected(.cameraRefused),
+            let block = RecordBlock.primary(refusal)
+        {
+            return block.notice
+        }
+        return fallback(stage, label)
+    }
+
+    /// Announces a lasting reason the camera will not record when it first appears.
+    private func announceRecordBlock() {
+        let block = Self.announcedRecordBlock(recordBlocks, recording: isRecording)
+        guard block != lastAnnouncedRecordBlock else { return }
+        lastAnnouncedRecordBlock = block
+        if let block { showMonitorNotice(block.notice) }
     }
 
     /// True when the connected body keeps `property` on its dial: a dial body in PC camera mode
@@ -14248,6 +14306,11 @@ extension NativeAppModel {
             if active { self?.enterForeground() } else { self?.enterBackground() }
         }
         shell.control.onNote = { [weak self] in self?.showMonitorNotice($0) }
+        let fallback = shell.control.noteFor
+        shell.control.noteFor = { [weak self] stage, label in
+            Self.recordNote(
+                stage, label: label, refusal: self?.lastRecordRefusal ?? [], fallback: fallback)
+        }
         return shell
     }
 
@@ -14318,8 +14381,15 @@ extension NativeAppModel {
                 cameraState = cameraState.updating(recordState: start ? .recording : .standby)
                 publishWatchState()
             }
+            runtime.onRecordRefused = { [weak self, weak runtime] response, prohibition in
+                guard let self, monitorRuntime === runtime else { return }
+                lastRecordRefusal = NikonRecordProhibition.startRefusal(
+                    response: response, prohibition: prohibition,
+                    cameraName: cameraSession.map { Self.modelName($0.identity) })
+            }
             runtime.onRecordCommand = { [weak self, weak runtime] start, accepted in
                 guard let self, monitorRuntime === runtime else { return }
+                if start, accepted { lastRecordRefusal = [] }
                 pendingRecordToggle = false
                 appRecordCommandAt = Date()
                 if accepted, !liveHeaderReportsRecording, !recordEventSinceCommand {

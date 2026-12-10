@@ -499,6 +499,21 @@ internal fun MonitorScreen(
         recordingState == CameraRecordingState.STARTING ||
             recordingState == CameraRecordingState.RECORDING
     val previewPolicyRecording = previewPolicyRecordingActive(recordingState)
+    // Why the camera will not record (OpenCine #431): a refused start names the reason the core
+    // read at once, a lasting reason is announced when it appears, and a take the camera stopped
+    // says why.
+    DisposableEffect(session, commonControl) {
+        val fallback = commonControl.noteFor
+        commonControl.noteFor = { stage, label -> MonitorRecordNotices.note(stage, label, session.recordRefusal, fallback) }
+        onDispose { commonControl.noteFor = fallback }
+    }
+    val announcedRecordBlock = MonitorRecordNotices.announced(cameraProperties, recording)
+    LaunchedEffect(announcedRecordBlock) { announcedRecordBlock?.let { commonControl.onNote(it.notice) } }
+    LaunchedEffect(session) {
+        session.events.collect { event ->
+            if (event is CameraSessionEvent.RecordingInterrupted) commonControl.onNote(event.interruption.notice)
+        }
+    }
     // The Android shell stores operator intent only. Swift resolves that
     // intent against the portable stream/thermal policy, then the active
     // source restarts just its preview pump when the approved request moves.
@@ -2138,7 +2153,8 @@ internal fun MonitorScreen(
             },
             capture = captureInputs,
             record = MonitorOperatorRecordSource(isPhotographyMode, operatorSettings.recordConfirmationEnabled.value,
-                busy = !recordControlEnabled, openMode = null, confirmingChanged = { recordConfirmationOpen = it }),
+                busy = !recordControlEnabled, openMode = null, confirmingChanged = { recordConfirmationOpen = it },
+                blockedReason = MonitorRecordNotices.blockedReason(cameraProperties)),
             // The body's 1/6 EV exposure indicator, photography only, on the shared gauge (A1-32);
             // the level stays native (A3-25).
             exposure = if (isPhotographyMode) { { nikonExposureStops(cameraProperties) } } else null,
