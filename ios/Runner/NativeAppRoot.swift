@@ -2647,6 +2647,9 @@ final class NativeAppModel {
         case .gimbalStick:
             // No Z body has a motion service, so the model declares no gimbal.
             return controlCapabilities.gimbal.isOffered
+        case .focusAccessory:
+            // The app composes no on-picture focus accessory, so its Focus Panel row stays hidden.
+            return false
         }
     }
     /// Operator Setup rail tab; the shared display owner also keeps each tab's scroll offset
