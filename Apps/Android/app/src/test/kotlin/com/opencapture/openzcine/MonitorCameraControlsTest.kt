@@ -23,6 +23,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import com.opencapture.opencine.nikon.IsoPickerPolicy
+import com.opencapture.opencine.nikon.NikonMovieAutofocus
+import com.opencapture.opencine.nikon.TouchFocusStyle
 import com.opencapture.opencine.nikon.WbPickerPolicy
 import com.opencapture.opencine.runtime.nativeFeedContentRect
 
@@ -42,6 +44,59 @@ class MonitorCameraControlsTest {
             LadderWrite(sheet.tabs[0].key, "Sunny")))
         assertEquals(CameraControl.WHITE_BALANCE to "Sunny", request.control to value)
         assertEquals("Preset", picker.modes[1].label)
+    }
+
+    @Test
+    fun `focus popup ends with AF speed and tracking centred on the body readback`() {
+        val picker = assertNotNull(
+            monitorCaptureSettings(
+                dashboard(cameraSnapshot()), strings,
+                movieAutofocus = MovieAutofocusTabs(speed = "+2", trackingSensitivity = null, recording = false),
+            ).first { it.kind == MonitorPickerKind.FOCUS }.picker,
+        )
+        val (speed, tracking) = picker.modes.takeLast(2)
+        assertEquals("AF Speed" to "Tracking", speed.label to tracking.label)
+        assertEquals(CameraControl.MOVIE_AF_SPEED, speed.request.control)
+        assertEquals("+2", speed.request.currentValue)
+        assertEquals(NikonMovieAutofocus.speedOptions, speed.request.options)
+        // No readback yet: the drum opens on the spec default rather than an empty value.
+        assertEquals(CameraControl.MOVIE_AF_TRACKING_SENSITIVITY, tracking.request.control)
+        assertEquals("4", tracking.request.currentValue)
+        assertFalse(speed.disabled || tracking.disabled)
+    }
+
+    @Test
+    fun `AF speed and tracking gray out during a take because the body refuses them`() {
+        val picker = assertNotNull(
+            monitorCaptureSettings(
+                dashboard(cameraSnapshot()), strings,
+                movieAutofocus = MovieAutofocusTabs(speed = "0", trackingSensitivity = "4", recording = true),
+            ).first { it.kind == MonitorPickerKind.FOCUS }.picker,
+        )
+        assertTrue(picker.modes.takeLast(2).all { it.disabled })
+        assertFalse(picker.modes.first().disabled)
+    }
+
+    @Test
+    fun `focus popup keeps its own tabs when the host passes no movie AF state`() {
+        val picker = assertNotNull(monitorCaptureSettings(dashboard(cameraSnapshot()), strings)
+            .first { it.kind == MonitorPickerKind.FOCUS }.picker)
+        assertTrue(picker.modes.none { it.request.control == CameraControl.MOVIE_AF_SPEED })
+    }
+
+    @Test
+    fun `REC only row writes the AF speed when-to-apply property`() {
+        val request = movieAfSpeedApplyRequest(null)
+        assertEquals(CameraControl.MOVIE_AF_SPEED_APPLY, request.control)
+        assertEquals("Always", request.currentValue)
+        assertEquals(listOf("Always", "REC only"), request.options)
+        assertEquals("REC only", movieAfSpeedApplyRequest("REC only").currentValue)
+    }
+
+    @Test
+    fun `each touch focus style explains itself`() {
+        val help = TouchFocusStyle.entries.map(::touchFocusStyleHelp)
+        assertEquals(help.size, help.toSet().size)
     }
 
     @Test

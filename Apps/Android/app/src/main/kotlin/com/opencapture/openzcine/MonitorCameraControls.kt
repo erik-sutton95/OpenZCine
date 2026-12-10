@@ -2,11 +2,15 @@ package com.opencapture.openzcine
 
 import com.opencapture.opencine.cameracontrols.CaptureCodecColorSectionView
 import com.opencapture.opencine.cameracontrols.CaptureCodecColorTabs
+import com.opencapture.opencine.cameracontrols.ModeBar
 import com.opencapture.opencine.cameracontrols.PrefToggle
 import com.opencapture.opencine.vocabulary.CaptureCodecColorChoices
 import com.opencapture.opencine.vocabulary.CaptureCodecColorSection
 import com.opencapture.opencine.nikon.WhiteBalanceTint
 import com.opencapture.opencine.nikon.FocusPickerPolicy
+import com.opencapture.opencine.nikon.NikonLadderControl
+import com.opencapture.opencine.nikon.NikonMovieAutofocus
+import com.opencapture.opencine.nikon.TouchFocusStyle
 import com.opencapture.opencine.nikon.ShutterPickerPolicy
 import com.opencapture.opencine.nikon.StillPickerLadders
 import com.opencapture.opencine.appkit.MonitorControlModel
@@ -49,6 +53,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.opencapture.opencine.nikon.CameraControl
 import com.opencapture.opencine.core.SettingKey
 import com.opencapture.opencine.nikonwire.MonitorRelayWire
@@ -258,6 +263,8 @@ internal fun monitorCaptureSettings(
     isoAuto: Boolean? = null,
     /** Exposure program mode (M/P/A/S/…); Auto Off / manual ISO only in M. */
     exposureMode: String? = null,
+    /** The body's movie AF speed and tracking for the FOCUS popup's last two tabs (#436). */
+    movieAutofocus: MovieAutofocusTabs? = null,
 ): List<MonitorCaptureSettingPresentation> {
     val primary = dashboard.tiles.associateBy(CommandTilePresentation::kind)
     val focus =
@@ -327,6 +334,7 @@ internal fun monitorCaptureSettings(
             areaTile = focus.getOrNull(1),
             subjectTile = focus.getOrNull(2),
             strings = strings,
+            movieAutofocus = movieAutofocus,
         )
     val isoTile = primary[CommandTileKind.ISO]
     val shutterTile = primary[CommandTileKind.SHUTTER]
@@ -445,6 +453,7 @@ internal fun focusPickerPresentation(
     areaTile: CommandTilePresentation?,
     subjectTile: CommandTilePresentation?,
     strings: PhoneStringResolver,
+    movieAutofocus: MovieAutofocusTabs? = null,
 ): MonitorPickerPresentation? {
     fun drum(
         tabLabel: String,
@@ -513,7 +522,7 @@ internal fun focusPickerPresentation(
                 base = FocusPickerPolicy.SUBJECT_BASE,
                 live = subjectLive,
             ),
-        )
+        ) + if (afModeTile != null && movieAutofocus != null) movieAutofocusModes(movieAutofocus, strings) else emptyList()
     if (modes.isEmpty()) return null
 
     val initialMode =
@@ -532,6 +541,49 @@ internal fun focusPickerPresentation(
         subtitle = FocusPickerPolicy.SUBTITLE,
         modes = modes,
         initialModeIndex = initialMode.coerceIn(0, modes.lastIndex),
+    )
+}
+
+/** The body's movie AF speed and tracking readback, and whether a take is running (#436). */
+internal data class MovieAutofocusTabs(
+    val speed: String?,
+    val trackingSensitivity: String?,
+    val recording: Boolean,
+)
+
+/**
+ * The FOCUS popup's AF Speed and Tracking tabs (iOS `CameraPicker.focus` modes 3 and 4): fixed
+ * ladders on every Z body, centred on the body's readback, and grayed during a take, where the
+ * body refuses both.
+ */
+internal fun movieAutofocusModes(
+    state: MovieAutofocusTabs,
+    strings: PhoneStringResolver,
+): List<MonitorPickerModePresentation> {
+    val locked = !NikonMovieAutofocus.isWritable(state.recording)
+    fun drum(label: String, detail: String, control: CameraControl, options: List<String>, base: String, live: String?) =
+        MonitorPickerModePresentation(
+            label = label,
+            detail = detail,
+            request =
+                CommandControlRequest(
+                    title = strings.resolve(R.string.camera_label_focus),
+                    control = control,
+                    currentValue = live?.takeIf { it in options } ?: base,
+                    options = options,
+                ),
+            disabled = locked,
+        )
+    return listOf(
+        drum(
+            "AF Speed", "-5 slow · +5 fast", CameraControl.MOVIE_AF_SPEED,
+            NikonMovieAutofocus.speedOptions, NikonMovieAutofocus.SPEED_BASE, state.speed,
+        ),
+        drum(
+            "Tracking", "1 high · 7 low", CameraControl.MOVIE_AF_TRACKING_SENSITIVITY,
+            NikonMovieAutofocus.trackingSensitivityOptions, NikonMovieAutofocus.TRACKING_SENSITIVITY_BASE,
+            state.trackingSensitivity,
+        ),
     )
 }
 
@@ -993,6 +1045,12 @@ internal fun MonitorControlPickerPanel(
     mfScrubEnabled: Boolean = true,
     /** Flips the focus-scrub preference; null omits the FOCUS popup's toggle row. */
     onToggleMfScrub: (() -> Unit)? = null,
+    /** The body's AF speed when-to-apply readback, for the AF Speed tab's REC only row. */
+    afSpeedApply: String? = null,
+    /** The operator's touch focus style, shown under the AF Mode tab; null omits the row. */
+    touchFocusStyle: TouchFocusStyle? = null,
+    /** Stores a new touch focus style. */
+    onTouchFocusStyle: ((TouchFocusStyle) -> Unit)? = null,
     /** The camera's reported typed recording formats for the resolution sheet. */
     recordingFormats: List<com.opencapture.opencine.nikon.NikonRecordingFormatPresentation> = emptyList(),
     /**
@@ -1038,6 +1096,20 @@ internal fun MonitorControlPickerPanel(
                     onAdjust = onAdjustTimerShots,
                 )
             }
+            if (picker.kind == MonitorPickerKind.FOCUS) {
+                val tabControl =
+                    (tab.key as? NikonLadderControl.Value)?.let { picker.modes.getOrNull(it.index)?.request?.control }
+                if (tabControl == CameraControl.MOVIE_AF_SPEED) {
+                    AfSpeedApplyRow(
+                        applyWhen = afSpeedApply,
+                        enabled = writeEnabled && !tab.disabled,
+                        locked = tab.disabled,
+                    ) { label -> onSelect(movieAfSpeedApplyRequest(afSpeedApply), label) }
+                }
+                if (tabControl == CameraControl.FOCUS_MODE && touchFocusStyle != null && onTouchFocusStyle != null) {
+                    TouchFocusStyleRow(style = touchFocusStyle, onSelect = onTouchFocusStyle)
+                }
+            }
             if (picker.kind == MonitorPickerKind.FOCUS && onToggleMfScrub != null) {
                 MfScrubToggleRow(enabled = mfScrubEnabled, onToggle = onToggleMfScrub)
             }
@@ -1065,6 +1137,55 @@ internal fun movieToneRequest(choices: CaptureCodecColorChoices): CommandControl
         currentValue = choices.selectedColorChoice?.label.orEmpty(),
         options = choices.colors.filter { it.isEditable }.map { it.label },
     )
+
+/** The typed write for the AF Speed tab's REC only row (`MovieAfSpeedWhenToApply`). */
+internal fun movieAfSpeedApplyRequest(current: String?): CommandControlRequest =
+    CommandControlRequest(
+        title = "AF Speed",
+        control = CameraControl.MOVIE_AF_SPEED_APPLY,
+        currentValue = current ?: NikonMovieAutofocus.APPLY_BASE,
+        options = NikonMovieAutofocus.applyOptions,
+    )
+
+/** iOS `NikonLadderFooter` AF Speed row: the speed applies always or only while recording. */
+@Composable
+private fun AfSpeedApplyRow(applyWhen: String?, enabled: Boolean, locked: Boolean, onSelect: (String) -> Unit) {
+    PrefToggle(
+        title = "REC only",
+        help = NikonMovieAutofocus.lockedReason(isRecording = locked)
+            ?: "Applies the AF speed only while recording; standby focuses at normal speed.",
+        checked = applyWhen == "REC only",
+        enabled = enabled,
+        onCheckedChange = { on -> onSelect(if (on) "REC only" else "Always") },
+    )
+}
+
+/** iOS `NikonTouchFocusStyleRow`: what a tap on the picture does besides moving the AF point. */
+@Composable
+private fun TouchFocusStyleRow(style: TouchFocusStyle, onSelect: (TouchFocusStyle) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Tap focus", style = chromeStyle(11.5f, FontWeight.SemiBold), color = LiveDesign.text)
+        ModeBar(
+            tabs = TouchFocusStyle.entries.map { it.label },
+            selected = TouchFocusStyle.entries.indexOf(style),
+            enabled = true,
+            onSelect = { onSelect(TouchFocusStyle.entries[it]) },
+        )
+        Text(
+            touchFocusStyleHelp(style),
+            style = chromeStyle(9.5f, FontWeight.Normal).copy(lineHeight = 13.3.sp),
+            color = LiveDesign.faint,
+        )
+    }
+}
+
+/** The help line under the Tap focus row, the same words as iOS. */
+internal fun touchFocusStyleHelp(style: TouchFocusStyle): String =
+    when (style) {
+        TouchFocusStyle.AUTO -> "Follows the AF mode: AF-S focuses once, AF-C and AF-F chase the point."
+        TouchFocusStyle.INSTANT -> "Every tap focuses at once, like a half-press."
+        TouchFocusStyle.CINEMATIC -> "AF-C and AF-F rack to the point at the camera's AF speed."
+    }
 
 /** The shared capture toggle, matching the iOS focus footer; the host owns focus-dial visibility. */
 @Composable
