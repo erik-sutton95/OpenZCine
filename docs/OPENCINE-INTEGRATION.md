@@ -59,8 +59,9 @@ NIKON-01: the app takes the shared monitor UI and the multicam engine from `../O
 copying them. iOS: the Runner links `MonitorUI`, `MonitorPresentation` and `OpenCineMulticam`, and
 `AppDelegate` sets `MonitorTheme.accentRGB` to the OpenZCine gold. Android: the app depends on
 `com.opencapture.opencine:monitor-ui` and `:multicam` from the same included build (the catalog
-moved to OpenCine's AGP 9.4.1, Kotlin 2.4.20, Compose BOM 2026.09.00 and compileSdk 37, because a
-composite build cannot load two Android Gradle plugins), and `OpenZCineTheme` sets
+follows OpenCine's Android Gradle plugin and compile SDK, today AGP 9.5.3 and compileSdk 37.1,
+because a composite build cannot load two Android Gradle plugins and OpenCine's libraries require
+their compile SDK from every consumer), and `OpenZCineTheme` sets
 `MonitorPalette.accent` and turns `MonitorIosParity` on. Multicam is new on both platforms (see
 below). It re-implements the multi-Nikon-Z learnings of the engine-port branch on the shared
 engine instead of merging that branch: eligibility and serial identity in OpenCineNikon
