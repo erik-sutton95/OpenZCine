@@ -2587,6 +2587,9 @@ final class NativeAppModel {
         case .gimbalStick:
             // No Z body has a motion service, so the model declares no gimbal.
             return controlCapabilities.gimbal.isOffered
+        case .focusAccessory:
+            // OpenZCine hosts no focus panel yet.
+            return false
         }
     }
     /// Operator Setup rail tab; the shared display owner also keeps each tab's scroll offset
