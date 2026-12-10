@@ -2420,11 +2420,11 @@ internal fun MonitorScreen(
                 }
                 if (savedReference != null) {
                     MonitorReferenceOverlay(savedReference.bitmap.asImageBitmap(), referenceStore.mode,
-                        referenceStore.opacity, referenceStore.split, { referenceStore.split = it },
+                        referenceStore.opacity, referenceStore.split,
                         imageRect = referenceRect,
                         mirrorX = if (isVerticalFeed) renderedFraming.flipsVertically else renderedFraming.mirrorsHorizontally,
                         mirrorY = if (isVerticalFeed) renderedFraming.mirrorsHorizontally else renderedFraming.flipsVertically,
-                        modifier = Modifier.matchParentSize(), interactive = false,
+                        modifier = Modifier.matchParentSize(),
                         splitSide = referenceStore.splitSide, splitOpacity = referenceStore.splitOpacity)
                     // This body-space chrome stays above the comparison. Its scale and rotation
                     // follow the feed as before; the split divider remains screen-vertical.
