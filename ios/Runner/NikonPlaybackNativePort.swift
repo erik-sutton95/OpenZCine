@@ -402,7 +402,8 @@ import OpenCineMedia
                 continuation.resume(returning: completed)
             }
         }
-        let currentSeek = completed && current(admitted) && player.currentItem === item && !Task.isCancelled
+        let currentSeek =
+            completed && current(admitted) && player.currentItem === item && !Task.isCancelled
         if let referenceSeek { feed.finishReferenceSeek(referenceSeek, completed: currentSeek) }
         return currentSeek
     }

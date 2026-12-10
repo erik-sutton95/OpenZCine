@@ -2360,7 +2360,8 @@ final class NativeAppModel {
     func captureLiveReference() -> MonitorReferenceStill? {
         guard referenceLiveAvailable, !isStreamRecovering, let acceptedReferenceFrameAt,
             ProcessInfo.processInfo.systemUptime - acceptedReferenceFrameAt < 0.75,
-            let frame = nativeInspectorFrame?.image, let raster = frame.cgImage, frame.size.height > 0
+            let frame = nativeInspectorFrame?.image, let raster = frame.cgImage,
+            frame.size.height > 0
         else { return nil }
         let orientation: UIImage.Orientation
         switch referenceClockwiseTurns {
@@ -2369,8 +2370,10 @@ final class NativeAppModel {
         case 2, -2: orientation = .down
         default: orientation = .up
         }
-        return .init(image: raster, displayAspect: referenceDisplayAspect(
-            source: Double(frame.size.width / frame.size.height)), orientation: orientation)
+        return .init(
+            image: raster,
+            displayAspect: referenceDisplayAspect(
+                source: Double(frame.size.width / frame.size.height)), orientation: orientation)
     }
 
     private(set) var liveFrameSource: LiveFrameSampleBus.Source?

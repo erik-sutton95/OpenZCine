@@ -631,9 +631,12 @@ struct NikonMonitorShell: View {
             comparison: LUTResolution.showsSplitComparisonKey(
                 visibleTools: model.renderedLiveAssistTools, enabled: model.assist.splitComparison)
                 ? AnyView(SplitComparisonKey()) : nil,
-            reference: MonitorReferenceControls(store: model.referenceStore,
+            reference: MonitorReferenceControls(
+                store: model.referenceStore,
                 canCapture: model.referenceLiveAvailable,
-                displayAspect: model.liveFrameAspect.map { model.referenceDisplayAspect(source: $0) },
+                displayAspect: model.liveFrameAspect.map {
+                    model.referenceDisplayAspect(source: $0)
+                },
                 capture: { model.captureLiveReference() }),
             resetFocus: model.chromeSectionMounts(.focusBox) && model.isFocusResetAvailable
                 ? (model.resetFocusPoint as () -> Void) : nil,

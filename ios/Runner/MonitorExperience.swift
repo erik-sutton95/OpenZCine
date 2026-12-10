@@ -303,7 +303,8 @@ struct LiveFeedModule: View {
                     case .none: break
                     }
                 }
-            }, presentationScale: capturedScale, pictureOverlay: { zoom in
+            }, presentationScale: capturedScale,
+            pictureOverlay: { zoom in
                 AnyView(referenceOverlay(size: size, zoom: zoom))
             }
         ) { progress in
@@ -318,9 +319,12 @@ struct LiveFeedModule: View {
         .overlay { FeedAlignedAssists() }
     }
 
-    @ViewBuilder private func referenceOverlay(size: CGSize, zoom: MonitorPlaybackZoom) -> some View {
-        if model.referenceLiveAvailable || (DemoHarness.referenceSplitReview && model.isDemoSession),
-            let aspect = model.liveFrameAspect, aspect > 0 {
+    @ViewBuilder private func referenceOverlay(size: CGSize, zoom: MonitorPlaybackZoom) -> some View
+    {
+        if model.referenceLiveAvailable
+            || (DemoHarness.referenceSplitReview && model.isDemoSession),
+            let aspect = model.liveFrameAspect, aspect > 0
+        {
             let source = CGSize(width: aspect, height: 1)
             let bounds = CGRect(origin: .zero, size: size)
             let base = PlaybackVideoLayout.aspectFitRect(videoSize: source, in: bounds)
@@ -328,14 +332,19 @@ struct LiveFeedModule: View {
             let width = base.width * scale.width * zoom.scale
             let height = base.height * scale.height * zoom.scale
             let outerWidth = min(referenceViewportWidth ?? size.width, size.width)
-            let crop = CGRect(x: model.displayedFeedRotation.isVertical ? 0 : (size.width - outerWidth) / 2,
+            let crop = CGRect(
+                x: model.displayedFeedRotation.isVertical ? 0 : (size.width - outerWidth) / 2,
                 y: 0, width: model.displayedFeedRotation.isVertical ? size.width : outerWidth,
                 height: size.height)
-            MonitorReferenceOverlay(store: model.referenceStore,
-                imageRect: CGRect(x: (size.width - width) / 2 + zoom.offset.width,
-                    y: (size.height - height) / 2 + zoom.offset.height, width: width, height: height),
+            MonitorReferenceOverlay(
+                store: model.referenceStore,
+                imageRect: CGRect(
+                    x: (size.width - width) / 2 + zoom.offset.width,
+                    y: (size.height - height) / 2 + zoom.offset.height, width: width, height: height
+                ),
                 viewport: crop, displayAspect: model.referenceDisplayAspect(source: aspect),
-                mirrorHorizontal: model.liveFeedMirrored, mirrorVertical: model.liveFeedMirroredVertically,
+                mirrorHorizontal: model.liveFeedMirrored,
+                mirrorVertical: model.liveFeedMirroredVertically,
                 clockwiseTurns: model.referenceClockwiseTurns, interactive: pictureInteractive)
         }
     }
