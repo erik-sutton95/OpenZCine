@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed: camera presets on older saved setups
+
+- iOS and Android: saving and recalling camera presets now works on older saved setups. The
+  preset list takes the model from the connected Nikon.
+
 ### USB-C and Media gallery fixes
 
 - iOS: the Media gallery no longer hangs while a clip downloads on a large card. Each cell reads its
