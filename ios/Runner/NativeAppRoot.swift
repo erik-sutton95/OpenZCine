@@ -227,6 +227,13 @@ enum PreferencesStore {
         }
     }
 
+    /// Settings > Storage > Show RAW Video (#440): off by default.
+    static var showRawVideo: Bool {
+        get { UserDefaults.standard.bool(forKey: showRawVideoKey) }
+        set { UserDefaults.standard.set(newValue, forKey: showRawVideoKey) }
+    }
+    private static let showRawVideoKey = "OpenZCine.ShowRawVideo"
+
     private static let commonKeys = MonitorOperatorPreferences.Keys(
         keepScreenAwake: "OpenZCine.KeepScreenAwake", hdrDisplay: "OpenZCine.HDRDisplay",
         recordConfirmation: "OpenZCine.RecordConfirmation", haptics: "OpenZCine.HapticsEnabled",
@@ -2947,6 +2954,11 @@ final class NativeAppModel {
     var mediaStorageSlotFilter: UInt32?
     var mediaSortOrder: MediaSortOrder = PreferencesStore.loadMediaSortOrder() {
         didSet { PreferencesStore.saveMediaSortOrder(mediaSortOrder) }
+    }
+    /// Show RAW video (#440): the gallery also lists N-RAW and R3D masters whose proxy is on the
+    /// card. Masters without a proxy always list, as cards that cannot play.
+    var showRawVideo: Bool = PreferencesStore.showRawVideo {
+        didSet { PreferencesStore.showRawVideo = showRawVideo }
     }
     var mediaThumbnailSize: MonitorThumbnailSize = PreferencesStore.loadMediaThumbnailSize() {
         didSet { PreferencesStore.saveMediaThumbnailSize(mediaThumbnailSize) }
@@ -15081,7 +15093,7 @@ extension NativeAppModel {
             category: mediaCategoryTab, sort: mediaSortOrder, formats: mediaFormatFilters,
             resolutions: mediaResolutionFilters, photoSizes: mediaPhotoSizeFilters,
             dateWindow: mediaDateWindow, storage: mediaStorageSlotFilter,
-            requireLocal: requireLocal,
+            requireLocal: requireLocal, showsRawVideo: showRawVideo,
             cacheRevision: requireLocal ? mediaLibrary?.cacheRevision : nil,
             day: Calendar.current.startOfDay(for: Date()))
         if let memo = mediaProjectionMemo, memo.key == key { return memo.pass }
@@ -15833,6 +15845,7 @@ struct MediaProjectionMemo {
         let dateWindow: NikonMediaDateWindow?
         let storage: UInt32?
         let requireLocal: Bool
+        let showsRawVideo: Bool
         let cacheRevision: UInt64?
         let day: Date
     }

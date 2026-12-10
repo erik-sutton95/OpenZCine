@@ -1191,6 +1191,10 @@ struct OperatorSettingsPanel: View {
                     ? { model.gyroCapture.beginCalibration() } : nil)
         ).withCameraPresets(model.cameraPresetsCard)
             .withLiveStream(model.liveStream)
+            .withRawVideo(
+                MonitorSettingsToggle(
+                    value: Binding(get: { model.showRawVideo }, set: { model.showRawVideo = $0 }),
+                    help: MonitorSettingsToggle.rawVideoHelp))
     }
 
     private func settingsFeedback() {

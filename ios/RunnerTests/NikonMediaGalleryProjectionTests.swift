@@ -50,6 +50,25 @@ import XCTest
         XCTAssertTrue(paired.allSatisfy { $0.hasSuffix(".JPG") })
         XCTAssertEqual(model.rawSibling(of: clips[0])?.filename, "DSC_0000.NEF")
     }
+    /// #440: N-RAW and R3D masters without a proxy list in Videos; Show RAW Video also lists the
+    /// master behind its proxy, and the projection memo follows the switch.
+    func testVideosListUnpairedRawMastersAndShowRawVideoAddsPairedOnes() {
+        let saved = PreferencesStore.showRawVideo
+        defer { PreferencesStore.showRawVideo = saved }
+        let model = model([
+            clip("A001.NEV", handle: 1), clip("A002.NEV", handle: 2), clip("A002.MP4", handle: 3),
+            clip("A003.R3D", handle: 4), clip("A004.JPG", handle: 5),
+        ])
+        model.showRawVideo = false
+        model.mediaCategoryTab = .videos
+        XCTAssertEqual(
+            Set(model.filteredMediaClips.map(\.filename)), ["A001.NEV", "A002.MP4", "A003.R3D"])
+        model.showRawVideo = true
+        XCTAssertEqual(
+            Set(model.filteredMediaClips.map(\.filename)),
+            ["A001.NEV", "A002.NEV", "A002.MP4", "A003.R3D"])
+        XCTAssertTrue(PreferencesStore.showRawVideo)
+    }
     func testActualPhotoRankUsesWholeCategoryBeforeFormatAndKeepsUnknownFourWidthDomain() {
         let model = model([
             clip("L.JPG", width: 6048), clip("M.NEF", width: 4032), clip("S.TIF", width: 3024),
