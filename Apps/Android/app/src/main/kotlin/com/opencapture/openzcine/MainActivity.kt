@@ -95,6 +95,9 @@ import com.opencapture.openzcine.diagnostics.AppDiagnostics
 import com.opencapture.opencine.appkit.diagnostics.ManualProblemReportDialog
 import com.opencapture.openzcine.diagnostics.AndroidDiagnosticEvent
 import com.opencapture.openzcine.diagnostics.AndroidSystemSettingsActions
+import com.opencapture.openzcine.media.LinkReadSpeed
+import com.opencapture.openzcine.media.LinkSpeedTestTarget
+import androidx.compose.runtime.SideEffect
 import com.opencapture.openzcine.media.MediaBrowseScreen
 import com.opencapture.openzcine.media.MediaCacheStore
 import com.opencapture.openzcine.media.NikonMediaDelivery
@@ -1243,6 +1246,10 @@ class MainActivity : ComponentActivity() {
                         val currentCameraProperties = monitorProperties ?: return
                         val cameraID = monitorCameraID
                         val disconnectToSavedCameraHome = disconnectToSavedCameraHome(active)
+                        // Card reads over this session's link (#464): another session starts over.
+                        val linkOwner = (active as? SwiftCoreCameraSession)?.connectionOwner
+                        val linkOverUsb = activeSavedCamera?.transport == SavedCameraTransport.USB_C
+                        SideEffect { LinkReadSpeed.shared.bind(linkOwner, linkOverUsb) }
                         val playbackExposureAssistCameraInput =
                             remember(
                                 currentCameraProperties.codec,
@@ -1324,6 +1331,11 @@ class MainActivity : ComponentActivity() {
                                             }
                                         },
                                         activeTransportLabel = activeSavedCamera?.transport?.displayName,
+                                        linkSpeedTarget = linkOwner?.let { owner ->
+                                            LinkSpeedTestTarget(owner, linkOverUsb) {
+                                                mediaLibraryIndex.persistedClips(cameraID)
+                                            }
+                                        },
                                         onDisconnect =
                                             activeSavedCamera?.let {
                                                 { disconnectToSavedCameraHome(false) }

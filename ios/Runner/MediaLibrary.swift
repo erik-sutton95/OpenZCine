@@ -1134,6 +1134,41 @@ struct MediaClipStore: @unchecked Sendable {
     }
 }
 
+/// Test Link Speed (#464): reads the start of one camera object, keeps nothing, and times the
+/// reads. The shared `MediaLinkSpeedTest` sets how much it reads and for how long; `elapsed` is
+/// the time since the test began, so tests never wait on a real clock.
+@MainActor enum NikonLinkSpeedProbe {
+    struct Reading: Equatable {
+        let bytes: UInt64
+        let seconds: Double
+    }
+
+    static func measure(
+        handle: UInt32, objectBytes: UInt64, overUSB: Bool,
+        read: (PTPPartialObjectRequest) async throws -> Data,
+        elapsed: () -> Duration
+    ) async throws -> Reading {
+        let length = MediaLinkSpeedTest.readLength(objectBytes: objectBytes, overUSB: overUSB)
+        // The same request size as a download over this transport.
+        var cursor = try PTPObjectTransferCursor(
+            objectHandle: handle, totalBytes: length, chunkSize: overUSB ? 4 << 20 : 1 << 20,
+            supportsExtendedReads: false)
+        while elapsed() < MediaLinkSpeedTest.timeLimit, let request = try cursor.nextRequest() {
+            try Task.checkCancellation()
+            let data = try await read(request)
+            try cursor.advance(by: UInt64(data.count))
+        }
+        return Reading(bytes: cursor.offset, seconds: elapsed().linkSpeedSeconds)
+    }
+}
+
+extension Duration {
+    /// Seconds as a Double, for `MediaReadSpeedLog.record`.
+    var linkSpeedSeconds: Double {
+        Double(components.seconds) + Double(components.attoseconds) / 1e18
+    }
+}
+
 /// Listing inputs of one bucket; see `MediaClipStore.indexStamp(cameraID:)`.
 struct MediaClipIndexStamp: Equatable, Sendable {
     let index: MediaClipIndexMemo.FileStamp?

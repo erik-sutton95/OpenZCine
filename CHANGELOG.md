@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added: card read speed and Test Link Speed
+
+- Settings > Link > Link Speed shows how fast this link reads the camera card: the latest read,
+  its class (USB 3, USB 2, or fast, typical or constrained Wi-Fi) and the session peak, for example
+  "40 MB/s · USB 2 · peak 61 MB/s". Finished downloads update it; Test reads the start of the
+  largest listed clip without keeping it. A USB 2 cable or weak Wi-Fi now shows by name
+  (OpenCine #464).
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of
