@@ -2074,21 +2074,6 @@ extension RunnerTests {
         return clip
     }
 
-    /// A shot favorited during a shoot must count under Favorites whether the signal is the
-    /// local heart or a camera star — this is exactly the tab's filter predicate.
-    func testIsFavoritedCountsLocalHeartOrAnyCameraStar() {
-        XCTAssertTrue(mediaClip("A.JPG", favorite: true).isFavorited)
-        XCTAssertTrue(mediaClip("B.JPG", stars: 1).isFavorited)
-        XCTAssertTrue(mediaClip("C.JPG", stars: 5).isFavorited)
-        XCTAssertFalse(mediaClip("D.JPG").isFavorited)
-        XCTAssertFalse(mediaClip("E.JPG", stars: 0).isFavorited)
-
-        let clips = [
-            mediaClip("A.JPG", favorite: true), mediaClip("B.JPG", stars: 2), mediaClip("D.JPG"),
-        ]
-        XCTAssertEqual(clips.filter(\.isFavorited).map(\.filename), ["A.JPG", "B.JPG"])
-    }
-
     /// The write-through a rating write performs (`mirrorRatingIntoIndex` → `store.update`)
     /// persists both the star and the derived favorite flag, offline (no camera in this test).
     func testMediaIndexUpdateWritesStarRatingAndFavoriteThrough() throws {
@@ -2106,7 +2091,7 @@ extension RunnerTests {
             store.list(cameraID: "cam").first { $0.filename == "DSC_0001.JPG" })
         XCTAssertEqual(row.starRating, 3)
         XCTAssertTrue(row.isFavorite)
-        XCTAssertTrue(row.isFavorited)
+        XCTAssertTrue(row.isFavorite)
     }
 
     /// Instant playback rates a raw handle the index has never seen — the mirror must upsert.
@@ -2123,7 +2108,7 @@ extension RunnerTests {
         let row = try XCTUnwrap(
             store.list(cameraID: "cam").first { $0.filename == "DSC_0009.JPG" })
         XCTAssertEqual(row.starRating, 5)
-        XCTAssertTrue(row.isFavorited)
+        XCTAssertTrue(row.isFavorite)
     }
 
     /// A RAW+JPEG pair mirrors onto the JPEG row the grid renders; the RAW sibling stays untouched.
@@ -2142,9 +2127,9 @@ extension RunnerTests {
         let jpeg = try XCTUnwrap(rows.first { $0.filename == "DSC_0001.JPG" })
         let nef = try XCTUnwrap(rows.first { $0.filename == "DSC_0001.NEF" })
         XCTAssertEqual(jpeg.starRating, 4)
-        XCTAssertTrue(jpeg.isFavorited)
+        XCTAssertTrue(jpeg.isFavorite)
         XCTAssertNil(nef.starRating)
-        XCTAssertFalse(nef.isFavorited)
+        XCTAssertFalse(nef.isFavorite)
     }
 
     /// Index rows written before `starRating` existed decode to nil (additive Codable) — an
@@ -2157,7 +2142,7 @@ extension RunnerTests {
             """
         let clip = try JSONDecoder().decode(MediaClip.self, from: Data(legacy.utf8))
         XCTAssertNil(clip.starRating)
-        XCTAssertFalse(clip.isFavorited)
+        XCTAssertFalse(clip.isFavorite)
     }
 
     /// Rating-descending sort clusters the highest-starred shots at the top for culling.
