@@ -28,8 +28,8 @@ struct NikonCommandRequest: Hashable {
 typealias NikonCommandTile = MonitorCommandTile<CommandTileKind, NikonCommandRequest>
 
 /// The DISP 3 order on the visible grid. The shared dashboard reports a drop as a slot of the
-/// tiles it shows; a tile this body hides (the dual-base Mode tile) keeps its place in the stored
-/// order instead of shifting every slot after it.
+/// tiles it shows; a tile a body hides keeps its place in the stored order instead of shifting
+/// every slot after it.
 enum NikonCommandGridOrder {
     static func moving(
         _ kind: CommandTileKind, to index: Int, in order: [CommandTileKind],
@@ -72,6 +72,10 @@ extension NativeAppModel {
                 return NikonCommandTile(
                     kind: kind, title: title, value: commandValue(kind),
                     unavailableReason: ControlUnavailability.setOnCameraDial.notice(setting: title))
+            }
+            if let reason = commandTileUnavailableReason(kind, title: title) {
+                return NikonCommandTile(
+                    kind: kind, title: title, value: commandValue(kind), unavailableReason: reason)
             }
             return NikonCommandTile(
                 kind: kind, title: title, value: commandValue(kind),
@@ -169,7 +173,7 @@ extension NativeAppModel {
             camera: cameraState.cameraName, lens: cameraState.lens)
     }
 
-    private static func commandTitle(_ kind: CommandTileKind) -> String {
+    static func commandTitle(_ kind: CommandTileKind) -> String {
         switch kind {
         case .mode: "Mode"
         case .iso: "ISO"

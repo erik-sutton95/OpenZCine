@@ -80,6 +80,30 @@ class MonitorCameraControlsTest {
         assertNull(CameraControl.ISO_AUTO.commonPickerKind)
     }
 
+    /** OpenCine #428: the video strip leads with the program, except in R3D NE. */
+    @Test
+    fun `the video strip leads with Mode except in R3D NE`() {
+        val h265 =
+            cameraSnapshot().copy(
+                codec = "H.265 10-bit",
+                codecSelection = "H.265 10-bit",
+                exposureMode = "A",
+                controlCapabilities =
+                    cameraSnapshot().controlCapabilities.copy(exposureModes = listOf("P", "A", "S", "M", "Auto")),
+            )
+        val settings = monitorCaptureSettings(dashboard(h265), strings)
+        val mode = settings.first()
+        assertEquals(MonitorPickerKind.MODE, mode.kind)
+        assertEquals("A", mode.value)
+        val request = assertNotNull(mode.picker?.modes?.single()?.request)
+        assertEquals(CameraControl.EXPOSURE_MODE, request.control)
+        assertEquals(listOf("P", "A", "S", "M", "Auto"), request.options)
+
+        assertFalse(
+            monitorCaptureSettings(dashboard(cameraSnapshot()), strings).any { it.kind == MonitorPickerKind.MODE },
+        )
+    }
+
     @Test
     fun `live capture settings reuse typed command requests`() {
         val dashboard = dashboard(cameraSnapshot())

@@ -12764,12 +12764,53 @@ final class NativeAppModel {
             codec: cameraState.codec, isRecording: isRecording)
     }
 
-    /// Command grid tiles, omitting the dual-base Mode tile when the codec auto-switches circuits.
-    var visibleCommandGridOrder: [CommandTileKind] {
-        guard showsDualBaseISOPicker else {
-            return commandGridOrder.filter { $0 != .mode }
-        }
-        return commandGridOrder
+    /// The DISP 3 video tiles in the operator's order. The Mode tile shows in every codec: the
+    /// program decides who owns shutter and iris (OpenCine #428).
+    var visibleCommandGridOrder: [CommandTileKind] { commandGridOrder }
+
+    /// Why a DISP 3 video tile is grey for the program and the take (OpenCine #428): Mode while
+    /// recording, ISO in R3D NE under Auto. Nil leaves the tile to its other rules.
+    static func commandTileUnavailableReason(
+        _ kind: CommandTileKind, title: String, codec: String, exposureMode: String?,
+        userModeProgram: String?, isRecording: Bool
+    ) -> String? {
+        let reason: ControlUnavailability? =
+            switch kind {
+            case .mode: NikonExposureProgram.modeUnavailability(isRecording: isRecording)
+            case .iso:
+                NikonExposureProgram.isoUnavailability(
+                    codec: codec, mode: exposureMode, userModeProgram: userModeProgram)
+            default: nil
+            }
+        return reason?.notice(setting: title)
+    }
+
+    /// `commandTileUnavailableReason` for the connected body.
+    func commandTileUnavailableReason(_ kind: CommandTileKind, title: String) -> String? {
+        Self.commandTileUnavailableReason(
+            kind, title: title, codec: cameraState.codec,
+            exposureMode: cameraPropertySnapshot.exposureMode,
+            userModeProgram: cameraPropertySnapshot.userModeProgram, isRecording: isRecording)
+    }
+
+    /// The video capture strip: the program first, since it decides who owns ISO, shutter and
+    /// iris; hidden in R3D NE, where ISO is manual in every program (OpenCine #428).
+    static func videoStripValues(
+        _ values: [CameraValue], codec: String, exposureMode: String?
+    ) -> [CameraValue] {
+        guard NikonExposureProgram.showsVideoReadout(codec: codec) else { return values }
+        let mode = CameraValue(
+            label: CameraPicker.mode.valueLabel,
+            value: exposureMode ?? CameraDisplayState.unavailableValue)
+        return [mode] + values
+    }
+
+    /// `videoStripValues` for the connected body. A relay watcher shows the host's values only.
+    var videoStripValues: [CameraValue] {
+        guard videoSource != .relay else { return shownCameraValues }
+        return Self.videoStripValues(
+            shownCameraValues, codec: cameraState.codec,
+            exposureMode: cameraPropertySnapshot.exposureMode)
     }
 
     /// Segmented mode tabs for a picker (ISO layout follows the active codec + mode).
@@ -13342,7 +13383,12 @@ final class NativeAppModel {
         case .stillIris: (!stillAllowsIrisControl, nil, false)
         case .shutter:
             lockedControls.contains(.shutter) ? (true, .lock, true) : (false, nil, true)
-        case .iso: isISORecordingLocked ? (true, .lock, false) : (false, nil, false)
+        case .iso:
+            isISORecordingLocked
+                ? (true, .lock, false)
+                : (commandTileUnavailableReason(.iso, title: "ISO") != nil, nil, false)
+        // No body changes its program during a take (OpenCine #428).
+        case .mode: isRecording ? (true, .lock, false) : (false, nil, false)
         default: (false, nil, false)
         }
     }

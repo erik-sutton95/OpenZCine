@@ -243,11 +243,13 @@
     <string name="camera_mode_af">AF Mode</string>
     <string name="camera_mode_area">Area</string>
     <string name="camera_mode_subject">Subject</string>
+    <string name="camera_label_mode">MODE</string>
     <string name="camera_label_iso">ISO</string>
     <string name="camera_label_shutter">SHUTTER</string>
     <string name="camera_label_iris">IRIS</string>
     <string name="camera_label_focus">FOCUS</string>
     <string name="camera_label_wb">WB</string>
+    <string name="camera_subtitle_mode">Exposure program</string>
     <string name="camera_subtitle_iso">Sensitivity · dual base</string>
     <string name="camera_subtitle_shutter">Angle / speed</string>
     <string name="camera_subtitle_iris">Aperture</string>
