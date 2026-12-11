@@ -119,7 +119,7 @@ import com.opencapture.openzcine.pairing.isOnCameraAccessPointNetwork
 import com.opencapture.openzcine.pairing.isWifiRadioEnabled
 import com.opencapture.openzcine.pairing.WifiOffPromptDialog
 import com.opencapture.openzcine.pairing.attachedUsbAutoReconnectSuppressions
-import com.opencapture.openzcine.pairing.mayAutoReconnectUsb
+import com.opencapture.openzcine.pairing.usbAutoConnectCandidate
 import com.opencapture.openzcine.pairing.nearbyBroadcastItems
 import com.opencapture.openzcine.pairing.nikonIntegrationSlots
 import com.opencapture.openzcine.pairing.CAMERAS_DOCUMENT_PREFERENCES
@@ -666,21 +666,32 @@ class MainActivity : ComponentActivity() {
                     requestedReconnectID = null
                     savedRoute(requestedID)?.let { (camera, route) -> camerasModel.connect(camera, route) }
                 }
-                // One reconnect per real USB attachment of a saved cable setup (the key drops out
-                // on detach, re-arming the next plug-in without retrying a refused body).
+                // Auto USB Connect, when the operator turned it on (default off, as on iOS): one
+                // connect per real USB attachment of a saved cable setup, only while it is the one
+                // USB camera and the app is idle (the key drops out on detach, re-arming the next
+                // plug-in without retrying a refused body). Off, a plugged-in camera is only listed.
                 var attemptedUsbReconnectHosts by remember { mutableStateOf(emptySet<String>()) }
                 val usbCameras by savedCameraConnector.usbCameras.collectAsState()
-                LaunchedEffect(usbCameras, savedCameras, camerasState.attempts.isEmpty(), suppressedUsbAutoReconnectHosts, multiview == null) {
+                val autoUsbConnect = operatorSettings.autoUsbConnectEnabled.value
+                LaunchedEffect(usbCameras, savedCameras, camerasState.attempts.isEmpty(), suppressedUsbAutoReconnectHosts,
+                    multiview == null, autoUsbConnect, shellState.cover == null) {
                     if (multiview != null) return@LaunchedEffect
                     val attached =
                         usbCameras.filter { it.access == UsbPtpCameraAccess.READY }.mapNotNull { it.hostKey }.toSet()
                     attemptedUsbReconnectHosts = attemptedUsbReconnectHosts.intersect(attached)
                     suppressedUsbAutoReconnectHosts = attachedUsbAutoReconnectSuppressions(suppressedUsbAutoReconnectHosts, attached)
                     if (camerasState.attempts.isNotEmpty() || monitorSession != null || requestedReconnectID != null) return@LaunchedEffect
+                    // Settings or Media open is not idle: the connect waits until the operator is back.
+                    if (shellState.cover != null) return@LaunchedEffect
                     val match =
-                        savedCameras.firstOrNull {
-                            mayAutoReconnectUsb(it, attached, attemptedUsbReconnectHosts, suppressedUsbAutoReconnectHosts)
-                        } ?: return@LaunchedEffect
+                        usbAutoConnectCandidate(
+                            enabled = autoUsbConnect,
+                            saved = savedCameras,
+                            attachedCameraCount = usbCameras.size,
+                            readyHosts = attached,
+                            attemptedHosts = attemptedUsbReconnectHosts,
+                            suppressedHosts = suppressedUsbAutoReconnectHosts,
+                        ) ?: return@LaunchedEffect
                     attemptedUsbReconnectHosts = attemptedUsbReconnectHosts + match.host
                     savedRoute(match.profileID)?.let { (camera, route) -> camerasModel.connect(camera, route) }
                 }

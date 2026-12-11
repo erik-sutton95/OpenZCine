@@ -1529,3 +1529,69 @@ private actor StallAfterHandshakeTransport: CameraTransport {
         return Data(bytes)
     }
 }
+
+/// Auto USB Connect (#478, Android `UsbAutoConnectTest`): opt-in, one saved cable camera, an idle
+/// app, once per attachment.
+@MainActor
+struct AutoUSBConnectTests {
+    private let cameraA = DiscoveredCamera(ip: "usb:camera-a", name: "ZR_6002199", source: .usb)
+    private let cameraB = DiscoveredCamera(ip: "usb:camera-b", name: "ZR_6002200", source: .usb)
+    private let savedA = PTPIPSavedCameraRecord(
+        host: "usb:camera-a", displayName: "ZR_6002199", transport: "USB-C", lastSeenAt: nil)
+    private let savedB = PTPIPSavedCameraRecord(
+        host: "usb:camera-b", displayName: "ZR_6002200", transport: "USB-C", lastSeenAt: nil)
+
+    private func candidate(
+        enabled: Bool = true, idle: Bool = true, cameras: [DiscoveredCamera]? = nil,
+        saved: [PTPIPSavedCameraRecord]? = nil, handled: Set<String> = []
+    ) -> USBAutoConnectPolicy.Candidate? {
+        USBAutoConnectPolicy.candidate(
+            enabled: enabled, isIdle: idle, cameras: cameras ?? [cameraA],
+            savedCameras: saved ?? [savedA], handledHosts: handled)
+    }
+
+    @Test func pluggingInASavedCameraOnlyListsItUntilTheSettingIsOn() {
+        #expect(candidate(enabled: false) == nil)
+        let match = candidate(enabled: true)
+        #expect(match?.camera == cameraA)
+        #expect(match?.setup.host == savedA.host)
+    }
+
+    @Test func autoUSBConnectIsOffOnAFreshInstall() throws {
+        let suite = "AutoUSBConnectTests.\(UUID().uuidString)"
+        let storage = try #require(UserDefaults(suiteName: suite))
+        defer { storage.removePersistentDomain(forName: suite) }
+        #expect(!PreferencesStore.loadAutoUSBConnectEnabled(storage: storage))
+        PreferencesStore.saveAutoUSBConnectEnabled(true, storage: storage)
+        #expect(PreferencesStore.loadAutoUSBConnectEnabled(storage: storage))
+    }
+
+    @Test func aSecondUSBCameraLeavesTheChoiceToTheOperator() {
+        #expect(candidate(cameras: [cameraA, cameraB], saved: [savedA, savedB]) == nil)
+        // A network camera beside the cable one is no ambiguity: only USB bodies count.
+        let wifi = DiscoveredCamera(ip: "192.168.1.30", name: "ZR_6002199", source: .bonjour)
+        #expect(candidate(cameras: [wifi, cameraA])?.camera == cameraA)
+    }
+
+    @Test func aCameraWithNoSavedCableSetupIsListedNotConnected() {
+        #expect(candidate(saved: []) == nil)
+        // Its Wi-Fi setup (same body name) is not a cable setup.
+        let wireless = PTPIPSavedCameraRecord(
+            host: "192.168.1.30", displayName: "ZR_6002199", transport: "Wi-Fi", lastSeenAt: nil)
+        #expect(candidate(saved: [wireless]) == nil)
+        // The cable setup wins even when a same-named Wi-Fi setup is listed first.
+        #expect(candidate(saved: [wireless, savedA])?.setup.host == savedA.host)
+    }
+
+    @Test func aBusyAppOrAnAlreadyDialledCameraIsLeftAlone() {
+        #expect(candidate(idle: false) == nil)
+        #expect(candidate(handled: [cameraA.ip]) == nil)
+    }
+
+    @Test func unpluggingReArmsTheCamera() {
+        let handled: Set<String> = [cameraA.ip, cameraB.ip]
+        #expect(
+            USBAutoConnectPolicy.attachedHandledHosts(handled, cameras: [cameraA]) == [cameraA.ip])
+        #expect(USBAutoConnectPolicy.attachedHandledHosts(handled, cameras: []).isEmpty)
+    }
+}
