@@ -1,6 +1,6 @@
 ---
 title: ZR focus drive and capture controls
-description: AF area moves, tap focus styles, movie AF speed, AF and MF drives, the focus dial, focus pull between AF points, tracking release, stabilization and still release on the Nikon ZR.
+description: AF area moves, tap focus styles, movie AF speed, AF and MF drives, the focus dial, focus pull between AF points, tracking release, Focus Punch, stabilization and still release on the Nikon ZR.
 ---
 
 Part of the [Nikon ZR reference](../).
@@ -150,6 +150,30 @@ The decision reads the live-view header as well as the polled properties,
 because polled values can lag while tracking is already engaged.
 
 `ChangeAELock` (`0x9426`) is cataloged but not used by either app.
+
+## Focus Punch
+
+FOCUS has a Punch tab when the body lists `LiveViewZoomArea` (`0xD1BD`). Punch
+drives the camera's own live view magnifier, so the enlarged picture is sensor
+detail rather than an app crop of the live view frame.
+
+| Fact | Behavior |
+| --- | --- |
+| Value | The zoom area's width in whole-size coordinates; `0` is the entire display |
+| ZR steps | Monitor 2400, 1200, 600, 300 (50, 100, 200, 400%); the EVF widths map to the same steps |
+| Tab | Off plus one step per magnification the descriptor lists; a body that lists none has no tab |
+| Picture | The header's display area (offsets 20, 22) and centre (24, 26) place the AF boxes in the enlarged window; a tap maps back to whole-frame coordinates before `ChangeAfArea` |
+| Badge | PUNCH and the step at the top of the picture; one tap returns to the whole picture |
+| Recording | The tab grays out; REC first writes Off when the last header showed an enlarged frame, then retries the start once |
+
+The body does not magnify the picture it sends during a take, and it refuses to
+start recording while enlarged (`MovieRecProhibitionCondition` bit 12), which
+is why REC clears Punch first. The guard reads the header, so it also clears a
+magnifier engaged with the body's own zoom button.
+
+**Not yet verified on hardware:** the ZR descriptor and readback, whether the
+enlarged window follows an AF point moved in standby, and HDMI output in video
+mode, where the spec says the picture is not magnified.
 
 ## Stabilization
 
