@@ -1,5 +1,6 @@
 package com.opencapture.openzcine.settings
 
+import com.opencapture.opencine.nikon.TouchFocusStyle
 import com.opencapture.monitorui.MonitorLevelStyle
 import com.opencapture.opencine.appkit.MonitorDisplayChrome
 import com.opencapture.opencine.appkit.MonitorDisplayMode
@@ -24,6 +25,8 @@ class OperatorSettingsTest {
         assertTrue(settings.autoRotateFeedEnabled.value)
         // The focus dial is opt-in on a fresh install, in video and photo mode alike.
         assertFalse(settings.mfDriveScrubEnabled.value)
+        // Focus pull is opt-in too: on, it takes the focus dial's place.
+        assertFalse(settings.focusPullEnabled.value)
         assertEquals(MonitorLevelStyle.HORIZON, settings.levelStyle)
         assertEquals(LiveViewStreamPreset.QUALITY, settings.streamPreset)
         assertEquals(LiveViewQualityBias.BALANCED, settings.qualityBias)
@@ -35,10 +38,12 @@ class OperatorSettingsTest {
         OperatorSettings(store).apply {
             hapticsEnabled.toggle()
             mfDriveScrubEnabled.toggle()
+            focusPullEnabled.toggle()
         }
         val reloaded = OperatorSettings(store)
         assertEquals(false, reloaded.hapticsEnabled.value)
         assertEquals(true, reloaded.mfDriveScrubEnabled.value)
+        assertEquals(true, reloaded.focusPullEnabled.value)
     }
 
     @Test
@@ -107,6 +112,16 @@ class OperatorSettingsTest {
         assertFalse(restored.shouldKeepScreenAwake(monitorPresented = true))
         assertFalse(restored.shouldKeepScreenAwake(monitorPresented = false))
         assertFalse(restored.autoRotateFeedEnabled.value)
+    }
+
+    @Test
+    fun `touch focus style defaults to auto, persists, and ignores a malformed value`() {
+        assertEquals(TouchFocusStyle.AUTO, OperatorSettings(store).touchFocusStyle)
+        OperatorSettings(store).touchFocusStyle = TouchFocusStyle.CINEMATIC
+        assertEquals(TouchFocusStyle.CINEMATIC, OperatorSettings(store).touchFocusStyle)
+
+        store.edit().putString("controls.touchFocusStyle.v1", "RACK").apply()
+        assertEquals(TouchFocusStyle.AUTO, OperatorSettings(store).touchFocusStyle)
     }
 
     @Test

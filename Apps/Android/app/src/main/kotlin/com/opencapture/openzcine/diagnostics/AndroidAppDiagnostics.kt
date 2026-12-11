@@ -109,6 +109,11 @@ internal class AndroidAppDiagnostics private constructor(
         runCatching { store.record(event) }
     }
 
+    /** One line of the Multiview stage's log hook; see [DiagnosticEventStore.recordMultiview]. */
+    fun recordMultiview(line: String) {
+        runCatching { store.recordMultiview(line) }
+    }
+
     fun recordConnectTrace(line: String) {
         runCatching { store.recordConnectTrace(line) }
         when {
@@ -123,8 +128,9 @@ internal class AndroidAppDiagnostics private constructor(
 
     /**
      * The problem report's technical details (off until the operator includes them): app,
-     * phone and camera lines, then the closed event codes and the connect trace, bounded to
-     * the report's attachment cap. Only Nikon camera access points stay readable.
+     * phone and camera lines, then the closed event codes, the connect trace and the Multiview
+     * stage log, bounded to the report's attachment cap. Only Nikon camera access points stay
+     * readable.
      */
     fun boundedDiagnosticText(cameraModel: String, phase: String): String {
         val device = DiagnosticsDevice.current()
@@ -144,8 +150,10 @@ internal class AndroidAppDiagnostics private constructor(
                         vpnActive = runCatching { LocalVPNProbe.isActive(context) }.getOrDefault(false),
                     ),
                 journal =
-                    runCatching { store.privacyFilteredActivityLog() + store.recentConnectTrace() }
-                        .getOrDefault(emptyList()),
+                    runCatching {
+                        store.privacyFilteredActivityLog() + store.recentConnectTrace() +
+                            store.recentMultiviewLines()
+                    }.getOrDefault(emptyList()),
                 exceptions = emptyList(),
                 extras = runCatching { AppDiagnostics.incidents.reportExtras() }.getOrDefault(emptyList()),
                 cap = minOf(ManualProblemReport.ATTACHMENT_MAX_CHARS, BoundedDiagnosticFormatter.CHARACTER_CAP),
@@ -154,7 +162,8 @@ internal class AndroidAppDiagnostics private constructor(
         return ManualProblemReportEnvelope.utf8Prefix(body, ManualProblemReport.ATTACHMENT_MAX_BYTES)
     }
 
-    fun createReport(): File? =
+    /** The share report; [capabilityScan] is the connected camera's read-only scan (#480). */
+    fun createReport(capabilityScan: String? = null): File? =
         runCatching {
             val readyDirectory = File(context.cacheDir, DIAGNOSTICS_READY_RELATIVE_PATH)
             readyDirectory.mkdirs()
@@ -178,6 +187,8 @@ internal class AndroidAppDiagnostics private constructor(
                     events = store.recentEvents(),
                     historicalExits = exitReader.recentExits(),
                     connectTrace = store.recentConnectTrace(),
+                    multiview = store.recentMultiviewLines(),
+                    capabilityScan = capabilityScan,
                 )
             File(readyDirectory, "OpenZCine-Android-Diagnostics-$generatedAt.txt").also { file ->
                 file.writeText(report, Charsets.UTF_8)
@@ -186,8 +197,8 @@ internal class AndroidAppDiagnostics private constructor(
             record(AndroidDiagnosticEvent.DIAGNOSTICS_EXPORTED)
         }.getOrNull()
 
-    fun createShareIntent(): Intent? {
-        val report = createReport() ?: return null
+    fun createShareIntent(capabilityScan: String? = null): Intent? {
+        val report = createReport(capabilityScan) ?: return null
         val uri =
             runCatching {
                 FileProvider.getUriForFile(

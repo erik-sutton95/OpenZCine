@@ -7,17 +7,23 @@ import Foundation
 
 /// RED download policy for the LUT library: the default IPP2 preset of a freshly imported set.
 public enum LUTLibraryIndex {
-    /// A sensible default from a freshly-imported RED set: REC.709, medium contrast, soft highlight
-    /// rolloff — the canonical monitor look — then progressively looser fallbacks.
+    /// RED's default output transform from a downloaded set (#426): Rec.709 BT.1886, medium
+    /// contrast, medium highlight roll-off (`R_2_Medium`, `MEDIUM_HIGHLIGHT`). Then the plain soft
+    /// roll-off (`R_3_Soft`, not `R_4_VerySoft`), then any medium-contrast Rec.709, any Rec.709 and
+    /// any preset. Android `defaultRedLutEntry` applies the same order to the same names.
     public static func defaultRedLUT(from luts: [StoredCustomLUT]) -> StoredCustomLUT? {
         func has(_ lut: StoredCustomLUT, _ needle: String) -> Bool {
             lut.fileName.uppercased().contains(needle)
         }
         let rec709 = luts.filter { has($0, "REC709") || has($0, "REC.709") }
         let medium = rec709.filter { has($0, "MEDIUM_CONTRAST") || has($0, "MEDIUM CONTRAST") }
-        // Prefer the plain "Soft" rolloff (RED's R_3), not "VerySoft" (R_4).
-        let softMedium = medium.first { has($0, "SOFT") && !has($0, "VERYSOFT") }
-        return softMedium ?? medium.first ?? rec709.first ?? luts.first
+        let mediumRollOff = medium.first { lut in
+            has(lut, "R_2_MEDIUM") || has(lut, "MEDIUM_HIGHLIGHT") || has(lut, "MEDIUM HIGHLIGHT")
+        }
+        let softMedium = medium.first {
+            has($0, "SOFT") && !has($0, "VERYSOFT") && !has($0, "VERY_SOFT")
+        }
+        return mediumRollOff ?? softMedium ?? medium.first ?? rec709.first ?? luts.first
     }
 }
 

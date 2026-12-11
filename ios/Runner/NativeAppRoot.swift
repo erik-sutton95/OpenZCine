@@ -24,6 +24,8 @@ import os
 
 import struct MonitorPresentation.MonitorEdgeInsets
 import enum MonitorPresentation.MonitorMediaLayout
+import enum MonitorPresentation.MonitorScopeCanvasSlot
+import struct MonitorPresentation.MonitorScopeStoredCenter
 import enum MonitorPresentation.MonitorSettingsTab
 import enum MonitorPresentation.MonitorStorageReadoutFormat
 import enum MonitorPresentation.MonitorThumbnailSize
@@ -31,11 +33,15 @@ import enum MonitorPresentation.MonitorWatcherPasscodeRule
 import struct OpenCineCameraVocabulary.CaptureCodecColorChoice
 import struct OpenCineCameraVocabulary.CaptureCodecColorChoices
 import struct OpenCineCameraVocabulary.ControlCapabilities
+import enum OpenCineCameraVocabulary.ControlRefusal
+import enum OpenCineCameraVocabulary.ControlUnavailability
 import struct OpenCineCameraVocabulary.CustomLUTArchiveEntry
 import class OpenCineCameraVocabulary.CustomLUTStore
 import class OpenCineCameraVocabulary.LUTPreferences
 import struct OpenCineCameraVocabulary.MonitorLinkMeter
 import struct OpenCineCameraVocabulary.MonitorLutPackImportResult
+import enum OpenCineCameraVocabulary.RecordBlock
+import enum OpenCineCameraVocabulary.RecordInterruption
 
 #if targetEnvironment(macCatalyst)
     import OpenCineVirtualCamera
@@ -227,6 +233,24 @@ enum PreferencesStore {
         }
     }
 
+    /// Settings > Storage > Cache Limit (#441), in decimal gigabytes: 40 GB until the operator
+    /// picks one, and an unknown stored value reads back as that default.
+    static var mediaCacheLimit: MediaCacheLimit {
+        get {
+            MediaCacheLimit(
+                storedGigabytes: UserDefaults.standard.object(forKey: mediaCacheLimitKey) as? Int)
+        }
+        set { UserDefaults.standard.set(newValue.gigabytes, forKey: mediaCacheLimitKey) }
+    }
+    private static let mediaCacheLimitKey = "OpenZCine.CacheLimitGigabytes"
+
+    /// Settings > Storage > Show RAW Video (#440): off by default.
+    static var showRawVideo: Bool {
+        get { UserDefaults.standard.bool(forKey: showRawVideoKey) }
+        set { UserDefaults.standard.set(newValue, forKey: showRawVideoKey) }
+    }
+    private static let showRawVideoKey = "OpenZCine.ShowRawVideo"
+
     private static let commonKeys = MonitorOperatorPreferences.Keys(
         keepScreenAwake: "OpenZCine.KeepScreenAwake", hdrDisplay: "OpenZCine.HDRDisplay",
         recordConfirmation: "OpenZCine.RecordConfirmation", haptics: "OpenZCine.HapticsEnabled",
@@ -346,7 +370,13 @@ enum PreferencesStore {
             storage: .standard,
             keys: .init(
                 live: "monitorDisplay.live.v1", clean: "monitorDisplay.clean.v1",
-                command: "monitorDisplay.command.v1"))
+                command: "monitorDisplay.command.v1",
+                // Settings > Display offers the REC border, Touch AF and device battery
+                // switches (each on by default); the tray's TURN chip holds the picture's turn.
+                recordingBorder: "monitorDisplay.recordingBorder.v1",
+                touchFocus: "monitorDisplay.touchFocus.v1",
+                deviceBattery: "monitorDisplay.deviceBattery.v1",
+                feedRotation: "monitorDisplay.feedRotation.v1"))
         for mode in MonitorDisplayMode.allCases where !display.hasStoredLayout(for: mode) {
             guard let legacy = DispMode(rawValue: mode.rawValue) else { continue }
             let seeded = MonitorDisplayChrome(
@@ -418,6 +448,31 @@ enum PreferencesStore {
         UserDefaults.standard.set(enabled, forKey: mfScrubEnabledKey)
     }
 
+    private static let touchFocusStyleKey = "touchFocusStyle"
+
+    /// What a tap on the picture does besides moving the AF point (FOCUS popup, AF Mode tab).
+    /// No stored choice is Auto, the mode-following rule taps used before the setting existed.
+    static func loadTouchFocusStyle() -> NikonTouchFocusStyle {
+        UserDefaults.standard.string(forKey: touchFocusStyleKey)
+            .flatMap(NikonTouchFocusStyle.init(label:)) ?? .auto
+    }
+
+    static func saveTouchFocusStyle(_ style: NikonTouchFocusStyle) {
+        UserDefaults.standard.set(style.label, forKey: touchFocusStyleKey)
+    }
+
+    private static let focusPullEnabledKey = "focusPullEnabled"
+
+    /// Whether the Focus Panel's focus pull is on (FOCUS popup switch, default off). While on, the
+    /// pull panel takes the focus dial's place on the picture.
+    static func loadFocusPullEnabled() -> Bool {
+        UserDefaults.standard.object(forKey: focusPullEnabledKey) as? Bool ?? false
+    }
+
+    static func saveFocusPullEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: focusPullEnabledKey)
+    }
+
     static func loadMediaThumbnailSize() -> MonitorThumbnailSize {
         guard let raw = UserDefaults.standard.string(forKey: mediaThumbnailSizeKey),
             let size = MonitorThumbnailSize(rawValue: raw)
@@ -465,6 +520,14 @@ enum PreferencesStore {
 enum DemoFocusDragTarget: Equatable {
     case focus
     case eye
+}
+
+/// The Remote Mode offer for a refused dial-owned setting: what the camera kept on its dial and
+/// what accepting costs (`NikonRemoteModeText`).
+struct RemoteModeOffer: Equatable, Identifiable {
+    let setting: String
+    var id: String { setting }
+    var title: String { ControlRefusal.setOnCameraDial.notice(setting: setting) }
 }
 
 /// Normalized centre for a draggable view-assist panel, relative to the overlay viewport bounds.
@@ -597,6 +660,22 @@ final class NativeAppModel {
             case .connected: .connectionConnected
             }
         }
+    }
+
+    /// The connected camera's read-only capability scan for Share Diagnostics (#480), or nil with
+    /// no camera on the monitor. While recording it reads nothing and says so.
+    func capabilityScanForDiagnostics() async -> String? {
+        guard let cameraSession else { return nil }
+        return await cameraSession.capabilityScan(isRecording: isRecording).rendered
+    }
+
+    /// A failed connect attempt as an opt-in reliability incident (#480). Only its closed class is
+    /// kept, never the error text, and it is sent only when the operator opted in and the phone is
+    /// off the camera network. A cancelled attempt is not a failure.
+    static func recordConnectFailure(_ error: any Error) {
+        guard !(error is CancellationError) else { return }
+        ReliabilityDiagnostics.incidents.recordConnectFailure(
+            cameraFamily: "nikon", failure: FeedIncidentConnectFailure(nikonConnectError: error))
     }
 
     /// Closed diagnostic token for a failed connection attempt by transport.
@@ -965,8 +1044,9 @@ final class NativeAppModel {
         Task {
             defer { isPreparingDiagnostics = false }
             do {
+                let scan = await capabilityScanForDiagnostics()
                 diagnosticsShareItem = MonitorDiagnosticsShareItem(
-                    url: try await AppDiagnostics.shared.makeReport())
+                    url: try await AppDiagnostics.shared.makeReport(capabilityScan: scan))
             } catch {
                 diagnosticsErrorMessage = error.localizedDescription
             }
@@ -1005,6 +1085,19 @@ final class NativeAppModel {
     /// views — the timer that was supposed to reveal the card could never start, which left a
     /// stalled attempt 1 as a permanent RECOV chip with no card and no way out.
     private(set) var sessionRecoveryCardGraceElapsed = false
+    /// The camera is still rolling as far as recovery knows (#429): it reported recording when
+    /// the link dropped, or refused the reconnect because it records. The card says the take is safe.
+    private(set) var sessionRecoveryCameraRecording = false
+    /// The record state the camera last reported. `reportedRecording` returns to unknown when the
+    /// link drops, so the drop reads this instead.
+    @ObservationIgnored private var lastReportedRecording = false
+    /// The camera was recording when the link dropped (#429), for the recovery copy.
+    @ObservationIgnored private var recoveryRecordingAtDrop = false
+    /// The last recovery attempt's OpenSession was refused because the body records (#429).
+    @ObservationIgnored private var recoveryRefusedWhileRecording = false
+    /// The app left while the camera recorded: the first record state after return decides
+    /// whether the operator is told the take runs on (#429).
+    @ObservationIgnored private var stillRecordingNoticePending = false
     /// Last dialled / connected host. Empty until a real address is known — never a guessed IP.
     var cameraHost = ""
     var connectionMessage = "Join your camera's Wi‑Fi network, then come back here to connect."
@@ -1144,6 +1237,16 @@ final class NativeAppModel {
         didSet { LiveHDRDisplay.app.setScreenCaptured(screenCaptured) }
     }
     var hdrDisplayActive: Bool { hdrDisplay && !screenCaptured }
+    /// The camera-media cache's cap (#441). A lower limit evicts at once; downloads keep to it.
+    var mediaCacheLimit: MediaCacheLimit = PreferencesStore.mediaCacheLimit {
+        didSet {
+            guard mediaCacheLimit != oldValue else { return }
+            PreferencesStore.mediaCacheLimit = mediaCacheLimit
+            Task { await enforceMediaCacheLimit() }
+        }
+    }
+    /// Bumped when the cache limit removed clips; Settings observes it and counts the cache again.
+    private(set) var mediaCacheEvictionRevision: UInt64 = 0
     /// The app's one internet hop (A2-16): the shared owner over the Nikon Wi‑Fi joiner.
     @ObservationIgnored lazy var internetHop = MonitorInternetHop<NikonHopRoute>(
         port: .init(
@@ -1205,6 +1308,108 @@ final class NativeAppModel {
     /// The live capture session. Non-nil only while `videoSource == .hdmiCapture`.
     @ObservationIgnored private var uvcSource: UVCVideoSource?
     @ObservationIgnored private var hdmiCaptureLifetime = UUID()
+    /// True from a live HDMI picture stopping until a frame arrives again: the capture source is
+    /// restarting itself and the monitor says the signal was lost (S10-017, S14-006).
+    private(set) var hdmiSignalRecovering = false
+    /// Capture devices attached now, in discovery order. Refreshed on attach and detach.
+    private(set) var hdmiCaptureDevices: [(id: String, name: String)] = []
+
+    /// The HDMI pill shows on the monitor (S10-013): iPad only, while a capture device is
+    /// attached or HDMI is the source.
+    var showsHDMIPill: Bool {
+        #if targetEnvironment(macCatalyst)
+            false
+        #else
+            HDMIPillState.isShown(
+                supportedHardware: UVCVideoSource.isSupportedHardware,
+                deviceAttached: !hdmiCaptureDevices.isEmpty, source: videoSource)
+        #endif
+    }
+
+    /// Re-reads the attached capture devices; called on attach and detach.
+    func refreshHDMICaptureDevices() {
+        let devices =
+            UVCVideoSource.isSupportedHardware ? UVCVideoSource.availableCaptureDevices : []
+        if devices.map(\.id) != hdmiCaptureDevices.map(\.id)
+            || devices.map(\.name) != hdmiCaptureDevices.map(\.name)
+        {
+            hdmiCaptureDevices = devices
+        }
+    }
+
+    /// The pill's tap: switch between the camera's live view and HDMI, or open the HDMI settings
+    /// when there is no camera picture to switch to.
+    func tapHDMIPill() {
+        switch HDMIPillTap(source: videoSource, canSwitch: monitorAvailability.offersSourceSwitch) {
+        case .switchTo(let kind): selectVideoSource(kind)
+        case .openSettings: openHDMISettings()
+        }
+    }
+
+    /// The pill's long-press: the Link settings, where the capture device and mode are chosen.
+    func openHDMISettings() {
+        guard !interfaceLocked else { return }
+        operatorSettingsTab = .link
+        activePanel = .settings
+    }
+
+    /// The camera's movie rate, which HDMI capture runs when the device offers it (S10-016,
+    /// S14-004). Nil without a camera link: a capture-only monitor keeps the automatic pick.
+    private var hdmiSourceFrameRate: Double? {
+        guard cameraSession != nil, let fps = cameraPropertySnapshot.fps, fps > 0 else {
+            return nil
+        }
+        return Double(fps)
+    }
+
+    #if !targetEnvironment(macCatalyst)
+        /// The capture device the operator chose on iPad, "" for Automatic (the first attached).
+        var hdmiCaptureDeviceID = UserDefaults.standard.string(forKey: "hdmi.capture.device") ?? ""
+        /// Bumped when a mode is chosen, so the settings rows read the store again.
+        private(set) var hdmiCaptureModeRevision = 0
+        @ObservationIgnored private let hdmiCaptureModeStore = HDMICaptureModeStore()
+
+        /// The device capture opens: the chosen one, or the first attached for Automatic.
+        var hdmiActiveCaptureDeviceID: String? {
+            _ = hdmiCaptureDevices.count
+            return UVCVideoSource.attachedDeviceID(
+                selectedID: hdmiCaptureDeviceID.isEmpty ? nil : hdmiCaptureDeviceID)
+        }
+
+        /// The modes the active device offers, for the Capture Format row.
+        var hdmiCaptureModes: [UVCCaptureMode] {
+            hdmiActiveCaptureDeviceID.map(UVCVideoSource.captureModes(deviceID:)) ?? []
+        }
+
+        /// The mode remembered for the active device; nil is Automatic.
+        var hdmiCaptureMode: UVCCaptureMode? {
+            _ = hdmiCaptureModeRevision
+            return hdmiActiveCaptureDeviceID.flatMap(hdmiCaptureModeStore.mode(for:))
+        }
+
+        func selectHDMICaptureDevice(_ id: String) {
+            guard hdmiCaptureDeviceID != id,
+                id.isEmpty || hdmiCaptureDevices.contains(where: { $0.id == id })
+            else { return }
+            hdmiCaptureDeviceID = id
+            UserDefaults.standard.set(id, forKey: "hdmi.capture.device")
+            restartHDMICaptureIfActive()
+        }
+
+        /// Remembers `mode` for the active device (nil: Automatic) and restarts capture in it.
+        func selectHDMICaptureMode(_ mode: UVCCaptureMode?) {
+            guard let device = hdmiActiveCaptureDeviceID, mode != hdmiCaptureMode else { return }
+            hdmiCaptureModeStore.setMode(mode, for: device)
+            hdmiCaptureModeRevision += 1
+            restartHDMICaptureIfActive()
+        }
+
+        private func restartHDMICaptureIfActive() {
+            guard videoSource == .hdmiCapture else { return }
+            stopHDMICapture()
+            startHDMICapture()
+        }
+    #endif
     #if targetEnvironment(macCatalyst)
         var macCaptureDeviceID = UserDefaults.standard.string(forKey: "mac.capture.device") ?? ""
         var macCaptureFrameRate =
@@ -1495,6 +1700,26 @@ final class NativeAppModel {
     @ObservationIgnored private var relayPasscodeWasAttempted = false
     /// Whether the broadcaster entertains control requests, from the state payload.
     var relayAllowsControlRequests = true
+    /// What this device grades a watched feed with. Follow Host by default, so a director or
+    /// client who joins sees the operator's look without picking a LUT; remembered.
+    var relayViewerLook = RelayViewerLookChoice(
+        storedValue: UserDefaults.standard.string(forKey: NativeAppModel.relayViewerLookKey))
+    {
+        didSet {
+            UserDefaults.standard.set(
+                relayViewerLook.rawValue, forKey: NativeAppModel.relayViewerLookKey)
+        }
+    }
+    static let relayViewerLookKey = "relay.viewer.look"
+    /// The watched host's relay revision (nil before its hello) and the look it last shared.
+    /// Kept across a rejoin of the same broadcast, so a reconnect does not flash another look.
+    var relayHostRevision: Int?
+    var relayHostLook: MonitorRelayLook?
+    /// Generation of the host's imported cube in `HostSharedLUTStore`.
+    var relayHostLookGeneration = 0
+    /// The look a broadcast last shared, so an unchanged LUT is not rebuilt.
+    @ObservationIgnored private var relaySharedLookKey: String?
+    @ObservationIgnored private var relayLookTracking = UUID()
     /// Why the viewer link is down, shown on the empty feed where the operator is actually
     /// looking. The FPS chip can only say "FAIL"; this carries the reason — a version mismatch,
     /// an unreachable route, a suspended broadcaster — and clears when frames flow again.
@@ -1602,10 +1827,14 @@ final class NativeAppModel {
             relayHostAdvertisesPeerToPeer = advertisesPeerToPeer
             isRelayBroadcasting = true
             broadcastRelayState()
+            relayLookTracking = UUID()
+            relaySharedLookKey = nil
+            trackRelayHostLook()
             updateRelayPresence()
         } else {
             relayHost?.stop(notifyingViewers: "The broadcast ended.")
             relayHost = nil
+            relayLookTracking = UUID()
             relayBroadcastPipeline?.close()
             relayBroadcastPipeline = nil
             relayPeerCount = 0
@@ -1828,6 +2057,7 @@ final class NativeAppModel {
         // Becoming a watcher ends this device's own broadcast (viewers get the ended notice) —
         // it must never advertise a feed it is itself relaying from someone else.
         setRelayBroadcasting(false)
+        if relayJoinTarget?.name != discovery.name { forgetRelayHostLook() }
         relayJoinTarget = discovery
         relayFailureReason = nil
         relayJoinNeedsPasscode = false
@@ -1881,6 +2111,7 @@ final class NativeAppModel {
                     self.connectionMessage = "Can't reach the broadcasting device yet: \(reason)"
                     self.relayFailureReason = reason
                 case .connected(let hostName, let cameraName):
+                    self.relayHostRevision = client.hostRevision
                     self.showsWatcherBrowse = false
                     self.shell.dismissCover()
                     self.isMonitorPresented = true
@@ -1910,6 +2141,13 @@ final class NativeAppModel {
                 }
             }
             client.onRelayState = { [weak self] state in self?.applyRelayState(state) }
+            client.onExtension = { [weak self, weak client] kind, payload in
+                guard let self, let client, self.relayClient === client,
+                    kind == MonitorRelayProtocol.Kind.look.rawValue,
+                    let look = try? MonitorRelayLook.decode(payload)
+                else { return }
+                self.adoptRelayHostLook(look)
+            }
             client.onControlToken = { [weak self] token in
                 guard let self else { return }
                 self.relayHoldsControl = token.holderIsRecipient
@@ -2055,11 +2293,63 @@ final class NativeAppModel {
         relayClientState = .idle
         relayHoldsControl = false
         relayControlHolderName = nil
+        forgetRelayHostLook()
         videoSource = .cameraLiveView
         liveFrameImage = nil
         isMonitorPresented = false
         connection = .disconnected
         applyStartupDestination()
+    }
+
+    /// Holds the look the watched host shared; an imported cube gets a new store generation.
+    private func adoptRelayHostLook(_ look: MonitorRelayLook) {
+        guard look != relayHostLook else { return }
+        let imported = MonitorRelayLookSharing.builtIn(of: look) == nil ? look.cube : nil
+        relayHostLookGeneration = HostSharedLUTStore.shared.adopt(imported)
+        relayHostLook = look
+    }
+
+    private func forgetRelayHostLook() {
+        relayHostRevision = nil
+        relayHostLook = nil
+        relayHostLookGeneration = HostSharedLUTStore.shared.adopt(nil)
+    }
+
+    /// The LUT the live picture renders for `visibleTools`: this device's own, except on a
+    /// watched feed, where the Look setting decides (the host's look by default).
+    func liveLUTSelection(visibleTools: Set<MonitorAssistTool>) -> LUTSelection? {
+        let own = LUTResolution.active(visibleTools: visibleTools, selected: effectiveLUTSelection)
+        guard videoSource == .relay else { return own }
+        return MonitorRelayLookSharing.viewerLUT(
+            choice: relayViewerLook, hostRevision: relayHostRevision, hostLook: relayHostLook,
+            hostCubeGeneration: relayHostLookGeneration, own: own
+        ).selection
+    }
+
+    /// Shares this device's rendered look with viewers now and whenever it changes, for as
+    /// long as this broadcast runs. Viewers from before shared looks never receive it.
+    private func trackRelayHostLook() {
+        guard isRelayBroadcasting, let relayHost else { return }
+        let token = relayLookTracking
+        // The look the picture renders: the operator's pick, or the one that follows the
+        // recording (#426). Viewers get the look itself; Match Exposure stays this device's.
+        let active = withObservationTracking {
+            LUTResolution.active(
+                visibleTools: renderedLiveAssistTools, selected: effectiveLUTSelection)
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.relayLookTracking == token else { return }
+                self.trackRelayHostLook()
+            }
+        }
+        let key = active.map { LUTCubeCache.versionedKey(forKey: $0.cacheKey) } ?? "off"
+        guard key != relaySharedLookKey else { return }
+        let cube = armedLUT(selection: active, exposure: nil)?.cube.preparedForRenderer()
+        let look = MonitorRelayLookSharing.hostLook(active: active, cube: cube)
+        relaySharedLookKey = key
+        relayHost.publishExtension(
+            kind: MonitorRelayProtocol.Kind.look.rawValue, payload: look.encoded(),
+            minimumRevision: MonitorRelayProtocol.lookRevision)
     }
 
     private func applyRelayState(_ state: MonitorRelayState) {
@@ -2552,9 +2842,14 @@ final class NativeAppModel {
     /// Only the camera's own stream ever sets this; HDMI capture stays `.landscape`.
     var liveFeedRotation: PTPLiveViewRotation = .landscape
     /// Rotation the monitor applies. Off (``OperatorPreferences/autoRotateFeedEnabled``) keeps
-    /// the picture in the camera's native landscape sensor orientation.
+    /// the picture in the camera's native landscape sensor orientation. The tray's TURN chip
+    /// (the shared rotation override) holds a turn over both, for a body whose report is wrong
+    /// near straight up or down, or an inverted rig (180). The whole feed stack turns with it, so
+    /// tap focus, punch-in and the AF boxes follow.
     var displayedFeedRotation: PTPLiveViewRotation {
-        liveFeedRotation.displayed(autoRotateEnabled: preferences.autoRotateFeedEnabled)
+        liveFeedRotation.displayed(
+            autoRotateEnabled: preferences.autoRotateFeedEnabled,
+            override: operatorSession.feedRotation)
     }
     /// Latest scope bundle, published per throttle tick on the shared sample bus of the
     /// current picture source. A replaced or retired source clears it.
@@ -2594,6 +2889,17 @@ final class NativeAppModel {
     /// property reads engaged; cleared when a write succeeds or the poll reports unlocked. The bar
     /// shows a lock so the operator knows to change it on the camera (long-press for shutter).
     var lockedControls: Set<CameraPicker> = []
+    /// The Remote Mode offer after a dial body refused a dial-owned value (`NikonPCCameraMode`);
+    /// nil when none is showing.
+    var remoteModeOffer: RemoteModeOffer?
+    /// The session the operator put in remote mode. The dashboard reads it, so its dial tiles
+    /// light up once the camera holds remote mode; a new session starts in PC camera mode.
+    private(set) var remoteModeHeldSession: ObjectIdentifier?
+    /// Why the camera refused the last record start (OpenCine #431), read by the shared record
+    /// note; empty after an accepted start.
+    @ObservationIgnored private var lastRecordRefusal: [RecordBlock] = []
+    /// The lasting reason the monitor last announced, so a poll repeating it stays quiet.
+    @ObservationIgnored private var lastAnnouncedRecordBlock: RecordBlock?
     var activePanel: ActivePanel? {
         didSet {
             if case .picker(let picker) = activePanel, let setting = picker.nikonControlSetting {
@@ -2684,8 +2990,8 @@ final class NativeAppModel {
             // No Z body has a motion service, so the model declares no gimbal.
             return controlCapabilities.gimbal.isOffered
         case .focusAccessory:
-            // The app composes no on-picture focus accessory, so its Focus Panel row stays hidden.
-            return false
+            // The focus pull panel, while the operator has focus pull on.
+            return focusPullEnabled
         }
     }
     /// Operator Setup rail tab; the shared display owner also keeps each tab's scroll offset
@@ -2701,6 +3007,10 @@ final class NativeAppModel {
     /// picker's Area / Subject tabs each remember and apply their own value.
     var focusArea = "Single"
     var focusSubject = "Auto"
+    /// The body's Punch ladder: Off plus each magnifier step its `LiveViewZoomArea` descriptor
+    /// lists. Empty until the descriptor lands and on bodies without the property, so no Punch
+    /// tab shows there.
+    var focusPunchLadder: [NikonFocusPunchStep] = []
     /// When non-nil, the next picker present opens on this mode tab (e.g. FOCUS Area = 1).
     var pickerInitialMode: Int?
     /// The video MEDIA cell's tap form: free space, free percentage, then estimated time.
@@ -2877,6 +3187,12 @@ final class NativeAppModel {
     @ObservationIgnored let mediaDownloadRates = MonitorTransferRates<String>()
     /// The one camera stream running per clip id; a second caller joins it.
     @ObservationIgnored private var mediaDownloadFlights: [String: MediaDownloadFlight] = [:]
+    /// Card read speed this session (#464): finished downloads and Test Link Speed feed it; a new
+    /// camera session starts it over.
+    private(set) var mediaReadSpeed = MediaReadSpeedLog()
+    private(set) var linkSpeedTesting = false
+    /// Why the last Test Link Speed gave no reading, nil after a reading.
+    private(set) var linkSpeedStatus: String?
     /// Clip ids whose last camera stream ended because the camera stopped answering (the link
     /// died mid-transfer), so delivery can say so instead of the generic connection advice.
     @ObservationIgnored private(set) var mediaStreamsLostCamera: Set<String> = []
@@ -2947,6 +3263,11 @@ final class NativeAppModel {
     var mediaStorageSlotFilter: UInt32?
     var mediaSortOrder: MediaSortOrder = PreferencesStore.loadMediaSortOrder() {
         didSet { PreferencesStore.saveMediaSortOrder(mediaSortOrder) }
+    }
+    /// Show RAW video (#440): the gallery also lists N-RAW and R3D masters whose proxy is on the
+    /// card. Masters without a proxy always list, as cards that cannot play.
+    var showRawVideo: Bool = PreferencesStore.showRawVideo {
+        didSet { PreferencesStore.showRawVideo = showRawVideo }
     }
     var mediaThumbnailSize: MonitorThumbnailSize = PreferencesStore.loadMediaThumbnailSize() {
         didSet { PreferencesStore.saveMediaThumbnailSize(mediaThumbnailSize) }
@@ -4567,6 +4888,8 @@ final class NativeAppModel {
                         $0.host == PTPIPPairedHosts.normalizedHost(session.identity.host)
                     }
                 )
+                // A new session reports its own record state; never carry the last one's (#429).
+                lastReportedRecording = false
                 logConnection(
                     "connected host=\(session.identity.host) pairing=\(requestedPairing) summary=\(session.identity.establishmentSummary)"
                 )
@@ -4579,11 +4902,15 @@ final class NativeAppModel {
                 // already abandoned; don't overwrite the current connection state or message.
                 guard let self, self.connectionGeneration == generation else { return }
                 lastConnectError = error
+                // A body recording a movie refuses OpenSession until the take ends (#429).
+                recoveryRefusedWhileRecording = NativeCameraSessionError.isCameraRecording(error)
                 let acceptedPairing = acceptedPairingForCurrentAttempt
                 if acceptedPairing {
                     savePendingPairingCamera()
                 }
                 pendingPairingSaveCandidate = nil
+                // An accepted pairing ends this attempt on purpose: the camera restarts.
+                if !acceptedPairing { Self.recordConnectFailure(error) }
                 // A recovery attempt behind a preserved monitor keeps the held frame and the
                 // recovery affordance. Tearing the surface down and falling back to discovery is
                 // exactly what dumped the operator out of live view on a cable knock (#254); the
@@ -4868,8 +5195,14 @@ final class NativeAppModel {
             }
             return
         }
+        let leftRecording = reportedRecording == true
+        let cameraName = connectionProgressDeviceName
         disconnectCameraSession(resetConnection: true)
         startDiscoveryLoop(resetResults: false)
+        // Closing never stops a take (#429): say so where the operator lands.
+        if leftRecording {
+            connectionMessage = SessionRecoveryCopy.stillRecordingNotice(deviceName: cameraName)
+        }
     }
 
     // MARK: - Multiview
@@ -4904,6 +5237,7 @@ final class NativeAppModel {
             guard let self else { return AnyView(EmptyView()) }
             return AnyView(LinkExperience().environment(self))
         }
+        stage.logLine = { AppDiagnostics.shared.recordMultiview($0) }
         multiview = stage
         syncScreenWakePolicy()
     }
@@ -4918,7 +5252,12 @@ final class NativeAppModel {
                 let establish = self.sessionEstablishmentOperation(
                     host: host, guid: guid, retriesInPlace: false,
                     requireCurrent: self.nativeConnectAdmission())
-                return ZCineMemberTransport(try await establish(false, nil))
+                do {
+                    return ZCineMemberTransport(try await establish(false, nil))
+                } catch {
+                    Self.recordConnectFailure(error)
+                    throw error
+                }
             },
             currentHolder: { await NativeNikonDiscovery.shared.currentHolder(of: $0) },
             sightings: { saved, excluded in
@@ -4937,7 +5276,8 @@ final class NativeAppModel {
                             * (self?.thermalTier ?? .nominal).multicamPollInterval(
                                 isProgram: isProgram, base: 1.0 / 24.0)))
             },
-            lutFileStore: lutFileStore)
+            lutFileStore: lutFileStore,
+            falseColorScale: { [weak self] in self?.assist.falseColorScale.nikonScale ?? .stops })
     }
 
     /// The saved router and hotspot setups Multiview's Add list offers (USB-C and camera
@@ -5311,6 +5651,8 @@ final class NativeAppModel {
                 // The camera-advertised size domain the pill ranks against ("6048x4032" → L)
                 // and the Size drum offers — mirrors what the describe path returns on a body.
                 cameraControlOptions[.imageSize] = ["6048x4032", "4528x3016", "3024x2016"]
+                // The body's photo ISO list, which the ISO drum offers (OpenCine #433).
+                cameraControlOptions[.exposureIndexEx] = StillPickerLadders.isoOptions
             }
             publishCameraDisplayState()
             connectionMessage =
@@ -5357,7 +5699,11 @@ final class NativeAppModel {
     @ObservationIgnored private let scopeEngine = MonitorAssistEngine(configuration: .nikonMonitor)
     private var cameraSession: NativeCameraSession? {
         didSet {
-            if oldValue !== cameraSession { retireMediaProducer() }
+            if oldValue !== cameraSession {
+                retireMediaProducer()
+                mediaReadSpeed.reset()
+                linkSpeedStatus = nil
+            }
             syncReportingCameraPath()
         }
     }
@@ -5582,7 +5928,16 @@ final class NativeAppModel {
         // record, monitor presented, watch reachability), so a change made ON THE CAMERA reached
         // the phone's own chrome and stopped there. `ingestState` coalesces, so a snapshot that
         // changed nothing the watch renders costs one comparison.
-        didSet { publishWatchState() }
+        didSet {
+            publishWatchState()
+            announceRecordBlock()
+            // HDMI capture follows the camera's movie rate (S10-016, S14-004). A rate that goes
+            // unknown (the control link blipped) keeps the capture as it is: restarting it would
+            // blank a working HDMI picture over a control-link hiccup.
+            if oldValue.fps != cameraPropertySnapshot.fps, let rate = hdmiSourceFrameRate {
+                uvcSource?.setSourceFrameRate(rate)
+            }
+        }
     }
     /// True while a still release is in flight (optimistic UI lock on the shutter).
     private(set) var isStillCapturing = false
@@ -5613,6 +5968,8 @@ final class NativeAppModel {
     @ObservationIgnored private var lastStorageRefreshAt: Date?
     /// Round-robin position for the spread descriptor refresh (one group per pass, not five).
     @ObservationIgnored private var descriptorRefreshCursor = 0
+    /// Set when a read changed what the movie ISO list depends on (codec, tone, base circuit).
+    @ObservationIgnored private var isoOptionsDue = false
     @ObservationIgnored private var lastRecordingPropertyPollAt: Date?
     /// One-shot per property: first read outcome (bytes or rejection) logged this session, so a
     /// command tile reading "—" on hardware is diagnosable from Console without per-poll spam.
@@ -5668,7 +6025,20 @@ final class NativeAppModel {
     }
     /// Recording as the CAMERA last reported it (live-view header or record events), apart from
     /// the optimistic `isRecording` the button shows. `nil` until the body says.
-    @ObservationIgnored private var reportedRecording: Bool?
+    @ObservationIgnored private var reportedRecording: Bool? {
+        didSet {
+            guard let reportedRecording else { return }
+            lastReportedRecording = reportedRecording
+            if stillRecordingNoticePending {
+                stillRecordingNoticePending = false
+                if reportedRecording {
+                    showMonitorNotice(
+                        SessionRecoveryCopy.stillRecordingNotice(
+                            deviceName: connectionProgressDeviceName))
+                }
+            }
+        }
+    }
     /// Property values exactly as read from the camera. `cameraPropertySnapshot` also carries the
     /// pickers' optimistic bytes; the seam reports only these.
     @ObservationIgnored private var reportedPropertySnapshot = PTPCameraPropertySnapshot()
@@ -5840,6 +6210,8 @@ final class NativeAppModel {
         focusAFSettlePolls = 0
         // No exit path may leave a focus drive owning the command channel of a dead session.
         cancelManualFocusDrive()
+        // Nor a power zoom running: stop it while the session can still hear it.
+        stopPowerZoom()
         cameraApertures = []
         advertisedExposureOptions = [:]
         // Still-capture state must never survive a stream (re)start — a stale chained
@@ -5850,9 +6222,12 @@ final class NativeAppModel {
         pendingStillTerminateQuiet = false
         stillReleaseAwaitingReady = false
         stillReleaseIsOpenShutter = false
+        stillOpenShutterSince = nil
         isStillCapturing = false
         remoteModeHeldForBurst = false
         cancelStillTimer()
+        resetFocusStack()
+        resetIntervalSequence()
         instantReviewFetchTask?.cancel()
         instantReviewFetchTask = nil
     }
@@ -7682,6 +8057,7 @@ final class NativeAppModel {
             }
         #endif
         cameraHost = host
+        recoveryRefusedWhileRecording = false
         connectToCamera(preservingMonitorSurface: true)
     }
 
@@ -7701,7 +8077,10 @@ final class NativeAppModel {
         return .init(
             ownsConnection: true,
             progress: establishing || hasControlSession ? .running : .failed,
-            sourceAt: picture.sourceAt, presentedAt: picture.presentedAt)
+            sourceAt: picture.sourceAt, presentedAt: picture.presentedAt,
+            cameraRecording: recoveryRecordingAtDrop,
+            refusedWhileRecording: !establishing && !hasControlSession
+                && recoveryRefusedWhileRecording)
     }
 
     private func cleanUpRecovery(
@@ -7709,6 +8088,8 @@ final class NativeAppModel {
     ) {
         switch kind {
         case .initialDrop:
+            recoveryRecordingAtDrop = lastReportedRecording
+            recoveryRefusedWhileRecording = false
             connection = .reconnecting
             isStreamRecovering = true
             applyLinkChip()
@@ -7737,6 +8118,9 @@ final class NativeAppModel {
         if previous != snapshot.state { sessionRecovery = snapshot.state }
         if sessionRecoveryCardGraceElapsed != snapshot.cardGraceElapsed {
             sessionRecoveryCardGraceElapsed = snapshot.cardGraceElapsed
+        }
+        if sessionRecoveryCameraRecording != snapshot.cameraRecording {
+            sessionRecoveryCameraRecording = snapshot.cameraRecording
         }
         guard fromEpisode, previous != snapshot.state else { return }
         switch snapshot.state {
@@ -7840,6 +8224,7 @@ final class NativeAppModel {
         relayRecoveryHeartbeatTask = nil
         // A painted state (`forceSessionRecoveryState`) never reached the episode.
         sessionRecoveryCardGraceElapsed = false
+        sessionRecoveryCameraRecording = false
         sessionRecovery = .idle
     }
 
@@ -7946,6 +8331,7 @@ final class NativeAppModel {
         cameraMovieTones = [:]
         cameraControlOptions = [:]
         cameraDescriptorEvidence = [:]
+        focusPunchLadder = []
         lockedControls = []
         if resetConnection {
             connection = .disconnected
@@ -8143,13 +8529,18 @@ final class NativeAppModel {
                 width: 1920, height: 1080,
                 framesPerSecond: Double(macCaptureFrameRate))
         #else
-            let selectedCaptureID: String? = nil
-            let requestedCaptureMode: UVCCaptureMode? = nil
+            // Automatic opens the first attached device; a remembered mode belongs to the device
+            // it was chosen for (S10-014).
+            let selectedCaptureID: String? = hdmiCaptureDeviceID.isEmpty ? nil : hdmiCaptureDeviceID
+            let requestedCaptureMode: UVCCaptureMode? = hdmiCaptureMode
         #endif
+        hdmiSignalRecovering = false
+        refreshHDMICaptureDevices()
         let source = UVCVideoSource(
             queueLabel: "com.opencapture.openzcine.uvc-capture",
             logSubsystem: "com.opencapture.openzcine",
             selectedDeviceID: selectedCaptureID, requestedMode: requestedCaptureMode,
+            sourceFrameRate: hdmiSourceFrameRate,
             onStateChange: { [weak self] state in
                 guard let self, self.isCurrentHDMICapture(captureLifetime) else { return }
                 self.applyHDMICaptureState(state)
@@ -8223,6 +8614,7 @@ final class NativeAppModel {
             macWebcamGeneration = DesktopModuleHost.current?.output.resetSource() ?? 0
         #endif
         hdmiCaptureState = .waitingForDevice
+        hdmiSignalRecovering = false
     }
 
     /// Displays one captured frame, and feeds the scope tap and watch relay from it.
@@ -8277,12 +8669,15 @@ final class NativeAppModel {
     }
 
     func applyHDMICaptureState(_ state: UVCVideoSourceState) {
+        hdmiSignalRecovering = UVCVideoSourceState.isRecoveringSignal(
+            previous: hdmiCaptureState, next: state, wasRecovering: hdmiSignalRecovering)
         hdmiCaptureState = state
         guard videoSource == .hdmiCapture else { return }
-        connectionMessage = state.message
+        let message = hdmiSignalRecovering ? UVCVideoSourceState.signalLostMessage : state.message
+        connectionMessage = message
         // The connect screens read the progress; a capture that stops while the monitor is up
         // says so on the monitor (A1-02).
-        if !state.isStreaming { showMonitorNotice(state.message) }
+        if !state.isStreaming { showMonitorNotice(message) }
         // Nothing is arriving, so the feed must not keep the last captured frame on screen
         // pretending to be live.
         if !state.isStreaming {
@@ -8373,7 +8768,9 @@ final class NativeAppModel {
 
     func syncScreenWakePolicy() {
         screenWakeOwner.update(
-            enabled: preferences.keepScreenAwake || liveStream?.isRunning == true,
+            // A sequence or the body's own run keeps the phone awake whatever the preference.
+            enabled: preferences.keepScreenAwake || liveStream?.isRunning == true
+                || isIntervalRunning || cameraOpenCaptureRunning != nil,
             sceneActive: !screenWakeSuppressedForBackground)
     }
 
@@ -8587,14 +8984,17 @@ final class NativeAppModel {
                     recordEventSinceCommand = true
                     gyroCapture.receive(.recording(false, at: ProcessInfo.processInfo.systemUptime))
                     applyCameraRecordState(isRecording: false, force: true)
-                    let error =
-                        event.recordingInterruptionErrorCode.map { String(format: "0x%08X", $0) }
-                        ?? "unknown"
-                    showMonitorNotice("Recording was interrupted by the camera (error \(error)).")
+                    showMonitorNotice(
+                        RecordInterruption(nikonErrorCode: event.recordingInterruptionErrorCode)
+                            .notice)
                     await refreshWarningStatus(session: session)
                 } else if let recordState = event.inferredRecordState {
                     recordEventSinceCommand = true
                     applyCameraRecordState(isRecording: recordState == .recording)
+                } else if let completion = event.openCaptureCompletion {
+                    noteOpenCaptureCompletion(completion)
+                } else if let skip = event.captureSkip {
+                    noteCaptureSkip(skip)
                 } else {
                     noteCameraAnnouncedPropertyChange(event)
                 }
@@ -8636,7 +9036,11 @@ final class NativeAppModel {
         case .devicePropChanged:
             noteCameraAnnouncedPropertyChange(event)
         case .unknown:
-            break
+            if let completion = event.openCaptureCompletion {
+                noteOpenCaptureCompletion(completion)
+            } else if let skip = event.captureSkip {
+                noteCaptureSkip(skip)
+            }
         }
     }
 
@@ -8726,11 +9130,21 @@ final class NativeAppModel {
         cancelThumbnailWork(resumingWaiters: false)
         // Best-effort: also tell the camera to drop live view (saves its battery/thermal). Tracked so
         // a quick foreground return waits for it before restarting; iOS may suspend us before it
-        // completes, which is harmless.
+        // completes, which is harmless. Never mid-take (#429): the field report says EndLiveView
+        // while recording can freeze the body's own monitor, so the session and the body's live
+        // view stay as they are and the operator hears on return whether the take still runs.
+        let endsBodyLiveView = Self.backgroundEndsBodyLiveView(reportedRecording: reportedRecording)
+        stillRecordingNoticePending = !endsBodyLiveView
         backgroundStopTask = Task {
             await pumpRetirement?.value
+            guard endsBodyLiveView else { return }
             await session.stopLiveView()
         }
+    }
+
+    /// Whether backgrounding sends EndLiveView: not while the camera reports recording (#429).
+    nonisolated static func backgroundEndsBodyLiveView(reportedRecording: Bool?) -> Bool {
+        reportedRecording != true
     }
 
     /// Pauses both an admitted cursor and an open request that has not returned a binding yet.
@@ -8884,6 +9298,8 @@ final class NativeAppModel {
             await runFocusResetStep(step, session: session)
             return
         }
+        // A running focus pull sends its next command here; while it waits it lets the rest run.
+        if await serviceFocusPull(session: session) { return }
         // AF-point taps are interactive — service them first so focus follows the finger promptly.
         if let point = pendingFocusPoint {
             pendingFocusPoint = nil
@@ -8918,7 +9334,7 @@ final class NativeAppModel {
                     selector: cameraPropertySnapshot.captureSelector)
                 if StillCapturePolicy.focusPointNeedsAutofocusDrive(
                     focusMode: cameraPropertySnapshot.activeFocusMode(photography: photography),
-                    photography: photography)
+                    photography: photography, style: touchFocusStyle)
                 {
                     if let admission = point.admission {
                         try await session.afDrive(admission: admission)
@@ -9398,6 +9814,7 @@ final class NativeAppModel {
     /// source of truth for each (no property polling, no extra traffic; all decoded from the
     /// header the app already reads).
     private func applyLiveViewHeaderState(_ frame: PTPLiveViewFrame) {
+        observeFocusPullFrame(frame.focus)
         // Body rotation (byte 839) → vertical mode. Guarded write: this runs per frame and an
         // unconditional set would invalidate the whole feed layout 30×/s.
         if liveFeedRotation != frame.rotation { liveFeedRotation = frame.rotation }
@@ -9497,8 +9914,14 @@ final class NativeAppModel {
             pending.write.property == .movieISOAutoControl
             || pending.write.property == .stillISOAutoControl
         let isFocusModeWrite = pending.write.property == .movieFocusMode
+        let isFocusPunchWrite = pending.write.property == .liveViewZoomArea
+        let isHiResZoomWrite = pending.write.property == .hiResZoom
         let isShutterLockWrite = pending.write.property == .movieTVLockSetting
         var confirmed = false
+        // The camera's own values before this write: a readback equal to them, when the write
+        // asked for a change, means the camera kept its old value ("not applied").
+        let reportedBefore = reportedPropertySnapshot
+        var keptOldValue = false
         do {
             let writeStarted = ContinuousClock.now
             if let admission = pending.admission {
@@ -9533,6 +9956,13 @@ final class NativeAppModel {
             }
             if let readback {
                 confirmed = pending.gyroRestore == nil || readback == pending.write.data
+                keptOldValue =
+                    readback != pending.write.data
+                    && reportedBefore.applying(property: pending.write.property, data: readback)
+                        == reportedBefore
+                    && reportedBefore.applying(
+                        property: pending.write.property, data: pending.write.data)
+                        != reportedBefore
                 applyCameraRead(pending.write.property, readback)
             } else {
                 cameraPropertySnapshot = cameraPropertySnapshot.applying(
@@ -9573,7 +10003,7 @@ final class NativeAppModel {
             syncFocusFromSnapshot()
             syncShutterLockFromSnapshot()
             // The camera accepted the change, so this control isn't locked (any more).
-            if !isShutterLockWrite {
+            if !isShutterLockWrite, !isHiResZoomWrite {
                 lockedControls.remove(pending.picker)
             }
             if let gyroRestore = pending.gyroRestore {
@@ -9599,6 +10029,24 @@ final class NativeAppModel {
                 connectionMessage = focusModeWriteMessage(
                     requested: pending.value,
                     reported: cameraPropertySnapshot.focusMode)
+            } else if pending.write.property == .movieAFSpeed {
+                connectionMessage = "AF speed set to \(pending.value)."
+            } else if pending.write.property == .movieAFSpeedWhenToApply {
+                let when = pending.value == "Always" ? "always" : "only while recording"
+                connectionMessage = "AF speed applies \(when)."
+            } else if pending.write.property == .movieAFTrackingSensitivity {
+                connectionMessage = "AF tracking sensitivity set to \(pending.value)."
+            } else if isHiResZoomWrite {
+                connectionMessage = "Hi-Res Zoom set to \(pending.value)."
+            } else if pending.write.property == .timeCodeOrigin {
+                connectionMessage =
+                    NikonTimecodeOrigin(label: pending.value) == .reset
+                    ? "Timecode reset to 00:00:00:00." : "Timecode origin set to \(pending.value)."
+            } else if NikonTimecodeSettings.properties.contains(pending.write.property) {
+                connectionMessage = "Timecode set to \(pending.value)."
+            } else if keptOldValue {
+                // The camera answered OK but kept its old value (Android: ReadbackMismatch).
+                showMonitorNotice(ControlRefusal.notApplied.notice(setting: pending.picker.title))
             } else {
                 connectionMessage = "\(pending.picker.title) set to \(pending.value)."
             }
@@ -9639,9 +10087,9 @@ final class NativeAppModel {
                 showMonitorNotice(error.localizedDescription)
                 return true
             }
-            // The camera refused the write — the body's "Control lock" has this control locked
-            // (it can lock shutter / aperture / focus). Flag it so the bar shows a lock, and
-            // revert the optimistic value to what the camera actually reports.
+            // The camera refused the write, or the link lost it. Revert the optimistic value to
+            // what the camera reports and say why in the shared words (`ControlRefusal`): busy is
+            // not a lock, and "Control lock" only when the lock readback says so.
             if isShutterModeWrite {
                 pendingShutterMode = nil
             }
@@ -9684,11 +10132,68 @@ final class NativeAppModel {
                 }
                 syncShutterLockFromSnapshot()
                 showMonitorNotice(
-                    isShutterModeWrite
-                        ? "Shutter angle/speed mode change was rejected by the camera."
-                        : "ISO base circuit change was rejected by the camera.")
+                    writeFailureNotice(
+                        error, write: pending.write,
+                        setting: isShutterModeWrite ? "Shutter mode" : "ISO base", session: session)
+                )
+            } else if NikonMovieAutofocus.properties.contains(pending.write.property) {
+                // A refused AF speed or tracking write is a camera state (a take, product review
+                // mode), not a control lock: say so and keep the FOCUS picker usable.
+                if let actual = try? await session.readCameraProperty(pending.write.property) {
+                    guard cameraSession === session, connectionGeneration == sourceGeneration else {
+                        return true
+                    }
+                    applyCameraRead(pending.write.property, actual)
+                }
+                showMonitorNotice(NikonMovieAutofocus.refusedMessage)
+            } else if isFocusPunchWrite {
+                // A refused magnifier step is a body state (a take, HDMI, a menu), not a control
+                // lock: re-read what the camera shows and say so, without locking FOCUS.
+                if let actual = try? await session.readCameraProperty(pending.write.property) {
+                    guard cameraSession === session, connectionGeneration == sourceGeneration else {
+                        return true
+                    }
+                    applyCameraRead(pending.write.property, actual)
+                }
+                guard cameraSession === session, connectionGeneration == sourceGeneration else {
+                    return true
+                }
+                showMonitorNotice("The camera did not change Punch.")
+            } else if isHiResZoomWrite
+                || NikonHiResZoom.lockedReason(
+                    for: pending.write.property, hiResZoom: cameraPropertySnapshot.hiResZoom)
+                    != nil
+            {
+                // A body state, not a Control lock: Hi-Res Zoom refuses some formats, and while
+                // it is on the ZR keeps the AF-area mode and electronic VR. Re-read and explain.
+                let reason =
+                    isHiResZoomWrite
+                    ? NikonHiResZoom.refusedReason
+                    : NikonHiResZoom.lockedReason(
+                        for: pending.write.property, hiResZoom: cameraPropertySnapshot.hiResZoom)
+                if let actual = try? await session.readCameraProperty(pending.write.property) {
+                    guard cameraSession === session, connectionGeneration == sourceGeneration else {
+                        return true
+                    }
+                    applyCameraRead(pending.write.property, actual)
+                    publishCameraDisplayState()
+                    syncFocusFromSnapshot()
+                }
+                guard cameraSession === session, connectionGeneration == sourceGeneration else {
+                    return true
+                }
+                if let reason { showMonitorNotice(reason) }
+            } else if NikonTimecodeSettings.properties.contains(pending.write.property) {
+                // A refused timecode write is a camera state (a take, the clock not set, an
+                // AirGlu link), not a control lock: say so and keep the picker usable.
+                if let actual = try? await session.readCameraProperty(pending.write.property) {
+                    guard cameraSession === session, connectionGeneration == sourceGeneration else {
+                        return true
+                    }
+                    applyCameraRead(pending.write.property, actual)
+                }
+                showMonitorNotice(NikonTimecodeSettings.refusedMessage)
             } else {
-                lockedControls.insert(pending.picker)
                 if let actual = try? await session.readCameraProperty(pending.write.property) {
                     guard cameraSession === session, connectionGeneration == sourceGeneration else {
                         return true
@@ -9701,15 +10206,143 @@ final class NativeAppModel {
                     return true
                 }
                 syncShutterLockFromSnapshot()
+                let refusal = writeRefusal(error, write: pending.write, session: session)
+                if refusal == .controlLocked { lockedControls.insert(pending.picker) }
+                if refusal == .setOnCameraDial, !isFocusModeWrite {
+                    remoteModeOffer = RemoteModeOffer(setting: pending.picker.title)
+                }
                 showMonitorNotice(
                     isFocusModeWrite
                         ? focusModeWriteFailureMessage(
                             requested: pending.value, reported: cameraPropertySnapshot.focusMode)
-                        : "\(pending.picker.title) is locked on the camera (Control lock).")
+                        : writeFailureNotice(
+                            error, write: pending.write, setting: pending.picker.title,
+                            session: session))
             }
         }
         finish(confirmed)
         return true
+    }
+
+    /// Why the camera refused `write`, in the shared operator words, or nil when it never
+    /// answered (a lost link). Access_Denied reads as the Control lock only when the lock
+    /// readback is on, and as a dial value only on a body that keeps this property on its dial
+    /// in PC camera mode (`NikonPCCameraMode`) while remote mode is not held.
+    private func writeRefusal(
+        _ error: any Error, write: PTPCameraPropertyWrite, session: NativeCameraSession
+    ) -> ControlRefusal? {
+        let shutterProperties: Set<PTPPropertyCode> = [.movieShutterSpeed, .movieShutterAngle]
+        return ControlRefusal(
+            nikonError: error,
+            controlLockEngaged: shutterProperties.contains(write.property)
+                && cameraPropertySnapshot.shutterLocked == true,
+            dialOwned: !session.holdsRemoteMode
+                && NikonPCCameraMode.isDialOwned(
+                    write.property.rawValue, cameraName: Self.modelName(session.identity))
+        )
+    }
+
+    /// The one-line notice for a failed write of `setting`: the camera's reason, or that the
+    /// change never reached it.
+    private func writeFailureNotice(
+        _ error: any Error, write: PTPCameraPropertyWrite, setting: String,
+        session: NativeCameraSession
+    ) -> String {
+        writeRefusal(error, write: write, session: session)?.notice(setting: setting)
+            ?? "\(setting): The change did not reach the camera."
+    }
+
+    /// The body's model as DeviceInfo names it, or the camera's own name before DeviceInfo.
+    static func modelName(_ identity: NativeCameraIdentity) -> String {
+        identity.model.isEmpty ? identity.cameraName : identity.model
+    }
+
+    /// The connected body's model name; empty with no camera.
+    var connectedModelName: String { cameraSession.map { Self.modelName($0.identity) } ?? "" }
+
+    // MARK: Why the camera will not record (OpenCine #431; Kotlin `MonitorRecordNotices`)
+
+    /// Why the connected camera will not record now, most actionable first; nil until the body
+    /// reports it (MovieRecProhibitionCondition is only read during live view).
+    var recordBlocks: [RecordBlock]? {
+        Self.recordBlocks(
+            cameraPropertySnapshot.movieRecProhibition,
+            cameraName: cameraSession.map { Self.modelName($0.identity) })
+    }
+
+    /// `raw` MovieRecProhibitionCondition decoded for the body named `cameraName`.
+    static func recordBlocks(_ raw: UInt32?, cameraName: String?) -> [RecordBlock]? {
+        raw.map { NikonRecordProhibition.blocks($0, cameraName: cameraName) }
+    }
+
+    /// The reason the record control dims with: the camera's most actionable one, or nil.
+    static func recordBlockedReason(_ blocks: [RecordBlock]?) -> String? {
+        blocks.flatMap { RecordBlock.primary($0) }?.notice
+    }
+
+    /// The reason the monitor announces when it appears: a lasting one (a full card, not the
+    /// last take still writing), never while a take runs.
+    static func announcedRecordBlock(_ blocks: [RecordBlock]?, recording: Bool) -> RecordBlock? {
+        guard !recording, let block = blocks.flatMap({ RecordBlock.primary($0) }), block.isAnnounced
+        else { return nil }
+        return block
+    }
+
+    /// The note for a finished record command: a refused start names the camera's reason.
+    static func recordNote(
+        _ stage: CommandStage, label: String, refusal: [RecordBlock],
+        fallback: (CommandStage, String) -> String?
+    ) -> String? {
+        if label == "Record", stage == .rejected(.cameraRefused),
+            let block = RecordBlock.primary(refusal)
+        {
+            return block.notice
+        }
+        return fallback(stage, label)
+    }
+
+    /// Announces a lasting reason the camera will not record when it first appears.
+    private func announceRecordBlock() {
+        let block = Self.announcedRecordBlock(recordBlocks, recording: isRecording)
+        guard block != lastAnnouncedRecordBlock else { return }
+        lastAnnouncedRecordBlock = block
+        if let block { showMonitorNotice(block.notice) }
+    }
+
+    /// True when the connected body keeps `property` on its dial: a dial body in PC camera mode
+    /// refuses the write (`NikonPCCameraMode`) until the operator holds remote mode.
+    func isSetOnCameraDial(_ property: PTPPropertyCode) -> Bool {
+        guard let session = cameraSession else { return false }
+        return Self.isSetOnCameraDial(
+            property, cameraName: Self.modelName(session.identity),
+            remoteModeHeld: remoteModeHeldSession == ObjectIdentifier(session)
+                && session.holdsRemoteMode)
+    }
+
+    /// `isSetOnCameraDial` for a body named `cameraName`.
+    static func isSetOnCameraDial(
+        _ property: PTPPropertyCode, cameraName: String, remoteModeHeld: Bool
+    ) -> Bool {
+        !remoteModeHeld && NikonPCCameraMode.isDialOwned(property.rawValue, cameraName: cameraName)
+    }
+
+    /// Enters remote mode for the rest of the session after the operator accepts the offer.
+    /// The camera then ignores its dials, and leaving remote mode would return every setting to
+    /// the dial positions, so the session holds it until disconnect.
+    func acceptRemoteModeOffer() {
+        remoteModeOffer = nil
+        guard let session = cameraSession else { return }
+        Task { [weak self] in
+            do {
+                try await session.holdRemoteMode()
+                guard let self, self.cameraSession === session else { return }
+                self.remoteModeHeldSession = ObjectIdentifier(session)
+                self.showMonitorNotice(NikonRemoteModeText.held)
+            } catch {
+                guard let self, self.cameraSession === session else { return }
+                self.showMonitorNotice(NikonRemoteModeText.refused)
+            }
+        }
     }
 
     /// Reflects `MovieTVLockSetting` poll readback into `lockedControls` for the shutter picker.
@@ -9953,6 +10586,12 @@ final class NativeAppModel {
             advertisedExposureOptions.removeValue(forKey: .fNumber)
             advertisedExposureOptions.removeValue(forKey: .movieFNumber)
         }
+        if previous.fileType != reportedPropertySnapshot.fileType
+            || previous.baseISO != reportedPropertySnapshot.baseISO
+            || previous.movieTones != reportedPropertySnapshot.movieTones
+        {
+            isoOptionsDue = true
+        }
     }
 
     /// One property read applied into the snapshot and derived monitor state.
@@ -10023,6 +10662,16 @@ final class NativeAppModel {
             await refreshStorageInfo(session: session)
         }
         guard !isRecording else { return }
+        // A new codec, tone or base circuit lists other ISO values: read them on the next pass
+        // rather than on the slow cadence (OpenCine #433).
+        if isoOptionsDue {
+            isoOptionsDue = false
+            await refreshControlOption(
+                session: session,
+                property: ISOPickerPolicy.descriptorProperty(
+                    codec: cameraPropertySnapshot.fileType ?? ""),
+                valueByteCount: 4)
+        }
         // ONE descriptor group per pass, at a fifth of the group interval — same per-group
         // freshness as the old five-reads-in-a-row burst every full interval, but spread so
         // no single pass steals more than one frame slot (audit finding: wall-clock bursts
@@ -10040,7 +10689,9 @@ final class NativeAppModel {
             case 3:
                 await refreshFileTypeModes(session: session)
                 await refreshMovieToneOptions(session: session)
-            default: await refreshControlOptions(session: session)
+            default:
+                await refreshControlOptions(session: session)
+                await refreshFocusPunchLadder(session: session)
             }
             descriptorRefreshCursor += 1
         }
@@ -10057,9 +10708,29 @@ final class NativeAppModel {
         applyThermalStreamStepDownIfNeeded()
     }
 
+    /// Reads the body's magnifier steps for the FOCUS Punch tab. The descriptor lists zoom-area
+    /// widths for both displays; `NikonFocusPunch.ladder` keeps one step per magnification. A body
+    /// that does not list the property keeps an empty ladder; a refused describe keeps the last.
+    private func refreshFocusPunchLadder(session: NativeCameraSession) async {
+        guard session.supportsProperty(.liveViewZoomArea) else {
+            if !focusPunchLadder.isEmpty { focusPunchLadder = [] }
+            return
+        }
+        guard
+            let values = try? await session.describeCameraPropertyEnum(
+                .liveViewZoomArea, valueByteCount: 2)
+        else { return }
+        guard cameraSession === session else { return }
+        let ladder = NikonFocusPunch.ladder(descriptorValues: values)
+        guard ladder != focusPunchLadder else { return }
+        focusPunchLadder = ladder
+        logConnection("options focusPunch: \(ladder.map(\.label).joined(separator: ", "))")
+    }
+
     /// The moded controls whose option lists the camera enumerates, paired with their value width.
-    /// ISO is excluded — its dual base circuits switch via `movieBaseISO`, not one flat enum — and WB
-    /// Kelvin is a continuous range, so only the WB *preset* mode (`movieWhiteBalance`) is read here.
+    /// Movie ISO is read beside them, from the property that lists the active codec's values
+    /// (`ISOPickerPolicy.descriptorProperty`), and WB Kelvin is a continuous range, so only the WB
+    /// *preset* mode (`movieWhiteBalance`) is read here.
     private static let enumeratedControls: [(property: PTPPropertyCode, valueByteCount: Int)] = [
         (.movieShutterAngle, 4),
         (.movieShutterSpeed, 4),
@@ -10070,6 +10741,8 @@ final class NativeAppModel {
         // Shared across both chromes — the MODE drum reads the same 0x500E property in movie and
         // photo mode, so it is described on every cadence rather than only in photography.
         (.exposureProgramMode, 2),
+        // The video EV values the body lists, which follow its EV step (OpenCine #434).
+        (.movieExposureBiasCompensation, 2),
     ]
 
     /// Photo-mode function pickers whose option lists the body enumerates. Read only while the
@@ -10089,6 +10762,9 @@ final class NativeAppModel {
             (.stillFocusMode, 1),
             (.stillFocusMeteringMode, 2),
             (.afSubjectDetection, 1),
+            (.exposureBiasCompensation, 2),
+            // The photo ISO values the body lists (OpenCine #433).
+            (.exposureIndexEx, 4),
         ]
 
     /// Reads the camera's advertised option lists for the moded AF / shutter / WB-preset settings
@@ -10115,6 +10791,16 @@ final class NativeAppModel {
             await refreshControlOption(
                 session: session, property: property, valueByteCount: valueByteCount)
         }
+        // The movie ISO values the body lists for the active codec (OpenCine #433): 0xD1AA, or
+        // the active circuit's 0x0001D09E in R3D NE.
+        if !photography {
+            isoOptionsDue = false
+            await refreshControlOption(
+                session: session,
+                property: ISOPickerPolicy.descriptorProperty(
+                    codec: cameraPropertySnapshot.fileType ?? ""),
+                valueByteCount: 4)
+        }
         // ImageSize is a standard-space *string* enum, so it takes the plain describe op rather
         // than the fixed-width path above. Photography only, and re-read on this same slow
         // cadence — its domain reshapes when the image-area crop changes.
@@ -10139,6 +10825,14 @@ final class NativeAppModel {
                 cameraControlOptions[.whiteBalance] = options
                 logConnection("options stillWB: \(options.joined(separator: ", "))")
             }
+        }
+        // The EV step shapes only the ladder of a body that lists no EV values (OpenCine #434).
+        if session.supportsProperty(.exposureEVStep),
+            let data = try? await session.readCameraProperty(.exposureEVStep),
+            cameraSession === session
+        {
+            cameraPropertySnapshot = cameraPropertySnapshot.applying(
+                property: .exposureEVStep, data: data)
         }
         let source = operatorLiveIdentity
         await NikonPropertyBootstrap(link: session).observeStabilizationDescriptors(
@@ -10699,6 +11393,15 @@ final class NativeAppModel {
             flippedVertically: liveFeedMirroredVertically)
         let normalizedX = cameraPoint.x
         let normalizedY = cameraPoint.y
+        // Focus pull: an armed Add points takes the tap as a mark; a running pull keeps the point.
+        if focusPullAddingPoints {
+            addFocusPullMark(x: normalizedX, y: normalizedY)
+            return
+        }
+        if focusPullRun != nil {
+            showMonitorNotice("Stop the focus pull to move the AF point.")
+            return
+        }
         let coordinateHeight =
             liveViewFocus?.coordinateHeight ?? lastFocusCoordinateSpace?.height
             ?? Int((Double(coordinateWidth) * feedSize.height / feedSize.width).rounded())
@@ -10926,6 +11629,19 @@ final class NativeAppModel {
     /// on the camera itself flows straight into which tabs are live — the camera stays ground
     /// truth.
     func pickerModeDisabled(_ picker: CameraPicker, mode: Int) -> Bool {
+        if picker == .focus, mode >= 3 {
+            // The body refuses AF speed and tracking writes during a take.
+            return !NikonMovieAutofocus.isWritable(isRecording: isRecording)
+        }
+        if isFocusPunchMode(picker, mode: mode) {
+            // During a take the body does not magnify the picture it sends.
+            return isRecording
+        }
+        if picker == .timecode {
+            // The body refuses every timecode write during a take, and all but Rec TC while it
+            // is off.
+            return timecodeLockedReason(mode: mode) != nil
+        }
         if picker == .stillISO {
             // Mode-aware: the full-auto programs own sensitivity — Manual grays out there.
             return mode == 1 && !stillAllowsManualISO
@@ -10947,6 +11663,525 @@ final class NativeAppModel {
     /// Steps the timers' shared shot count (1…9); the stepper renders in both timer tabs.
     func adjustPhotoTimerShots(by delta: Int) {
         photoTimerShotCount = min(9, max(1, photoTimerShotCount + delta))
+    }
+
+    // MARK: Focus stacking (#458)
+
+    /// The Stack tab's drum: 2 to 100 frames.
+    nonisolated static let focusStackFrameOptions = NikonFocusStackSettings.frameRange.map(
+        String.init)
+
+    /// The operator's stack choices; app state for this session, like the app timer.
+    private(set) var focusStackSettings = NikonFocusStackSettings()
+    /// The stack being taken, nil when idle. Its progress drives the Stack footer.
+    private(set) var focusStackRun: NikonFocusStackRun?
+    /// The frame the running stack is releasing; its readiness ends in `finishStillRelease`.
+    @ObservationIgnored private var focusStackShotInFlight = false
+    /// The lens step the running stack sends at the next safe point.
+    @ObservationIgnored private var focusStackPendingDrive: (towardNear: Bool, pulses: UInt32)?
+    /// When a paused stack retries its refused drive.
+    @ObservationIgnored private var focusStackResumeAt: Date?
+    /// The body's own focus shift state (GetOpenCaptureInfo); nil when the body has none.
+    private(set) var cameraFocusShiftInfo: NikonOpenCaptureInfo?
+    /// The body's own interval timer state; nil when the body has none.
+    private(set) var cameraIntervalTimerInfo: NikonOpenCaptureInfo?
+    /// The body's own run (focus shift or interval timer) this app started and has not seen end.
+    private(set) var cameraOpenCaptureRunning: NikonOpenCaptureSort?
+
+    var cameraFocusShiftRunning: Bool { cameraOpenCaptureRunning == .focusShift }
+    var cameraIntervalTimerRunning: Bool { cameraOpenCaptureRunning == .intervalTimer }
+
+    var isFocusStackRunning: Bool { focusStackRun?.isRunning == true }
+
+    /// Why Start Stack is unavailable now, or nil.
+    var focusStackBlockedReason: String? {
+        if isDemoSession { return nil }
+        if cameraFocusShiftRunning { return "The camera's own focus shift is running." }
+        if cameraIntervalTimerRunning { return "The camera's own interval timer is running." }
+        if isIntervalRunning { return "An interval sequence is running." }
+        return NikonFocusStackSettings.blockedReason(
+            isPhotography: isPhotographyMode, focusMode: cameraPropertySnapshot.stillFocusMode)
+    }
+
+    func setFocusStack(frames: Int) {
+        guard !isFocusStackRunning else { return }
+        focusStackSettings = NikonFocusStackSettings(
+            frames: frames, step: focusStackSettings.step,
+            direction: focusStackSettings.direction)
+    }
+
+    /// Steps along the 1, 2, 4, 8, 16, 32 ladder.
+    func adjustFocusStackStep(by delta: Int) {
+        guard !isFocusStackRunning else { return }
+        focusStackSettings = NikonFocusStackSettings(
+            frames: focusStackSettings.frames,
+            step: NikonFocusStackSettings.step(after: focusStackSettings.step, by: delta),
+            direction: focusStackSettings.direction)
+    }
+
+    func setFocusStack(direction: NikonFocusStackDirection) {
+        guard !isFocusStackRunning else { return }
+        focusStackSettings = NikonFocusStackSettings(
+            frames: focusStackSettings.frames, step: focusStackSettings.step,
+            direction: direction)
+    }
+
+    /// Starts an app-driven stack: a frame, a lens step, repeat. Each frame releases without
+    /// the AF step so it keeps the focus the drive set. [verify-on-HW]
+    func startFocusStack() {
+        guard !isFocusStackRunning, !isStillCapturing, stillTimerTask == nil else { return }
+        if let reason = focusStackBlockedReason {
+            showMonitorNotice(reason)
+            return
+        }
+        guard isDemoSession || cameraSession != nil else {
+            showMonitorNotice("Connect a camera before stacking.")
+            return
+        }
+        var run = NikonFocusStackRun(settings: focusStackSettings)
+        let first = run.start()
+        focusStackRun = run
+        performFocusStackAction(first)
+    }
+
+    /// Ends the stack after the frame or lens step in flight; frames taken are kept.
+    func cancelFocusStack() {
+        guard var run = focusStackRun, run.isRunning else { return }
+        run.cancel()
+        focusStackRun = run
+        if focusStackResumeAt != nil {
+            focusStackResumeAt = nil
+            advanceFocusStack { $0.pauseEnded() }
+        }
+    }
+
+    private func advanceFocusStack(
+        _ step: (inout NikonFocusStackRun) -> NikonFocusStackRun.Action?
+    ) {
+        guard var run = focusStackRun else { return }
+        let action = step(&run)
+        focusStackRun = run
+        performFocusStackAction(action)
+    }
+
+    private func performFocusStackAction(_ action: NikonFocusStackRun.Action?) {
+        switch action {
+        case nil:
+            return
+        case .shoot:
+            focusStackShotInFlight = true
+            if isDemoSession {
+                isStillCapturing = true
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(250))
+                    self?.finishStillRelease(message: nil)
+                }
+                return
+            }
+            isStillCapturing = true
+            pendingStillCapture = true
+            capturedFocusForReview = liveViewFocus
+        case .drive(let towardNear, let pulses):
+            if isDemoSession {
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(150))
+                    self?.advanceFocusStack { $0.driveEnded(.moved) }
+                }
+                return
+            }
+            focusStackPendingDrive = (towardNear, pulses)
+        case .pause:
+            focusStackResumeAt = Date().addingTimeInterval(NikonFocusStackRun.retryPauseSeconds)
+        case .finished(let outcome):
+            focusStackPendingDrive = nil
+            focusStackResumeAt = nil
+            focusStackShotInFlight = false
+            showMonitorNotice(outcome.message)
+        }
+    }
+
+    /// Runs the stack's queued lens step or ends its retry pause at a safe point. Returns true
+    /// when it used the safe point.
+    private func serviceFocusStackWork(session: NativeCameraSession) async -> Bool {
+        if let drive = focusStackPendingDrive {
+            focusStackPendingDrive = nil
+            let outcome = await session.mfDrive(towardNear: drive.towardNear, pulses: drive.pulses)
+            guard cameraSession === session else { return true }
+            advanceFocusStack { $0.driveEnded(NikonFocusStackDrive(outcome)) }
+            return true
+        }
+        if let resumeAt = focusStackResumeAt, Date() >= resumeAt {
+            focusStackResumeAt = nil
+            advanceFocusStack { $0.pauseEnded() }
+        }
+        return false
+    }
+
+    /// Clears a stack on session teardown; the frames already taken stay on the card.
+    private func resetFocusStack() {
+        focusStackRun = nil
+        focusStackShotInFlight = false
+        focusStackPendingDrive = nil
+        focusStackResumeAt = nil
+        cameraFocusShiftInfo = nil
+        cameraIntervalTimerInfo = nil
+        cameraOpenCaptureRunning = nil
+    }
+
+    /// Reads the body's own focus shift state for the Stack tab (gen-3 bodies only).
+    func refreshCameraFocusShift() async { await refreshCameraOpenCapture(.focusShift) }
+
+    /// Starts the body's own focus shift with its menu settings (shots, step width, interval).
+    func startCameraFocusShift() { startCameraOpenCapture(.focusShift) }
+
+    /// Asks the body to stop its focus shift; frames taken are kept.
+    func stopCameraFocusShift() { stopCameraOpenCapture(.focusShift) }
+
+    /// Reads the body's own run state for its tab (gen-3 bodies only). A run that reads stopped
+    /// or paused on the body is no longer this app's to stop.
+    func refreshCameraOpenCapture(_ sort: NikonOpenCaptureSort) async {
+        guard !isDemoSession, let session = cameraSession,
+            session.operationPolicy.supportsOpenCapture
+        else {
+            setCameraOpenCaptureInfo(nil, for: sort)
+            return
+        }
+        let info = await session.openCaptureInfo(sort)
+        guard cameraSession === session else { return }
+        setCameraOpenCaptureInfo(info, for: sort)
+        if let info, cameraOpenCaptureRunning == sort, !info.isRunning(sort) {
+            cameraOpenCaptureRunning = nil
+            syncScreenWakePolicy()
+        }
+    }
+
+    private func setCameraOpenCaptureInfo(
+        _ info: NikonOpenCaptureInfo?, for sort: NikonOpenCaptureSort
+    ) {
+        switch sort {
+        case .focusShift: cameraFocusShiftInfo = info
+        case .intervalTimer: cameraIntervalTimerInfo = info
+        }
+    }
+
+    /// Starts (or resumes) the body's own run with its menu settings.
+    func startCameraOpenCapture(_ sort: NikonOpenCaptureSort) {
+        guard !isFocusStackRunning, !isIntervalRunning, cameraOpenCaptureRunning == nil,
+            let session = cameraSession
+        else { return }
+        Task { @MainActor [weak self] in
+            do {
+                let start = try await session.startOpenCapture(sort)
+                guard let self, cameraSession === session else { return }
+                cameraOpenCaptureRunning = sort
+                syncScreenWakePolicy()
+                showMonitorNotice(start.message)
+            } catch {
+                self?.showMonitorNotice(
+                    (error as? NikonOpenCaptureRefusal)?.message(for: sort)
+                        ?? sort.refusalMessage(rawResponseCode: 0x2002))
+                // A refusal may mean the body already runs one; read what it reports. A start is
+                // not re-read: the body may not report the run the moment it accepts it.
+                await self?.refreshCameraOpenCapture(sort)
+            }
+        }
+    }
+
+    /// Asks the body to stop its run; frames taken are kept. The state is read back shortly
+    /// after, in case the body ends the run without an `OpenCaptureComplete`.
+    func stopCameraOpenCapture(_ sort: NikonOpenCaptureSort) {
+        guard let session = cameraSession else { return }
+        Task { @MainActor [weak self] in
+            do {
+                try await session.stopOpenCapture()
+                try? await Task.sleep(for: .milliseconds(1500))
+                await self?.refreshCameraOpenCapture(sort)
+            } catch {
+                let refusal = error as? NikonOpenCaptureRefusal
+                self?.showMonitorNotice(
+                    "Stopping the \(sort.title.lowercased()) failed"
+                        + (refusal?.rawResponseCode.map {
+                            " (0x\(String(format: "%04X", $0)))."
+                        } ?? "."))
+            }
+        }
+    }
+
+    /// `OpenCaptureComplete`: the body's run ended. Only a run this app started is announced;
+    /// the frames themselves arrived as ObjectAdded events.
+    private func noteOpenCaptureCompletion(_ completion: NikonOpenCaptureCompletion) {
+        guard let sort = cameraOpenCaptureRunning else { return }
+        cameraOpenCaptureRunning = nil
+        syncScreenWakePolicy()
+        showMonitorNotice(completion.message(for: sort))
+        Task { @MainActor [weak self] in await self?.refreshCameraOpenCapture(sort) }
+    }
+
+    /// `CaptureSkip`: the body's interval timer skipped frames of a run this app started.
+    private func noteCaptureSkip(_ skip: NikonCaptureSkip) {
+        guard cameraIntervalTimerRunning else { return }
+        showMonitorNotice(skip.message)
+    }
+
+    // MARK: Interval sequence (#459)
+
+    /// The Interval tab's drum: the gap ladder.
+    nonisolated static let intervalGapOptions = NikonIntervalSettings.waitOptions.map(
+        NikonClockText.duration)
+
+    /// The operator's sequence choices; app state for this session, like the app timer. Saved
+    /// presets keep them across launches.
+    private(set) var intervalSettings = NikonIntervalSettings()
+    /// The sequence being taken, nil when idle. The last one stays until the next Start, so
+    /// the footer can show how it ended.
+    private(set) var intervalRun: NikonIntervalRun?
+    /// The frame the running sequence is releasing; its readiness ends in `finishStillRelease`.
+    @ObservationIgnored private var intervalShotInFlight = false
+    /// The sequence's wait, or the hold of its open exposure.
+    @ObservationIgnored private var intervalTask: Task<Void, Never>?
+    private(set) var intervalPresets: [NikonIntervalPreset] = NikonIntervalPresets.decode(
+        UserDefaults.standard.string(forKey: NativeAppModel.intervalPresetsKey) ?? "")
+    /// The monitor badge shows the countdown to the next frame.
+    var intervalShowsCountdown =
+        UserDefaults.standard.object(forKey: NativeAppModel.intervalCountdownKey) as? Bool ?? true
+    {
+        didSet {
+            UserDefaults.standard.set(intervalShowsCountdown, forKey: Self.intervalCountdownKey)
+        }
+    }
+    /// The monitor badge shows the frames taken.
+    var intervalShowsProgress =
+        UserDefaults.standard.object(forKey: NativeAppModel.intervalProgressKey) as? Bool ?? true
+    {
+        didSet {
+            UserDefaults.standard.set(intervalShowsProgress, forKey: Self.intervalProgressKey)
+        }
+    }
+    /// Red night display: the monitor seen through a red filter, for eyes adapted to the dark.
+    var redNightDisplay = UserDefaults.standard.bool(forKey: NativeAppModel.redNightDisplayKey) {
+        didSet { UserDefaults.standard.set(redNightDisplay, forKey: Self.redNightDisplayKey) }
+    }
+    nonisolated static let intervalPresetsKey = "OpenZCine.IntervalPresets"
+    nonisolated static let intervalCountdownKey = "OpenZCine.IntervalShowsCountdown"
+    nonisolated static let intervalProgressKey = "OpenZCine.IntervalShowsProgress"
+    nonisolated static let redNightDisplayKey = "OpenZCine.RedNightDisplay"
+
+    /// Seconds on the clock the sequence runs on (monotonic, unaffected by the time of day).
+    nonisolated static func intervalClock() -> Double { ProcessInfo.processInfo.systemUptime }
+
+    var isIntervalRunning: Bool { intervalRun?.isRunning == true }
+
+    /// The camera's shutter speed as seconds, for the estimate; nil for Bulb, Time or unknown.
+    var intervalCameraExposure: Double? {
+        cameraPropertySnapshot.shutterSpeed.flatMap {
+            NikonIntervalSettings.exposureSeconds(shutterLabel: $0)
+        }
+    }
+
+    /// The body lists Time among its shutter speeds right now (M only).
+    var intervalOffersTime: Bool {
+        cameraControlOptions[.stillShutterSpeed]?.contains("Time") == true
+    }
+
+    /// Why Start is unavailable now, or nil.
+    var intervalBlockedReason: String? {
+        if isDemoSession { return nil }
+        if isFocusStackRunning { return "A focus stack is running." }
+        if let sort = cameraOpenCaptureRunning { return "\(sort.title) is running." }
+        return intervalSettings.blockedReason(
+            isPhotography: isPhotographyMode, exposureMode: cameraPropertySnapshot.exposureMode,
+            offersTime: intervalOffersTime)
+    }
+
+    /// The drum's pick: the gap or interval.
+    func setIntervalGap(label: String) {
+        guard !isIntervalRunning,
+            let index = Self.intervalGapOptions.firstIndex(of: label)
+        else { return }
+        intervalSettings = intervalSettings.setting(
+            .gap, to: NikonIntervalSettings.waitOptions[index])
+    }
+
+    func stepInterval(_ field: NikonIntervalSettings.Field, by delta: Int) {
+        guard !isIntervalRunning else { return }
+        intervalSettings = intervalSettings.stepping(field, by: delta)
+    }
+
+    func setInterval(shutter: NikonIntervalShutter) {
+        guard !isIntervalRunning else { return }
+        intervalSettings = intervalSettings.with(shutter: shutter)
+    }
+
+    func setInterval(finish: NikonIntervalFinish) {
+        guard !isIntervalRunning else { return }
+        intervalSettings = intervalSettings.with(finish: finish)
+    }
+
+    func setInterval(spacing: NikonIntervalSpacing) {
+        guard !isIntervalRunning else { return }
+        intervalSettings = intervalSettings.with(spacing: spacing)
+    }
+
+    /// Saves the current settings as a preset named after them.
+    func saveIntervalPreset() {
+        guard
+            let preset = NikonIntervalPreset(
+                name: intervalSettings.summary, settings: intervalSettings)
+        else { return }
+        storeIntervalPresets(NikonIntervalPresets.saving(preset, in: intervalPresets))
+        showMonitorNotice("Saved preset \(preset.name).")
+    }
+
+    func applyIntervalPreset(_ preset: NikonIntervalPreset) {
+        guard !isIntervalRunning else { return }
+        intervalSettings = preset.settings
+    }
+
+    func deleteIntervalPreset(named name: String) {
+        storeIntervalPresets(NikonIntervalPresets.removing(named: name, from: intervalPresets))
+    }
+
+    private func storeIntervalPresets(_ presets: [NikonIntervalPreset]) {
+        intervalPresets = presets
+        UserDefaults.standard.set(
+            NikonIntervalPresets.encode(presets), forKey: Self.intervalPresetsKey)
+    }
+
+    /// Starts an app-timed sequence. Bulb and Time first put the body on that shutter speed.
+    func startIntervalSequence() {
+        guard !isIntervalRunning, !isStillCapturing, stillTimerTask == nil else { return }
+        if let reason = intervalBlockedReason {
+            showMonitorNotice(reason)
+            return
+        }
+        guard isDemoSession || cameraSession != nil else {
+            showMonitorNotice("Connect a camera before starting a sequence.")
+            return
+        }
+        if let label = intervalSettings.shutter.shutterLabel, !isDemoSession,
+            cameraPropertySnapshot.shutterSpeed != label
+        {
+            applyPickerValue(label, for: .stillShutter)
+        }
+        var run = NikonIntervalRun(settings: intervalSettings)
+        let first = run.start(at: Self.intervalClock())
+        intervalRun = run
+        syncScreenWakePolicy()
+        performIntervalAction(first)
+    }
+
+    /// Pauses after the exposure in flight, or at once while waiting.
+    func pauseIntervalSequence() {
+        advanceInterval { $0.pause(at: Self.intervalClock()) }
+    }
+
+    func resumeIntervalSequence() {
+        guard intervalRun?.isPaused == true else { return }
+        advanceInterval { $0.resume(at: Self.intervalClock()) }
+    }
+
+    /// Ends the sequence: at once while waiting, by closing an open exposure, or after the
+    /// release in flight. Frames taken are kept.
+    func stopIntervalSequence() {
+        advanceInterval { $0.stop(at: Self.intervalClock()) }
+    }
+
+    private func advanceInterval(_ step: (inout NikonIntervalRun) -> NikonIntervalRun.Action?) {
+        guard var run = intervalRun else { return }
+        let action = step(&run)
+        intervalRun = run
+        performIntervalAction(action)
+    }
+
+    private func performIntervalAction(_ action: NikonIntervalRun.Action?) {
+        switch action {
+        case nil:
+            return
+        case .expose(_, let openSeconds):
+            intervalTask?.cancel()
+            guard let label = intervalSettings.shutter.shutterLabel, !isDemoSession,
+                cameraPropertySnapshot.shutterSpeed != label
+            else {
+                releaseIntervalFrame(openSeconds: openSeconds)
+                return
+            }
+            // The Bulb or Time write is still landing: release once the body reads it back.
+            intervalTask = Task { @MainActor [weak self] in
+                for _ in 0..<20 {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if Task.isCancelled { return }
+                    if self?.cameraPropertySnapshot.shutterSpeed == label { break }
+                }
+                guard let self, intervalRun?.isRunning == true else { return }
+                if cameraPropertySnapshot.shutterSpeed == label {
+                    releaseIntervalFrame(openSeconds: openSeconds)
+                } else {
+                    showMonitorNotice("The camera did not switch to \(label).")
+                    advanceInterval { $0.exposureEnded(succeeded: false, at: Self.intervalClock()) }
+                }
+            }
+        case .wait(let until):
+            intervalTask?.cancel()
+            intervalTask = Task { @MainActor [weak self] in
+                let seconds = until - Self.intervalClock()
+                if seconds > 0 { try? await Task.sleep(for: .seconds(seconds)) }
+                guard !Task.isCancelled else { return }
+                self?.advanceInterval { $0.waitEnded(at: Self.intervalClock()) }
+            }
+        case .close:
+            intervalTask?.cancel()
+            intervalTask = nil
+            closeIntervalExposure()
+        case .paused:
+            intervalTask?.cancel()
+            intervalTask = nil
+        case .finished(let outcome):
+            intervalTask?.cancel()
+            intervalTask = nil
+            intervalShotInFlight = false
+            syncScreenWakePolicy()
+            showMonitorNotice(outcome.message)
+        }
+    }
+
+    /// Releases one sequence frame; an open exposure closes after `openSeconds`.
+    private func releaseIntervalFrame(openSeconds: Double?) {
+        intervalShotInFlight = true
+        isStillCapturing = true
+        if isDemoSession {
+            intervalTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(openSeconds ?? 0.25))
+                self?.finishStillRelease(message: nil)
+            }
+            return
+        }
+        pendingStillCapture = true
+        capturedFocusForReview = liveViewFocus
+        guard let openSeconds else { return }
+        intervalTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(openSeconds))
+            guard !Task.isCancelled else { return }
+            self?.closeIntervalExposure()
+        }
+    }
+
+    /// Ends the sequence's open Bulb or Time exposure at the next safe point.
+    private func closeIntervalExposure() {
+        guard intervalShotInFlight else { return }
+        if isDemoSession {
+            finishStillRelease(message: nil)
+            return
+        }
+        pendingStillTerminate = true
+    }
+
+    /// Clears a sequence on session teardown; the frames already taken stay on the card.
+    private func resetIntervalSequence() {
+        intervalTask?.cancel()
+        intervalTask = nil
+        intervalShotInFlight = false
+        if isIntervalRunning { intervalRun = nil }
+        syncScreenWakePolicy()
     }
 
     /// The drive that was active before the Built-in timer engaged, restored on Off.
@@ -11106,6 +12341,18 @@ final class NativeAppModel {
     /// the release until `shutterButtonReleased`. [verify-on-HW: continuous latch-until-
     /// terminate per body]
     func shutterButtonPressed() {
+        if isIntervalRunning {
+            // A press during a sequence stops it like a press during a stack: at once while
+            // waiting, closing an open exposure, or after the release in flight.
+            stopIntervalSequence()
+            return
+        }
+        if isFocusStackRunning {
+            // A press during a stack ends it after the frame or step in flight, as a second
+            // press ends the app timer.
+            cancelFocusStack()
+            return
+        }
         if stillTimerTask != nil {
             // Second press cancels a running countdown (or the remaining shot run),
             // matching body behaviour.
@@ -11336,6 +12583,40 @@ final class NativeAppModel {
         didSet { PreferencesStore.saveMFScrubEnabled(mfDriveScrubEnabled) }
     }
 
+    /// Touch focus style (persisted, default Auto): Instant half-presses on every tap, Cinematic
+    /// lets the body's continuous AF rack to the point at its AF speed. Read at each tap.
+    var touchFocusStyle: NikonTouchFocusStyle = PreferencesStore.loadTouchFocusStyle() {
+        didSet { PreferencesStore.saveTouchFocusStyle(touchFocusStyle) }
+    }
+
+    /// Focus pull between AF points (#437): the switch, the operator's marks and PULL or SEQ.
+    var focusPullEnabled: Bool = PreferencesStore.loadFocusPullEnabled() {
+        didSet {
+            PreferencesStore.saveFocusPullEnabled(focusPullEnabled)
+            if !focusPullEnabled {
+                focusPullAddingPoints = false
+                focusPullExpanded = false
+                stopFocusPull()
+            }
+        }
+    }
+    var focusPullPlan = NikonFocusPullPlan()
+    var focusPullMode: NikonFocusPullMode = .sequence
+    /// The setup editor is open (the transport otherwise).
+    var focusPullExpanded = false
+    /// Taps on the picture add marks instead of moving the AF point.
+    var focusPullAddingPoints = false
+    /// The running pull's status and missed marks, published only when they change; the run itself
+    /// takes every live view frame and stays out of observation.
+    var focusPullStatus: NikonFocusPullRun.Status?
+    var focusPullMissed: [Int] = []
+    @ObservationIgnored var focusPullRun: NikonFocusPullRun?
+    /// `DeviceReady` polls left for a driven mark's AF answer (photo pulls).
+    @ObservationIgnored var focusPullAFPolls = 0
+    /// Where the operator dragged the Focus Panel, per orientation, for this session.
+    var focusPullPanelCenter: MonitorScopeStoredCenter?
+    var focusPullPanelPortraitCenter: MonitorScopeStoredCenter?
+
     /// The live-view focus scrub drives the lens focus-by-wire motor with a remote drive. The
     /// camera permits that ONLY in an AF focus mode — in MF the lens ring has exclusive control
     /// and the body refuses every drive with Invalid_Status ("the focus mode is MF"). So the
@@ -11401,6 +12682,95 @@ final class NativeAppModel {
         mfDriveNearPulses = nil
         mfDriveInfinityPulses = nil
         mfDriveAtEnd = nil
+    }
+
+    // MARK: Power zoom and Hi-Res Zoom
+
+    /// The W / T drive speed, in the body menu's steps (-5 to +5, 0 the body default).
+    var powerZoomSpeed = NikonPowerZoom.defaultSpeed
+    /// The way the power zoom is held now, nil while released.
+    private(set) var powerZoomHeld: NikonPowerZoomDirection?
+    /// The last start or stop, so a quick press and release reach the camera in order.
+    @ObservationIgnored private var powerZoomTask: Task<Void, Never>?
+
+    /// Whether the W / T rocker belongs on the monitor: a camera session with a power zoom lens,
+    /// never the demo or a relay watcher, who see the picture but do not drive the lens.
+    nonisolated static func showsPowerZoom(
+        snapshot: PTPCameraPropertySnapshot, hasSession: Bool, isDemo: Bool, isRelay: Bool
+    ) -> Bool {
+        hasSession && !isDemo && !isRelay && snapshot.powerZoomLens == true
+    }
+
+    /// Whether the HI-RES switch belongs on the monitor: the body reports Hi-Res Zoom.
+    nonisolated static func showsHiResZoom(
+        snapshot: PTPCameraPropertySnapshot, hasSession: Bool, isDemo: Bool, isRelay: Bool
+    ) -> Bool {
+        hasSession && !isDemo && !isRelay && snapshot.hiResZoom != nil
+    }
+
+    var showsPowerZoom: Bool {
+        Self.showsPowerZoom(
+            snapshot: cameraPropertySnapshot, hasSession: cameraSession != nil,
+            isDemo: isDemoSession, isRelay: videoSource == .relay)
+    }
+
+    var showsHiResZoom: Bool {
+        Self.showsHiResZoom(
+            snapshot: cameraPropertySnapshot, hasSession: cameraSession != nil,
+            isDemo: isDemoSession, isRelay: videoSource == .relay)
+    }
+
+    /// Starts the power zoom while W or T is held. A second press the other way re-drives.
+    func startPowerZoom(_ direction: NikonPowerZoomDirection) {
+        guard showsPowerZoom, let session = cameraSession, powerZoomHeld != direction else {
+            return
+        }
+        powerZoomHeld = direction
+        let speed = powerZoomSpeed
+        let previous = powerZoomTask
+        powerZoomTask = Task { [weak self] in
+            await previous?.value
+            do {
+                try await session.powerZoom(direction, speed: speed)
+            } catch {
+                guard let self, self.cameraSession === session else { return }
+                if self.powerZoomHeld == direction { self.powerZoomHeld = nil }
+                self.showMonitorNotice("The camera did not start the power zoom.")
+            }
+        }
+    }
+
+    /// Stops the power zoom on release, then reads the focal length once: the poll skips the
+    /// lens during a take, and OK from the body is not proof that the lens moved.
+    func stopPowerZoom() {
+        guard powerZoomHeld != nil else { return }
+        powerZoomHeld = nil
+        guard let session = cameraSession else { return }
+        let speed = powerZoomSpeed
+        let previous = powerZoomTask
+        powerZoomTask = Task { [weak self] in
+            await previous?.value
+            try? await session.powerZoom(nil, speed: speed)
+            guard let data = try? await session.readCameraProperty(.focalLength),
+                let self, self.cameraSession === session
+            else { return }
+            self.applyCameraRead(.focalLength, data)
+            self.publishCameraDisplayState()
+        }
+    }
+
+    /// Switches Hi-Res Zoom, in standby only. The snapshot flips at once; the poll confirms it.
+    func toggleHiResZoom() {
+        if let reason = NikonHiResZoom.unavailableReason(isRecording: isRecording) {
+            showMonitorNotice(reason)
+            return
+        }
+        let label = NikonHiResZoom.toggled(cameraPropertySnapshot.hiResZoom)
+        guard showsHiResZoom, let write = NikonHiResZoom.write(label: label) else { return }
+        cameraPropertySnapshot = cameraPropertySnapshot.applying(
+            property: write.property, data: write.data)
+        enqueueCameraWrite(PendingCameraWrite(picker: .resolution, value: label, write: write))
+        drainPendingWritesIfIdle()
     }
 
     /// Drops an in-flight focus drive and everything queued behind it, freeing the camera command
@@ -11549,6 +12919,14 @@ final class NativeAppModel {
         /// Shots whose copy also lives on the other card (backup recording) — deleting the
         /// shot clears both cards.
         let backupCount: Int
+
+        /// Captures (shots) the request removes: each requested clip the plan did not already
+        /// take along as another shot's RAW or master. A RAW+JPEG pair is one capture.
+        var captureCount: Int { targets.count - pairCount - masterCount }
+
+        /// Files removed: one per card copy of every target (a backup row holds one per card),
+        /// and one for a phone-only row. Android `NikonMediaDeletionPlan.fileCount`.
+        var fileCount: Int { targets.reduce(0) { $0 + max(1, $1.allLocations.count) } }
     }
 
     /// Same-stem camera masters (`.R3D` / `.NEV`) on the same card as a playable proxy — the
@@ -11604,21 +12982,26 @@ final class NativeAppModel {
     }
 
     /// Destructive-confirmation copy for a deletion, naming only what this request actually
-    /// removes: still wording for stills, master wording for proxies with hidden masters, and
-    /// the cross-card note only when backup copies really exist.
+    /// removes: the exact captures and files, still wording for stills, master wording for
+    /// proxies with hidden masters, and the cross-card note only when backup copies really
+    /// exist. Android `deleteConfirmationMessage` says the same.
     func deletionConfirmMessage(for clips: [MediaClip]) -> String {
         deletionConfirmMessage(for: clips, plan: deletionPlan(for: clips))
     }
 
     func deletionConfirmMessage(for clips: [MediaClip], plan: DeletionPlan) -> String {
         var message: String
+        let files = plan.fileCount == 1 ? "1 file" : "\(plan.fileCount) files"
         if clips.count == 1, let only = clips.first {
+            let subject = only.mediaKind == .photo ? "this photo" : only.filename
             message =
-                only.mediaKind == .photo
-                ? "Delete this photo from the camera card?"
-                : "Delete \(only.filename) from the camera card?"
+                plan.fileCount > 1
+                ? "Delete \(subject) (\(files)) from the camera card?"
+                : "Delete \(subject) from the camera card?"
         } else {
-            message = "Delete \(clips.count) items from the camera card?"
+            let captures =
+                plan.captureCount == 1 ? "1 capture" : "\(plan.captureCount) captures"
+            message = "Delete \(captures) (\(files)) from the camera card?"
         }
         if plan.pairCount > 0 {
             message += " Both the RAW and JPEG files of a pair are removed."
@@ -11899,12 +13282,22 @@ final class NativeAppModel {
         }
         AppDiagnostics.shared.record(
             response == .accessDenied ? .ratingWriteRefusedAccessDenied : .ratingWriteRefused)
+        return .refused(
+            code: rawCode, message: Self.ratingRefusalMessage(response, rawCode: rawCode))
+    }
+
+    /// The operator line for a refused rating write. Nikon MTP spec: 0x200F is Access_Denied
+    /// (the camera's state forbids it), 0x2013 Store_Not_Available (no card, or it is still
+    /// initialising, or the battery is exhausted).
+    static func ratingRefusalMessage(_ response: PTPResponseCode?, rawCode: UInt16) -> String {
         let hex = String(format: "0x%04X", rawCode)
-        let reason =
-            response == .accessDenied
-            ? "Access Denied \(hex); it may not accept ratings in this mode"
-            : "response \(hex)"
-        return .refused(code: rawCode, message: "Rating not saved: camera refused (\(reason)).")
+        return switch response {
+        case .accessDenied:
+            "Rating not saved: camera refused (Access Denied \(hex)). It may not accept ratings in this mode."
+        case .storeNotAvailable:
+            "Rating not saved: card not available (\(hex)). Check the card and the camera's battery."
+        default: "Rating not saved: camera refused (\(hex))."
+        }
     }
 
     /// Release a still when the body is in photo mode; demo mode simulates a brief pulse.
@@ -12036,6 +13429,8 @@ final class NativeAppModel {
     @ObservationIgnored private var stillReleaseAwaitingReady = false
     /// DeviceReady reported a bulb/time exposure holding the shutter open.
     private(set) var stillReleaseIsOpenShutter = false
+    /// When the open bulb/time exposure began, for the monitor's elapsed clock (#459).
+    private(set) var stillOpenShutterSince: Date?
     @ObservationIgnored private var stillReleaseStartedAt: Date?
     @ObservationIgnored private var lastStillReadyPollAt: Date?
 
@@ -12078,6 +13473,7 @@ final class NativeAppModel {
             }
             return true
         }
+        if await serviceFocusStackWork(session: session) { return true }
         if let work = pendingStillCaptureWork {
             pendingStillCaptureWork = nil
             do {
@@ -12110,12 +13506,14 @@ final class NativeAppModel {
                 // Preserve the dial-set focus: fire without AF driving when the operator drove
                 // focus with the dial and hasn't tapped to AF since (an AF release would re-focus
                 // at the box and undo the manual pull).
+                // A stack frame always skips the AF step: the lens drive set its focus.
+                let preserveFocus = focusManuallyDialed || focusStackShotInFlight
                 if let admission = work.admission {
                     try await session.initiateStillCapture(
-                        preserveFocus: focusManuallyDialed, admission: admission)
+                        preserveFocus: preserveFocus, admission: admission)
                     guard cameraSession === session else { return true }
                 } else {
-                    try await session.initiateStillCapture(preserveFocus: focusManuallyDialed)
+                    try await session.initiateStillCapture(preserveFocus: preserveFocus)
                 }
                 stillReleaseAwaitingReady = true
                 stillReleaseStartedAt = Date()
@@ -12169,19 +13567,31 @@ final class NativeAppModel {
                     publishCameraDisplayState()
                 }
                 await readAndApplyCameraProperty(session: session, property: .exposureRemaining)
-                scheduleInstantReview(session: session)
+                // A running stack reviews only its last frame; reviews between frames would
+                // take the channel the next lens step needs.
+                if !isFocusStackRunning, !isIntervalRunning {
+                    scheduleInstantReview(session: session)
+                }
             case .inProgress:
                 stillReleaseIsOpenShutter = false
                 // Self-timer waits up to 20 s and bursts can run long; only give up well
-                // past anything a working release should need.
+                // past anything a working release should need, a long exposure's own time
+                // included (#459).
+                let exposure =
+                    cameraPropertySnapshot.shutterSpeed.flatMap {
+                        NikonIntervalSettings.exposureSeconds(shutterLabel: $0)
+                    } ?? 0
                 if let startedAt = stillReleaseStartedAt,
-                    Date().timeIntervalSince(startedAt) > 45
+                    Date().timeIntervalSince(startedAt) > 45 + exposure
                 {
                     finishStillRelease(
                         message: "The camera did not confirm the still release.")
                 }
             case .openShutterInProgress:
                 stillReleaseIsOpenShutter = true
+                if stillOpenShutterSince == nil {
+                    stillOpenShutterSince = stillReleaseStartedAt ?? Date()
+                }
             case .failed(let code):
                 shutterHold = nil
                 await exitBurstRemoteModeIfNeeded(session: session)
@@ -12203,8 +13613,24 @@ final class NativeAppModel {
         shutterHold = nil
         stillReleaseAwaitingReady = false
         stillReleaseIsOpenShutter = false
+        stillOpenShutterSince = nil
         stillReleaseStartedAt = nil
         isStillCapturing = false
+        if focusStackShotInFlight {
+            // A stack frame ended: the stack decides what comes next and words any failure.
+            focusStackShotInFlight = false
+            advanceFocusStack { $0.shotEnded(succeeded: message == nil) }
+            return
+        }
+        if intervalShotInFlight {
+            // A sequence frame ended: a failure is told and retried at the next slot.
+            intervalShotInFlight = false
+            if let message { showMonitorNotice(message) }
+            advanceInterval {
+                $0.exposureEnded(succeeded: message == nil, at: Self.intervalClock())
+            }
+            return
+        }
         // Every failed release ends here — the refusal, the timeout, and both throw paths — so this
         // is the one place the operator has to be told. It used to write `connectionMessage`, which
         // the monitor never renders (see `showMonitorNotice`), leaving a refused shutter silent.
@@ -12419,6 +13845,13 @@ final class NativeAppModel {
 
     func watchCapture() -> OpenZCineCore.WatchCommandResult { watchCapture(admission: nil) }
 
+    /// True while a record start or stop is in flight. The record button draws it as busy and
+    /// holds taps, as Android's record button does, so a tap that did nothing says why and a
+    /// second start cannot queue behind the first.
+    var recordCommandInFlight: Bool {
+        !isPhotographyMode && (pendingRecordToggle || shell.control.recordPending)
+    }
+
     private var watchCommandFacts: WatchCommandFacts {
         WatchCommandFacts(
             isRecording: isRecording,
@@ -12583,16 +14016,104 @@ final class NativeAppModel {
             codec: cameraState.codec, isRecording: isRecording)
     }
 
-    /// Command grid tiles, omitting the dual-base Mode tile when the codec auto-switches circuits.
-    var visibleCommandGridOrder: [CommandTileKind] {
-        guard showsDualBaseISOPicker else {
-            return commandGridOrder.filter { $0 != .mode }
+    /// The DISP 3 video tiles in the operator's order. The Mode tile shows in every codec: the
+    /// program decides who owns shutter and iris (OpenCine #428).
+    var visibleCommandGridOrder: [CommandTileKind] { commandGridOrder }
+
+    /// Why a DISP 3 video tile is grey for the program and the take (OpenCine #428): Mode while
+    /// recording, ISO in R3D NE under Auto. Nil leaves the tile to its other rules.
+    static func commandTileUnavailableReason(
+        _ kind: CommandTileKind, title: String, codec: String, exposureMode: String?,
+        userModeProgram: String?, isRecording: Bool
+    ) -> String? {
+        let reason: ControlUnavailability? =
+            switch kind {
+            case .mode: NikonExposureProgram.modeUnavailability(isRecording: isRecording)
+            case .iso:
+                NikonExposureProgram.isoUnavailability(
+                    codec: codec, mode: exposureMode, userModeProgram: userModeProgram)
+            default: nil
+            }
+        return reason?.notice(setting: title)
+    }
+
+    /// `commandTileUnavailableReason` for the connected body.
+    func commandTileUnavailableReason(_ kind: CommandTileKind, title: String) -> String? {
+        Self.commandTileUnavailableReason(
+            kind, title: title, codec: cameraState.codec,
+            exposureMode: cameraPropertySnapshot.exposureMode,
+            userModeProgram: cameraPropertySnapshot.userModeProgram, isRecording: isRecording)
+    }
+
+    /// The video capture strip: the program first, since it decides who owns ISO, shutter and
+    /// iris; hidden in R3D NE, where ISO is manual in every program (OpenCine #428).
+    /// EV follows IRIS once the body reports video exposure compensation (OpenCine #434), in
+    /// every codec: no body's spec ties it to one.
+    static func videoStripValues(
+        _ values: [CameraValue], codec: String, exposureMode: String?,
+        exposureCompensation: String? = nil
+    ) -> [CameraValue] {
+        var values = values
+        if let exposureCompensation {
+            let ev = CameraValue(label: CameraPicker.ev.valueLabel, value: exposureCompensation)
+            let iris = values.firstIndex { $0.label == CameraPicker.iris.valueLabel }
+            values.insert(ev, at: iris.map { $0 + 1 } ?? values.endIndex)
         }
-        return commandGridOrder
+        guard NikonExposureProgram.showsVideoReadout(codec: codec) else { return values }
+        let mode = CameraValue(
+            label: CameraPicker.mode.valueLabel,
+            value: exposureMode ?? CameraDisplayState.unavailableValue)
+        return [mode] + values
+    }
+
+    /// `videoStripValues` for the connected body. A relay watcher shows the host's values only.
+    var videoStripValues: [CameraValue] {
+        guard videoSource != .relay else { return shownCameraValues }
+        return Self.videoStripValues(
+            shownCameraValues, codec: cameraState.codec,
+            exposureMode: cameraPropertySnapshot.exposureMode,
+            exposureCompensation: cameraPropertySnapshot.movieExposureBias)
+    }
+
+    /// Why the EV chip is greyed: in M with manual ISO it changes nothing (OpenCine #434). A
+    /// photo chip reads the stills ISO auto state; a video chip the movie one, codec gated.
+    func evUnavailableReason(_ picker: CameraPicker) -> String? {
+        let snapshot = cameraPropertySnapshot
+        let isoAutoActive: Bool? =
+            picker == .stillEV
+            ? snapshot.isoAuto
+            : snapshot.isoAuto.map { _ in
+                ISOPickerPolicy.isAutoISOActive(
+                    isoAuto: snapshot.isoAuto, codec: snapshot.fileType ?? "")
+            }
+        return Self.evUnavailableReason(
+            mode: snapshot.exposureMode, userModeProgram: snapshot.userModeProgram,
+            isoAutoActive: isoAutoActive)
+    }
+
+    static func evUnavailableReason(
+        mode: String?, userModeProgram: String?, isoAutoActive: Bool?
+    ) -> String? {
+        NikonExposureCompensation.unavailability(
+            mode: mode, userModeProgram: userModeProgram, isoAutoActive: isoAutoActive
+        )?.notice(setting: CameraPicker.ev.title)
+    }
+
+    /// The EV drum for a body that lists no values: its step ladder for the side.
+    func evLadder(_ picker: CameraPicker) -> [String] {
+        NikonExposureCompensation.ladder(
+            evStep: cameraPropertySnapshot.exposureEVStep, photography: picker == .stillEV)
     }
 
     /// Segmented mode tabs for a picker (ISO layout follows the active codec + mode).
     func pickerModes(for picker: CameraPicker) -> [PickerMode] {
+        if picker == .focus { return picker.modes + focusPunchModes }
+        if picker == .timecode {
+            var modes = picker.modes
+            modes[3].options = NikonTimecodeSettings.originOptions(
+                current: cameraPropertySnapshot.timecode.origin)
+            return modes
+        }
         guard picker == .iso else { return picker.modes }
         return ISOPickerPolicy.pickerModes(
             codec: cameraState.codec, exposureMode: commandExposureMode
@@ -12600,6 +14121,58 @@ final class NativeAppModel {
             PickerMode(title: $0.title, detail: $0.detail, options: $0.options, base: $0.base)
         }
     }
+
+    /// The FOCUS popup's last tab: the camera's own magnifier, shown only while the body
+    /// advertises a ladder. Found by title, so tabs added before it keep their indices.
+    var focusPunchModes: [PickerMode] {
+        guard !focusPunchLadder.isEmpty else { return [] }
+        return [
+            PickerMode(
+                title: CameraPicker.focusPunchTitle, detail: "Camera magnifier",
+                options: focusPunchLadder.map(\.label), base: NikonFocusPunch.offLabel)
+        ]
+    }
+
+    /// Whether `mode` is the FOCUS popup's Punch tab.
+    func isFocusPunchMode(_ picker: CameraPicker, mode: Int) -> Bool {
+        guard picker == .focus else { return false }
+        let modes = pickerModes(for: picker)
+        return modes.indices.contains(mode) && modes[mode].title == CameraPicker.focusPunchTitle
+    }
+
+    /// The on-picture badge while the camera magnifier is engaged ("PUNCH 200%"), nil when the
+    /// picture is whole or during a take (the body does not magnify the picture it sends then).
+    /// A relay watcher sees the picture but does not drive the magnifier, so it gets no badge.
+    var focusPunchBadge: String? {
+        guard !isRecording, videoSource != .relay,
+            NikonFocusPunch.isPunched(label: cameraPropertySnapshot.focusPunch),
+            let label = cameraPropertySnapshot.focusPunch
+        else { return nil }
+        return "PUNCH \(label)"
+    }
+
+    /// Engages a Punch step, or Off, on the camera magnifier. Refused with a notice during a
+    /// take. The snapshot flips at once so the badge follows the pick; the poll confirms it.
+    func applyFocusPunch(_ label: String) {
+        if let reason = NikonFocusPunch.unavailableReason(isRecording: isRecording) {
+            showMonitorNotice(reason)
+            return
+        }
+        // Off is always writable, so the badge also clears a magnifier engaged on the body.
+        let step =
+            label == NikonFocusPunch.offLabel
+            ? NikonFocusPunch.off : NikonFocusPunch.step(label: label, in: focusPunchLadder)
+        guard let step else { return }
+        let write = NikonFocusPunch.write(step)
+        cameraPropertySnapshot = cameraPropertySnapshot.applying(
+            property: write.property, data: write.data)
+        guard !isDemoSession else { return }
+        enqueueCameraWrite(PendingCameraWrite(picker: .focus, value: label, write: write))
+        drainPendingWritesIfIdle()
+    }
+
+    /// The badge's one tap back to the whole picture.
+    func exitFocusPunch() { applyFocusPunch(NikonFocusPunch.offLabel) }
 
     /// Picker header subtitle (ISO reflects dual-base vs unified layout).
     func pickerSubtitle(for picker: CameraPicker) -> String {
@@ -12656,6 +14229,8 @@ final class NativeAppModel {
         case .stillSize: stillSizeAreaDisplay ?? ""
         case .stillQuality: cameraPropertySnapshot.compression ?? ""
         case .stillPicture: cameraPropertySnapshot.pictureControl ?? ""
+        case .ev: cameraPropertySnapshot.movieExposureBias ?? ""
+        case .stillEV: cameraPropertySnapshot.exposureBias ?? ""
         default: shownCameraValue(picker.valueLabel) ?? ""
         }
     }
@@ -12685,10 +14260,24 @@ final class NativeAppModel {
         }
         let modes = pickerModes(for: picker)
         guard modes.indices.contains(mode) else { return cameraValue(for: picker) }
+        if isFocusPunchMode(picker, mode: mode) {
+            return cameraPropertySnapshot.focusPunch ?? NikonFocusPunch.offLabel
+        }
+        if picker == .timecode {
+            // Each tab is its own body setting; the base until the body reports it.
+            let timecode = cameraPropertySnapshot.timecode
+            let reported = [
+                timecode.recording, timecode.countUp, timecode.dropFrame, timecode.origin?.label,
+            ][mode]
+            return reported ?? modes[mode].base
+        }
         if picker == .focus {
             switch mode {
             case 1: return focusArea
             case 2: return focusSubject
+            case 3: return cameraPropertySnapshot.movieAutofocus.speed ?? modes[3].base
+            case 4:
+                return cameraPropertySnapshot.movieAutofocus.trackingSensitivity ?? modes[4].base
             default: return cameraValue(for: picker)
             }
         }
@@ -12728,6 +14317,8 @@ final class NativeAppModel {
                 return cameraPropertySnapshot.stillCaptureMode == StillDriveMode.selfTimer.label
                     ? "On" : "Off"
             case 2: return photoTimerLabel
+            case 3: return String(focusStackSettings.frames)
+            case 4: return intervalSettings.label(.gap)
             default: break
             }
         }
@@ -12758,6 +14349,11 @@ final class NativeAppModel {
     /// tabs and the AUDIO tabs route to their own settings, everything else to the shared camera
     /// write.
     func applyPicker(_ picker: CameraPicker, mode: Int, value: String) {
+        if picker == .timecode {
+            guard Self.timecodeControls.indices.contains(mode) else { return }
+            applyTimecode(Self.timecodeControls[mode], value: value)
+            return
+        }
         if picker == .stillSize {
             // SIZE is two independent stills settings chosen by tab: the sensor-crop image area
             // (existing safe-point path, reshapes the feed frame) and the image-size string.
@@ -12774,6 +14370,10 @@ final class NativeAppModel {
             // countdown, never a camera write. (The shots stepper lives inside both tabs.)
             if mode == 1 {
                 setBuiltInTimer(on: value == "On")
+            } else if mode == 3 {
+                setFocusStack(frames: Int(value) ?? focusStackSettings.frames)
+            } else if mode == 4 {
+                setIntervalGap(label: value)
             } else {
                 setPhotoTimer(label: value)
             }
@@ -12824,6 +14424,10 @@ final class NativeAppModel {
             applyPickerValue(value, for: picker)
             return
         }
+        if isFocusPunchMode(picker, mode: mode) {
+            applyFocusPunch(value)
+            return
+        }
         // FOCUS is three independent camera settings chosen by tab: AF mode, AF-area mode, and
         // subject detection — each its own PTP property.
         switch mode {
@@ -12833,6 +14437,10 @@ final class NativeAppModel {
         case 2:
             focusSubject = value
             applyFocusControl(.focusSubject, value: value)
+        case 3:
+            applyMovieAutofocus(.movieAFSpeed, value: value)
+        case 4:
+            applyMovieAutofocus(.movieAFTrackingSensitivity, value: value)
         default:
             // AF mode also drives the bar's FOCUS readout.
             if isDemoSession {
@@ -12865,6 +14473,28 @@ final class NativeAppModel {
         drainPendingWritesIfIdle()
     }
 
+    /// Queues a movie AF speed, when-to-apply or tracking sensitivity write with an optimistic
+    /// snapshot update. Refused during a take, where the body denies all three.
+    func applyMovieAutofocus(_ control: PTPCameraControl, value: String) {
+        guard NikonMovieAutofocus.isWritable(isRecording: isRecording) else {
+            showMonitorNotice(NikonMovieAutofocus.lockedReason(isRecording: true) ?? "")
+            return
+        }
+        guard let write = PTPCameraPropertyWrite.request(control: control, label: value) else {
+            connectionMessage = "FOCUS value \(value) could not be encoded."
+            return
+        }
+        cameraPropertySnapshot = cameraPropertySnapshot.applying(
+            property: write.property, data: write.data)
+        guard !isDemoSession else { return }
+        enqueueCameraWrite(PendingCameraWrite(picker: .focus, value: value, write: write))
+        connectionMessage =
+            isMonitorPresented
+            ? "Queued FOCUS \(value) for the next live-view safe point."
+            : "Queued FOCUS \(value)."
+        drainPendingWritesIfIdle()
+    }
+
     /// Queues a command-audio write (sensitivity / input / wind / attenuator / 32-bit float) with
     /// an optimistic snapshot update so the tile reflects the pick immediately; the poll confirms
     /// it. No-op in the demo. `[ZR · verify-on-HW]` — the body refuses some combinations
@@ -12884,6 +14514,63 @@ final class NativeAppModel {
             ? "Queued AUDIO \(value) for the next live-view safe point."
             : "Queued AUDIO \(value)."
         drainPendingWritesIfIdle()
+    }
+
+    /// The Timecode picker's tabs in order: Rec TC, Run, Drop Frame, Origin.
+    static let timecodeControls: [PTPCameraControl] = [
+        .recordTimecode, .timecodeCountUp, .timecodeDropFrame, .timecodeOrigin,
+    ]
+
+    /// Why a Timecode tab is locked now, or nil while it is writable: the body refuses timecode
+    /// writes during a take, and all but Rec TC while recording timecode is off.
+    func timecodeLockedReason(mode: Int) -> String? {
+        guard NikonTimecodeSettings.properties.indices.contains(mode) else { return nil }
+        return cameraPropertySnapshot.timecode.lockedReason(
+            Self.timecodeProperty(mode), isRecording: isRecording)
+    }
+
+    private static func timecodeProperty(_ mode: Int) -> PTPPropertyCode {
+        [.recordTimeCodes, .countUpMethod, .dropFrame, .timeCodeOrigin][mode]
+    }
+
+    /// Queues a timecode write (Rec TC, run mode, drop frame or origin) with an optimistic
+    /// snapshot update. Locked writes are refused here with the reason, never sent: the body
+    /// would answer Access_Denied. `completion` reports whether the body took it.
+    func applyTimecode(
+        _ control: PTPCameraControl, value: String, completion: ((Bool) -> Void)? = nil
+    ) {
+        guard let write = PTPCameraPropertyWrite.request(control: control, label: value) else {
+            connectionMessage = "Timecode value \(value) could not be encoded."
+            completion?(false)
+            return
+        }
+        if let reason = cameraPropertySnapshot.timecode.lockedReason(
+            write.property, isRecording: isRecording)
+        {
+            showMonitorNotice(reason)
+            completion?(false)
+            return
+        }
+        cameraPropertySnapshot = cameraPropertySnapshot.applying(
+            property: write.property, data: write.data)
+        guard !isDemoSession else {
+            completion?(true)
+            return
+        }
+        enqueueCameraWrite(
+            PendingCameraWrite(
+                picker: .timecode, value: value, write: write, completion: completion))
+        connectionMessage =
+            isMonitorPresented
+            ? "Queued timecode \(value) for the next live-view safe point."
+            : "Queued timecode \(value)."
+        drainPendingWritesIfIdle()
+    }
+
+    /// Resets the body's timecode to 00:00:00:00: the origin write with mode 0, sent even when
+    /// the origin already reads as a reset, because the count has moved on since.
+    func resetTimecode() {
+        applyTimecode(.timecodeOrigin, value: "Reset")
     }
 
     private func focusModeWriteMessage(requested: String, reported: String?) -> String {
@@ -13161,7 +14848,14 @@ final class NativeAppModel {
         case .stillIris: (!stillAllowsIrisControl, nil, false)
         case .shutter:
             lockedControls.contains(.shutter) ? (true, .lock, true) : (false, nil, true)
-        case .iso: isISORecordingLocked ? (true, .lock, false) : (false, nil, false)
+        case .iso:
+            isISORecordingLocked
+                ? (true, .lock, false)
+                : (commandTileUnavailableReason(.iso, title: "ISO") != nil, nil, false)
+        // No body changes its program during a take (OpenCine #428).
+        case .mode: isRecording ? (true, .lock, false) : (false, nil, false)
+        // EV changes nothing in M with manual ISO (OpenCine #434).
+        case .ev, .stillEV: (evUnavailableReason(picker) != nil, nil, false)
         default: (false, nil, false)
         }
     }
@@ -13601,19 +15295,18 @@ final class NativeAppModel {
             selectedFileName == lut.fileName
         else { return }
 
-        switch category {
-        case .builtIn:
-            assistConfiguration.selectedLUT = .builtIn(.log3G10Rec709)
-        case .red:
-            assistConfiguration.selectedLUT =
-                LUTLibraryIndex.defaultRedLUT(from: redLUTs)
-                .map { .stored(category: .red, fileName: $0.fileName) }
-                ?? .builtIn(.log3G10Rec709)
-        case .custom:
-            assistConfiguration.selectedLUT =
-                customLUTs.first
-                .map { .stored(category: .custom, fileName: $0.fileName) }
-                ?? .builtIn(.log3G10Rec709)
+        // A deleted pick moves to the next look in its library, and with none left returns the
+        // LUT to the recording's own conversion (#426), not to a Log3G10 look that only fits R3D NE.
+        let next: StoredCustomLUT? =
+            switch category {
+            case .builtIn: nil
+            case .red: LUTLibraryIndex.defaultRedLUT(from: redLUTs)
+            case .custom: customLUTs.first
+            }
+        if let next {
+            assistConfiguration.selectedLUT = .stored(category: category, fileName: next.fileName)
+        } else {
+            assistConfiguration.lutFollowsRecording = true
         }
     }
 
@@ -13643,8 +15336,11 @@ final class NativeAppModel {
                 forKey: LUTSelection.stored(category: .red, fileName: lut.fileName).cacheKey)
         }
         refreshRedLUTs()
-        if let chosen = LUTLibraryIndex.defaultRedLUT(from: stored) {
-            assistConfiguration.selectedLUT = .stored(category: .red, fileName: chosen.fileName)
+        // The pack's default preset is the Log3G10 look a following LUT uses (#426): an R3D NE
+        // recording shows it at once, an N-Log one keeps its own conversion (RED's presets read
+        // Log3G10 only). Picking a preset by hand still works from the picker.
+        if LUTLibraryIndex.defaultRedLUT(from: stored) != nil {
+            assistConfiguration.lutFollowsRecording = true
             setAssist(.lut, visible: true)
         }
         return result
@@ -14125,6 +15821,11 @@ extension NativeAppModel {
             if active { self?.enterForeground() } else { self?.enterBackground() }
         }
         shell.control.onNote = { [weak self] in self?.showMonitorNotice($0) }
+        let fallback = shell.control.noteFor
+        shell.control.noteFor = { [weak self] stage, label in
+            Self.recordNote(
+                stage, label: label, refusal: self?.lastRecordRefusal ?? [], fallback: fallback)
+        }
         return shell
     }
 
@@ -14195,8 +15896,15 @@ extension NativeAppModel {
                 cameraState = cameraState.updating(recordState: start ? .recording : .standby)
                 publishWatchState()
             }
+            runtime.onRecordRefused = { [weak self, weak runtime] response, prohibition in
+                guard let self, monitorRuntime === runtime else { return }
+                lastRecordRefusal = NikonRecordProhibition.startRefusal(
+                    response: response, prohibition: prohibition,
+                    cameraName: cameraSession.map { Self.modelName($0.identity) })
+            }
             runtime.onRecordCommand = { [weak self, weak runtime] start, accepted in
                 guard let self, monitorRuntime === runtime else { return }
+                if start, accepted { lastRecordRefusal = [] }
                 pendingRecordToggle = false
                 appRecordCommandAt = Date()
                 if accepted, !liveHeaderReportsRecording, !recordEventSinceCommand {
@@ -14335,7 +16043,11 @@ extension NativeAppModel {
                 }
             }(),
             apertureLabels: advertisedExposureOptions[.movieFNumber] ?? [],
-            storage: lastKnownStorage)
+            storage: lastKnownStorage,
+            exposureCompensationLabels: cameraControlOptions[.movieExposureBiasCompensation] ?? [],
+            isoLabels: cameraControlOptions[
+                ISOPickerPolicy.descriptorProperty(codec: reportedPropertySnapshot.fileType ?? "")]
+                ?? [])
     }
 
 }
@@ -14380,6 +16092,11 @@ enum CameraPicker: String, CaseIterable, Identifiable {
     case stabilization
     case mode
     case audio
+    /// Video exposure compensation (0xD1AB), the strip's EV chip (OpenCine #434).
+    case ev
+    /// The body's timecode settings (Rec TC, run mode, drop frame, origin), opened from the
+    /// command dashboard's Timecode section.
+    case timecode
     // Photography (stills) pickers — same drum popups, stills PTP properties. The movie pickers
     // above write movie properties and stay untouched in photo mode.
     case stillMode
@@ -14392,6 +16109,8 @@ enum CameraPicker: String, CaseIterable, Identifiable {
     case stillSize
     case stillQuality
     case stillPicture
+    /// Photo exposure compensation (0x5010).
+    case stillEV
 
     var id: String { rawValue }
 
@@ -14399,7 +16118,7 @@ enum CameraPicker: String, CaseIterable, Identifiable {
     var isStillPicker: Bool {
         switch self {
         case .stillMode, .stillISO, .stillShutter, .stillIris, .stillDrive, .stillFocus,
-            .stillMeter, .stillSize, .stillQuality, .stillPicture:
+            .stillMeter, .stillSize, .stillQuality, .stillPicture, .stillEV:
             true
         default:
             false
@@ -14418,6 +16137,7 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         case .stabilization: "Stabilization"
         case .mode: "Mode"
         case .audio: "Audio"
+        case .timecode: "Timecode"
         case .stillMode: "Mode"
         case .stillISO: "ISO"
         case .stillShutter: "Shutter"
@@ -14428,6 +16148,7 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         case .stillSize: "Image Size"
         case .stillQuality: "Image Quality"
         case .stillPicture: "Profile"
+        case .ev, .stillEV: "EV"
         }
     }
 
@@ -14443,6 +16164,7 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         case .stabilization: "VR · electronic VR"
         case .mode: "Exposure program"
         case .audio: "Sensitivity · input · wind · attenuator"
+        case .timecode: "Rec TC · run · drop frame · origin"
         case .stillMode: "Exposure program"
         case .stillISO: "Sensitivity"
         case .stillShutter: "Speed"
@@ -14453,6 +16175,7 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         case .stillSize: "Area · size"
         case .stillQuality: "RAW · JPEG/HEIF"
         case .stillPicture: "Picture control"
+        case .ev, .stillEV: "Exposure compensation"
         }
     }
 
@@ -14468,11 +16191,13 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         case .stabilization: "STAB"
         case .mode, .stillMode: "MODE"
         case .audio: "AUDIO"
+        case .timecode: "TC"
         case .stillDrive: "DRIVE"
         case .stillMeter: "METER"
         case .stillSize: "SIZE"
         case .stillQuality: "QUAL"
         case .stillPicture: "PROFILE"
+        case .ev, .stillEV: "EV"
         }
     }
 
@@ -14534,6 +16259,9 @@ enum CameraPicker: String, CaseIterable, Identifiable {
             // Five independent camera settings chosen by tab — routed per mode in `applyPicker`,
             // like FOCUS.
             nil
+        case .timecode:
+            // Four independent timecode settings chosen by tab, routed per mode in `applyPicker`.
+            nil
         case .stillMode:
             // Same shared `ExposureProgramMode` (0x500E) property the command MODE tile writes.
             .exposureMode
@@ -14557,6 +16285,10 @@ enum CameraPicker: String, CaseIterable, Identifiable {
             .stillQuality
         case .stillPicture:
             .stillPictureControl
+        case .ev:
+            .exposureCompensation
+        case .stillEV:
+            .stillExposureCompensation
         }
     }
 
@@ -14579,6 +16311,8 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         // three user modes it does not own (#274).
         case .mode: PTPCameraPropertyDecoders.exposureProgramFallbackOptions
         case .audio: ["Auto"] + (1...20).map(String.init)
+        // Modes-driven (Rec TC | Run | Drop Frame | Origin tabs).
+        case .timecode: []
         case .stillMode: PTPCameraPropertyDecoders.exposureProgramFallbackOptions
         case .stillISO: StillPickerLadders.isoOptions
         case .stillShutter: StillPickerLadders.shutterOptions
@@ -14598,8 +16332,15 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         // downloaded cloud slots (a slot with nothing registered rejects through the
         // queue's surface).
         case .stillPicture: StillPickerLadders.pictureOptions
+        // Only for a body that lists no values; the drum takes the body's own list, and the
+        // model swaps in the ladder for the body's step (`evOptions`).
+        case .ev: NikonExposureCompensation.ladder(evStep: nil, photography: false)
+        case .stillEV: NikonExposureCompensation.ladder(evStep: nil, photography: true)
         }
     }
+
+    /// The FOCUS popup's camera-magnifier tab; the model appends it when the body has a ladder.
+    static let focusPunchTitle = "Punch"
 
     /// Segmented mode tabs shown beneath the value wheel (e.g. ANGLE / SPEED). Empty when the
     /// setting is a single flat list.
@@ -14660,6 +16401,14 @@ enum CameraPicker: String, CaseIterable, Identifiable {
                 PickerMode(
                     title: "Subject", options: FocusPickerPolicy.subjectOptions,
                     base: FocusPickerPolicy.subjectBase),
+                // The body's own AF speed and tracking (custom settings), fixed on every Z body.
+                PickerMode(
+                    title: "AF Speed", detail: "-5 slow · +5 fast",
+                    options: NikonMovieAutofocus.speedOptions, base: NikonMovieAutofocus.speedBase),
+                PickerMode(
+                    title: "Tracking", detail: "1 high · 7 low",
+                    options: NikonMovieAutofocus.trackingSensitivityOptions,
+                    base: NikonMovieAutofocus.trackingSensitivityBase),
             ]
         case .audio:
             // Five independent camera audio settings chosen by tab (ZR video-menu sound settings).
@@ -14671,6 +16420,24 @@ enum CameraPicker: String, CaseIterable, Identifiable {
                 PickerMode(title: "Wind", options: ["OFF", "ON"], base: "OFF"),
                 PickerMode(title: "Atten", options: ["OFF", "ON"], base: "OFF"),
                 PickerMode(title: "Float", options: ["OFF", "ON"], base: "OFF"),
+            ]
+        case .timecode:
+            // Four independent timecode settings chosen by tab (video recording menu, Time
+            // codes). The Origin tab's choices grow with the body's own manual value
+            // (`NativeAppModel.pickerModes(for:)`).
+            [
+                PickerMode(
+                    title: "Rec TC", options: NikonTimecodeSettings.recordingOptions,
+                    base: NikonTimecodeSettings.recordingBase),
+                PickerMode(
+                    title: "Run", options: NikonTimecodeSettings.countUpOptions,
+                    base: NikonTimecodeSettings.countUpBase),
+                PickerMode(
+                    title: "Drop Frame", options: NikonTimecodeSettings.dropFrameOptions,
+                    base: NikonTimecodeSettings.dropFrameBase),
+                PickerMode(
+                    title: "Origin", options: NikonTimecodeSettings.originPresets,
+                    base: NikonTimecodeSettings.originBase),
             ]
         case .stillSize:
             // Two independent stills settings chosen by tab: the sensor-crop image area and the
@@ -14690,6 +16457,16 @@ enum CameraPicker: String, CaseIterable, Identifiable {
                 PickerMode(title: "Built-in Timer", options: ["Off", "On"], base: "Off"),
                 PickerMode(
                     title: "App-timer", options: StillPickerLadders.appTimerOptions, base: "Off"),
+                // App-driven focus stacking (#458): the drum is the frame count; step,
+                // direction, Start and the body's own focus shift sit in the tab's footer.
+                PickerMode(
+                    title: "Stack", options: NativeAppModel.focusStackFrameOptions,
+                    base: String(NikonFocusStackSettings.defaultFrames)),
+                // App-timed interval sequence (#459): the drum is the gap; shutter, finish,
+                // delay, presets, Start and the body's own interval timer sit in the footer.
+                PickerMode(
+                    title: "Interval", options: NativeAppModel.intervalGapOptions,
+                    base: NikonClockText.duration(NikonIntervalSettings().gapSeconds)),
             ]
         case .stillISO:
             // Auto hands sensitivity to the body (the drum tracks its live pick, locked);
@@ -14720,7 +16497,7 @@ enum CameraPicker: String, CaseIterable, Identifiable {
             ]
         case .iris, .resolution, .codec, .stabilization, .mode,
             .stillShutter, .stillIris, .stillMeter,
-            .stillQuality, .stillPicture:
+            .stillQuality, .stillPicture, .ev, .stillEV:
             []
         }
     }
@@ -14789,9 +16566,19 @@ enum CameraPicker: String, CaseIterable, Identifiable {
             return .compressionSetting
         case .stillPicture:
             return .activePicCtrlItem
-        case .iso, .iris, .resolution, .codec, .stabilization, .stillISO, .stillIris:
-            // ISO circuits switch via `movieBaseISO`; IRIS, resolution and codec have their own
-            // dedicated descriptor paths; stabilization renders its own panel.
+        // The body's EV list for the side (low to high), which follows its EV step.
+        case .ev:
+            return .movieExposureBiasCompensation
+        case .stillEV:
+            return .exposureBiasCompensation
+        // The body's photo ISO list (OpenCine #433); movie ISO follows the codec
+        // (`NativeAppModel.advertisedProperty`).
+        case .stillISO:
+            return .exposureIndexEx
+        case .iso, .iris, .resolution, .codec, .stabilization, .stillIris, .timecode:
+            // IRIS, resolution and codec have their own dedicated descriptor paths; stabilization
+            // renders its own panel. Timecode choices are fixed by the spec on every body that has
+            // them (`NikonTimecodeSettings`).
             return nil
         }
     }
@@ -15081,7 +16868,7 @@ extension NativeAppModel {
             category: mediaCategoryTab, sort: mediaSortOrder, formats: mediaFormatFilters,
             resolutions: mediaResolutionFilters, photoSizes: mediaPhotoSizeFilters,
             dateWindow: mediaDateWindow, storage: mediaStorageSlotFilter,
-            requireLocal: requireLocal,
+            requireLocal: requireLocal, showsRawVideo: showRawVideo,
             cacheRevision: requireLocal ? mediaLibrary?.cacheRevision : nil,
             day: Calendar.current.startOfDay(for: Date()))
         if let memo = mediaProjectionMemo, memo.key == key { return memo.pass }
@@ -15275,10 +17062,12 @@ extension NativeAppModel {
     func captureOperatorMediaCacheSource() -> MonitorSettingsCacheSource {
         let root = mediaClipStore.root
         let revision = mediaActionStoreGeneration
-        // Delivery exports nothing holds count and clear with it (A2-58).
+        // Delivery exports nothing holds count and clear with it (A2-58). A limit eviction also
+        // asks for a fresh count, without retiring the actions the generation guards.
         return delivery.cacheSource(
             .init(
-                identity: .init(namespace: root.path, source: nil), revision: revision,
+                identity: .init(namespace: root.path, source: nil),
+                revision: revision &* 1_000_003 &+ mediaCacheEvictionRevision,
                 isCurrent: { [weak self] in self?.mediaClipStore.root == root },
                 count: { [weak self] in (try? await self?.totalMediaCacheByteCount()) ?? 0 },
                 clear: { [weak self] in
@@ -15370,6 +17159,37 @@ extension NativeAppModel {
         }
         if let readFailure { throw readFailure }
         if !cleared.remainingFiles.isEmpty { throw cleared }
+    }
+
+    /// Keeps the camera cache within ``mediaCacheLimit`` (#441), leaving room for `incomingBytes`.
+    /// Clips used longest ago go first; thumbnails and index rows stay, so a removed clip still
+    /// lists from the camera. Downloads in flight, the clip streaming into the player and
+    /// `protecting` are never removed, the on-device library is never touched, and a delivery run
+    /// reading originals holds eviction until the next download or limit change.
+    func enforceMediaCacheLimit(incomingBytes: UInt64 = 0, protecting: Set<String> = []) async {
+        guard !delivery.coversPlayback else { return }
+        let limit = mediaCacheLimit.bytes
+        let target = limit > incomingBytes ? limit - incomingBytes : 0
+        var protected = protecting.union(mediaDownloadFlights.keys)
+        if let clipStreamClipID { protected.insert(clipStreamClipID) }
+        let store = mediaClipStore
+        let removed = await Task.detached(priority: .utility) {
+            (try? store.evictCameraClips(limitBytes: target, protecting: protected)) ?? []
+        }.value
+        guard !removed.isEmpty else { return }
+        for id in removed { mediaClipDiskSizes.forget(id) }
+        mediaCacheEvictionRevision &+= 1
+        mediaLibraryLogger.info(
+            "cache limit removed \(removed.count, privacy: .public) clip(s) from this phone")
+        refreshMediaClips()
+    }
+
+    /// Opening a cached clip counts as using it, so the cache limit removes it last.
+    func noteCachedClipUsed(_ clip: MediaClip) {
+        guard
+            let url = try? mediaClipStore.localURL(cameraID: clip.cameraID, filename: clip.filename)
+        else { return }
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
     }
 
     func isClipDownloaded(_ clip: MediaClip) -> Bool {
@@ -15597,11 +17417,18 @@ extension NativeAppModel {
         }
         let bucket = clip.cameraID
         let total = clip.sizeBytes
+        // Make room for the bytes still to come before they arrive (#441); this clip is in
+        // flight, so it is protected.
+        let cached = mediaClipStore.cachedByteCount(cameraID: bucket, filename: clip.filename)
+        await enforceMediaCacheLimit(incomingBytes: total > cached ? total - cached : 0)
+        let started = ContinuousClock.now
+        var resumedAt: UInt64?
         do {
             let offset = try await NikonMediaObjectTransfer.stream(
                 session: session, handle: handle, totalBytes: total, store: mediaClipStore,
                 cameraID: bucket, filename: clip.filename,
                 onProgress: { offset in
+                    if resumedAt == nil { resumedAt = offset }
                     mediaDownloadProgress[clip.id] = Double(offset) / Double(total)
                     // The first report is the resumed offset: the reading starts from it.
                     mediaDownloadRates.record(clip.id, totalBytes: offset)
@@ -15611,6 +17438,13 @@ extension NativeAppModel {
                 return
             }
             endClipProgress(clip.id)
+            // A finished download is a card read over this link (#464).
+            if cameraSession === session {
+                mediaReadSpeed.record(
+                    bytes: offset - min(offset, resumedAt ?? 0),
+                    seconds: started.duration(to: .now).linkSpeedSeconds,
+                    overUSB: session.transportKind == .usb)
+            }
             mediaLibraryLogger.info(
                 "streamed \(clip.filename, privacy: .private(mask: .hash)) (\(offset, privacy: .public) bytes)"
             )
@@ -15628,6 +17462,52 @@ extension NativeAppModel {
             )
         }
         refreshMediaClips()
+    }
+
+    /// Test Link Speed can read the card: connected, not recording, no download running.
+    var canTestLinkSpeed: Bool {
+        isConnected && !isRecording && mediaDownloadProgress.isEmpty
+    }
+
+    /// Test Link Speed (#464): reads the start of the largest listed clip, keeps nothing, and
+    /// folds the reading into `mediaReadSpeed`.
+    func testLinkSpeed() {
+        guard !linkSpeedTesting, canTestLinkSpeed, let session = cameraSession else { return }
+        let clips = mediaClips.filter { $0.handle != nil && $0.sizeBytes < UInt64(UInt32.max) }
+        guard let index = MediaLinkSpeedTest.sourceIndex(sizes: clips.map(\.sizeBytes)),
+            let handle = clips[index].handle
+        else {
+            linkSpeedStatus =
+                clips.isEmpty ? MediaLinkSpeedTest.needsListing : MediaLinkSpeedTest.needsLargerClip
+            return
+        }
+        let objectBytes = clips[index].sizeBytes
+        let overUSB = session.transportKind == .usb
+        linkSpeedTesting = true
+        linkSpeedStatus = nil
+        Task { @MainActor in
+            defer { linkSpeedTesting = false }
+            let clock = ContinuousClock()
+            let origin = clock.now
+            do {
+                let reading = try await NikonLinkSpeedProbe.measure(
+                    handle: handle, objectBytes: objectBytes, overUSB: overUSB,
+                    read: { try await session.getPartialObject($0) },
+                    elapsed: { origin.duration(to: clock.now) })
+                guard cameraSession === session else { return }
+                if mediaReadSpeed.record(
+                    bytes: reading.bytes, seconds: reading.seconds, overUSB: overUSB) == nil
+                {
+                    linkSpeedStatus = MediaLinkSpeedTest.readTooShort
+                }
+            } catch {
+                guard cameraSession === session else { return }
+                linkSpeedStatus = MediaLinkSpeedTest.readFailed
+                mediaLibraryLogger.error(
+                    "testLinkSpeed failed: \(error.localizedDescription, privacy: .private(mask: .hash))"
+                )
+            }
+        }
     }
 
     /// A clip's stream ended and its cached bytes changed: the next cell render reads its file
@@ -15648,50 +17528,32 @@ extension NativeAppModel {
         return isClipDownloaded(clip)
     }
 
-    /// Toggles a clip's favorite flag and persists it. The heart and the camera star are one
-    /// signal here (Favorites reads `isFavorite || starRating ≥ 1`): favoriting sets ≥1 star,
-    /// un-favoriting clears it, and — when connected — writes the matching rating to the body so
-    /// the two agree. Best-effort: an offline clip just keeps the local flag until next sync.
+    /// Toggles a clip's local favorite flag and persists it. The heart is a phone-side flag, as
+    /// on Android, Pocket and Insta: it never writes the camera's star rating, which is the
+    /// operator's data on the card (un-hearting used to write 0 and wipe a 2 to 5 star rating).
+    /// Only the star control writes the rating, and a confirmed star write mirrors into this
+    /// flag. Works offline the same way.
     func toggleClipFavorite(_ clip: MediaClip) {
-        _ = toggleClipFavorite(clip, ratingOperation: nil)
-    }
-
-    @discardableResult func toggleClipFavorite(
-        _ clip: MediaClip,
-        ratingOperation: ((Int, MediaClip) async -> Int?)?
-    ) -> Task<Void, Never>? {
         let action = captureMediaLibraryAction([clip])
-        let captured = action?.capturedClip(clip) ?? clip
-        let favorite = !captured.isFavorited
-        var stars = favorite ? max(captured.starRating ?? 0, 1) : 0
-        if action?.canMutate(clip) != false {
-            mediaClipStore.update(cameraID: clip.cameraID, filename: clip.filename) {
-                $0.isFavorite = favorite
-                stars = favorite ? max($0.starRating ?? 0, 1) : 0
-                $0.starRating = stars
-            }
-            if let action { action.publish() } else { refreshMediaClips() }
+        guard action?.canMutate(clip) != false else { return }
+        let favorite = !(action?.capturedClip(clip) ?? clip).isFavorite
+        mediaClipStore.update(cameraID: clip.cameraID, filename: clip.filename) {
+            $0.isFavorite = favorite
         }
-        guard clip.handle != nil else { return nil }
-        return Task {
-            if let ratingOperation {
-                _ = await performCapturedMediaRating(for: clip, action: action) {
-                    await ratingOperation(stars, clip)
-                }
-            } else {
-                _ = await setMediaStarRating(stars, for: clip, action: action)
-            }
-        }
+        if let action { action.publish() } else { refreshMediaClips() }
     }
 
     /// Resolves the operator's currently selected LUT to a colour cube, for baking onto media
     /// playback preview / export. Returns nil if a stored `.cube` can't be loaded.
     func currentLUTCube() -> CubeLUT? {
-        switch assistConfiguration.selectedLUT {
+        switch effectiveLUTSelection {
+        case nil: return nil
         case .builtIn(let look): return look.cube()
         case .stored(let category, let fileName):
             return lutFileStore.cube(category: category, fileName: fileName)?
                 .preparedForRenderer()
+        case .sharedByHost(_, let generation):
+            return HostSharedLUTStore.shared.cube(generation: generation)
         }
     }
 
@@ -15712,6 +17574,7 @@ extension CameraPicker {
         case .whiteBalance: self = .whiteBalance
         case .shutter: self = .shutter
         case .aperture: self = .iris
+        case .exposureCompensation: self = .ev
         }
     }
 
@@ -15721,6 +17584,7 @@ extension CameraPicker {
         case .whiteBalance: .whiteBalance
         case .shutter: .shutter
         case .iris: .aperture
+        case .ev: .exposureCompensation
         default: nil
         }
     }
@@ -15765,6 +17629,19 @@ extension NativeAppModel {
     /// The header colour readout: the active codec's tone, nil while unknown.
     var movieToneReadout: String? { codecColorChoices.selectedColorChoice?.label }
 
+    /// The tone the body reports for the active codec (R3D NE: Log3G10), nil while unknown. The
+    /// exposure assists key their curve on it, so an SDR or HLG movie is not measured as N-Log.
+    var activeMovieTone: NikonMovieTone? {
+        activeCodecMode.flatMap { cameraPropertySnapshot.movieTone(forFileType: $0.raw) }
+    }
+
+    /// The monitoring look for the active recording (#426): the operator's pick, or while the LUT
+    /// follows the recording its own conversion, nil for SDR and HLG (already display-referred).
+    var effectiveLUTSelection: LUTSelection? {
+        assistConfiguration.effectiveLUT(
+            tone: activeMovieTone, codec: cameraState.codec, redLUTs: redLUTs)
+    }
+
     /// Selects an offered tone for the active codec through the safe-point write queue.
     func applyMovieTone(_ label: String) {
         let choices = codecColorChoices
@@ -15795,6 +17672,274 @@ extension NativeAppModel {
 extension LiveHDRDisplay {
     /// The app's one HDR display owner (A2-31), as in Pocket and Insta.
     static let app = LiveHDRDisplay()
+}
+
+/// Focus pull between AF points (#437): the Focus Panel's marks and transport, and the pull the
+/// control safe point runs one command at a time (`NikonFocusPullRun`).
+extension NativeAppModel {
+    /// How the body would land marks in its current focus mode, on the active side.
+    var focusPullRoute: NikonFocusPullRoute {
+        NikonFocusPullRoute.resolve(
+            focusMode: cameraPropertySnapshot.activeFocusMode(photography: isPhotographyMode),
+            photography: isPhotographyMode)
+    }
+
+    /// Why Run is off, or nil when a pull can start.
+    var focusPullUnavailable: String? {
+        if videoSource == .relay { return "Focus pull runs on the phone connected to the camera." }
+        if isDemoSession || cameraSession == nil { return "Focus pull needs a connected camera." }
+        if case .unavailable(let reason) = focusPullRoute { return reason }
+        return nil
+    }
+
+    var focusPullRunning: Bool { focusPullRun != nil }
+
+    var focusPullPanelState: MonitorFocusPullPanelState {
+        let active: Int? =
+            switch focusPullStatus {
+            case .moving(let index), .landing(let index), .holding(let index),
+                .waitingForNext(let index):
+                index
+            default: nil
+            }
+        let marks = focusPullPlan.points.enumerated().map { index, point in
+            MonitorFocusPullPanelState.Mark(
+                id: point.id, hold: NikonFocusPullPlan.holdLabel(point.hold),
+                active: index == active, missed: focusPullMissed.contains(index))
+        }
+        return MonitorFocusPullPanelState(
+            modes: NikonFocusPullMode.allCases.map(\.label),
+            mode: NikonFocusPullMode.allCases.firstIndex(of: focusPullMode) ?? 1,
+            marks: marks, holds: NikonFocusPullPlan.holdOptions.map(NikonFocusPullPlan.holdLabel),
+            newHold: NikonFocusPullPlan.holdLabel(focusPullPlan.newHold),
+            addingPoints: focusPullAddingPoints, running: focusPullRunning,
+            status: Self.focusPullStatusLine(
+                focusPullStatus, marks: marks.count, mode: focusPullMode),
+            unavailable: focusPullRunning ? nil : focusPullUnavailable,
+            capacity: NikonFocusPullPlan.maxPoints)
+    }
+
+    var focusPullActions: MonitorFocusPullPanelActions {
+        MonitorFocusPullPanelActions(
+            selectMode: { [weak self] index in
+                guard let self, NikonFocusPullMode.allCases.indices.contains(index) else { return }
+                self.focusPullMode = NikonFocusPullMode.allCases[index]
+            },
+            setAddingPoints: { [weak self] in self?.focusPullAddingPoints = $0 },
+            setHold: { [weak self] id, label in
+                guard let hold = NikonFocusPullPlan.hold(label: label) else { return }
+                self?.focusPullPlan.setHold(hold, for: id)
+            },
+            setNewHold: { [weak self] label in
+                guard let hold = NikonFocusPullPlan.hold(label: label) else { return }
+                self?.focusPullPlan.setNewHold(hold)
+            },
+            remove: { [weak self] in self?.focusPullPlan.remove($0) },
+            clear: { [weak self] in self?.focusPullPlan.removeAll() },
+            run: { [weak self] in self?.startFocusPull() },
+            next: { [weak self] in self?.focusPullNext() },
+            stop: { [weak self] in self?.stopFocusPull() },
+            expand: { [weak self] in self?.focusPullExpanded = $0 })
+    }
+
+    /// The Focus Panel on the shared live surface, while the operator has focus pull on.
+    var focusPullAccessory: MonitorOperatorFocusAccessoryViews? {
+        guard focusPullEnabled else { return nil }
+        let state = focusPullPanelState
+        let actions = focusPullActions
+        return MonitorOperatorFocusAccessoryViews(
+            isExpanded: focusPullExpanded, active: focusPullRunning,
+            expanded: { _ in AnyView(MonitorFocusPullSetup(state: state, actions: actions)) },
+            compact: AnyView(MonitorFocusPullTransport(state: state, actions: actions)),
+            storePosition: { [weak self] center, slot in
+                if slot == .portrait {
+                    self?.focusPullPanelPortraitCenter = center
+                } else {
+                    self?.focusPullPanelCenter = center
+                }
+            },
+            position: focusPullPanelCenter, positionPortrait: focusPullPanelPortraitCenter)
+    }
+
+    static func focusPullStatusLine(
+        _ status: NikonFocusPullRun.Status?, marks: Int, mode: NikonFocusPullMode
+    ) -> String {
+        switch status {
+        case nil, .finished?:
+            if marks == 0 { return "Add points, then tap the picture to place marks." }
+            return mode == .pull
+                ? "\(marks) marks. Run pulls to mark 1; Next pulls to each after."
+                : "\(marks) marks. Run pulls through them with each hold."
+        case .preparing?: return "Switching to AF-F for the pull."
+        case .moving(let index)?: return "Pulling to mark \(index + 1) of \(marks)."
+        case .landing(let index)?: return "Landing mark \(index + 1) of \(marks)."
+        case .holding(let index)?:
+            return "Holding mark \(index + 1) of \(marks). Next skips the hold."
+        case .waitingForNext(let index)?: return "On mark \(index + 1) of \(marks). Next pulls on."
+        case .restoring?: return "Putting AF-S back."
+        }
+    }
+
+    func addFocusPullMark(x: Double, y: Double) {
+        guard !focusPullRunning else { return }
+        focusPullPlan.add(x: x, y: y)
+    }
+
+    /// A dragged mark's drop point on the presented picture of `size`, mapped back to the camera.
+    func moveFocusPullMark(_ id: Int, to point: CGPoint, in size: CGSize) {
+        guard !focusPullRunning,
+            let unit = focusPullUnitPoint(point, in: size)
+        else { return }
+        focusPullPlan.move(id, x: unit.x, y: unit.y)
+    }
+
+    /// A mark's centre on the presented (de-squeezed, possibly mirrored) picture of `size`.
+    func focusPullScreenPoint(_ point: NikonFocusPullPoint, in size: CGSize) -> CGPoint {
+        let feed = desqueezedRect(CGRect(origin: .zero, size: size), liveDesqueeze)
+        let x =
+            liveFeedMirrored ? feed.maxX - point.x * feed.width : feed.minX + point.x * feed.width
+        let y =
+            liveFeedMirroredVertically
+            ? feed.maxY - point.y * feed.height : feed.minY + point.y * feed.height
+        return CGPoint(x: x, y: y)
+    }
+
+    private func focusPullUnitPoint(_ point: CGPoint, in size: CGSize) -> CGPoint? {
+        let feed = desqueezedRect(CGRect(origin: .zero, size: size), liveDesqueeze)
+        guard feed.width > 0, feed.height > 0 else { return nil }
+        let x = (point.x - feed.minX) / feed.width
+        let y = (point.y - feed.minY) / feed.height
+        return CGPoint(x: liveFeedMirrored ? 1 - x : x, y: liveFeedMirroredVertically ? 1 - y : y)
+    }
+
+    func startFocusPull() {
+        guard focusPullRun == nil, focusPullUnavailable == nil,
+            let run = NikonFocusPullRun(
+                plan: focusPullPlan, route: focusPullRoute, mode: focusPullMode)
+        else { return }
+        cancelManualFocusDrive()
+        focusPullAddingPoints = false
+        focusPullExpanded = false
+        focusPullRun = run
+        focusPullMissed = []
+        publishFocusPull()
+    }
+
+    func focusPullNext() {
+        focusPullRun?.handle(.nextMark, now: ProcessInfo.processInfo.systemUptime)
+        publishFocusPull()
+    }
+
+    func stopFocusPull() {
+        focusPullRun?.handle(.cancel, now: ProcessInfo.processInfo.systemUptime)
+        publishFocusPull()
+    }
+
+    /// Each live view header's focus-driving status lands the mark the pull waits on.
+    func observeFocusPullFrame(_ focus: PTPLiveViewFocusInfo?) {
+        guard focusPullRun != nil else { return }
+        focusPullRun?.handle(
+            .frame(driving: focus?.focusDriving), now: ProcessInfo.processInfo.systemUptime)
+        publishFocusPull()
+    }
+
+    private func publishFocusPull() {
+        let status = focusPullRun?.status
+        if focusPullStatus != status { focusPullStatus = status }
+        let missed = focusPullRun?.missed ?? focusPullMissed
+        if focusPullMissed != missed { focusPullMissed = missed }
+    }
+
+    /// One step of a running pull at the control safe point. True when it used the safe point.
+    func serviceFocusPull(session: NativeCameraSession) async -> Bool {
+        guard var run = focusPullRun else { return false }
+        if focusPullAFPolls > 0 {
+            focusPullAFPolls -= 1
+            let readiness = try? await session.pollStillReleaseReadiness()
+            switch readiness {
+            case .inProgress? where focusPullAFPolls > 0:
+                return true
+            case .failed(let code)?:
+                // Out_of_Focus: the mark is missed but the pull holds and moves on.
+                focusPullRun?.handle(
+                    .afResult(landed: code != .outOfFocus),
+                    now: ProcessInfo.processInfo.systemUptime)
+            default:
+                focusPullRun?.handle(
+                    .afResult(landed: true), now: ProcessInfo.processInfo.systemUptime)
+            }
+            focusPullAFPolls = 0
+            publishFocusPull()
+            return true
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        let action = run.next(now: now, focusMode: cameraPropertySnapshot.focusMode)
+        focusPullRun = run
+        publishFocusPull()
+        switch action {
+        case .wait:
+            return false
+        case .finished(let outcome):
+            focusPullRun = nil
+            publishFocusPull()
+            if case .failed(let reason) = outcome {
+                showMonitorNotice("Focus pull stopped: \(reason)")
+            }
+            return false
+        case .setFocusMode(let mode), .restoreFocusMode(let mode):
+            guard let write = PTPCameraPropertyWrite.request(control: .focusMode, label: mode)
+            else {
+                focusPullRun?.handle(.commandFailed("\(mode) could not be encoded."), now: now)
+                publishFocusPull()
+                return true
+            }
+            await performFocusPullCommand {
+                try await session.writeCameraProperty(write)
+                // The restore check reads the focus mode back; do not wait a poll for it.
+                self.cameraPropertySnapshot = self.cameraPropertySnapshot.applying(
+                    property: write.property, data: write.data)
+            }
+            return true
+        case .moveArea(_, let x, let y, let drive):
+            guard
+                let space = liveViewFocus.map({ ($0.coordinateWidth, $0.coordinateHeight) })
+                    ?? lastFocusCoordinateSpace.map({ ($0.width, $0.height) })
+            else {
+                focusPullRun?.handle(
+                    .commandFailed("Focus pull needs the live picture's focus coordinates."),
+                    now: now)
+                publishFocusPull()
+                return true
+            }
+            let cameraX = UInt32(max(0, min(Double(space.0), (x * Double(space.0)).rounded())))
+            let cameraY = UInt32(max(0, min(Double(space.1), (y * Double(space.1)).rounded())))
+            await performFocusPullCommand {
+                self.focusManuallyDialed = false
+                try await session.changeAfArea(x: cameraX, y: cameraY)
+                if drive {
+                    try await session.afDrive()
+                    // The AF answer arrives over the next safe points, one DeviceReady poll each,
+                    // so the feed never stalls behind a drive.
+                    self.focusPullAFPolls = 8
+                }
+            }
+            return true
+        }
+    }
+
+    /// Runs one pull command and reports its answer; a driven mark reports later from DeviceReady.
+    private func performFocusPullCommand(_ command: () async throws -> Void) async {
+        do {
+            try await command()
+            if focusPullAFPolls == 0 {
+                focusPullRun?.handle(.commandSucceeded, now: ProcessInfo.processInfo.systemUptime)
+            }
+        } catch {
+            let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            focusPullRun?.handle(.commandFailed(reason), now: ProcessInfo.processInfo.systemUptime)
+        }
+        publishFocusPull()
+    }
 }
 extension NativeAppModel {
     var gyroSettingsAvailable: Bool {
@@ -15833,6 +17978,7 @@ struct MediaProjectionMemo {
         let dateWindow: NikonMediaDateWindow?
         let storage: UInt32?
         let requireLocal: Bool
+        let showsRawVideo: Bool
         let cacheRevision: UInt64?
         let day: Date
     }

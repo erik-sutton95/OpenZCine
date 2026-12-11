@@ -337,8 +337,8 @@ enum FrozenNikonRuntimeEffects {
             over: base, source: source, extent: extent,
             color: MonitorRGB(settings.color.rgb),
             sense: MonitorPeakingSensitivity(
-                ratioThreshold: settings.sensitivity.ratioThreshold,
-                noiseGate: settings.sensitivity.noiseGate),
+                ratioThreshold: settings.detectorSensitivity.ratioThreshold,
+                noiseGate: settings.detectorSensitivity.noiseGate),
             gateScale: settings.gateScale, fusedWindowPolicy: .admittedKernel)
     }
 
@@ -349,8 +349,8 @@ enum FrozenNikonRuntimeEffects {
             over: base, source: source, extent: extent,
             color: MonitorRGB(settings.color.rgb),
             sense: MonitorPeakingSensitivity(
-                ratioThreshold: settings.sensitivity.ratioThreshold,
-                noiseGate: settings.sensitivity.noiseGate),
+                ratioThreshold: settings.detectorSensitivity.ratioThreshold,
+                noiseGate: settings.detectorSensitivity.noiseGate),
             gateScale: settings.gateScale)
     }
 

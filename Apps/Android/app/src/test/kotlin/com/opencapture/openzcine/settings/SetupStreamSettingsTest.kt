@@ -14,7 +14,7 @@ import com.opencapture.opencine.nikon.SavedCameraTransport
  */
 class SetupStreamSettingsTest {
     @Test
-    fun `only the access point starts at a faster bias than the seed`() {
+    fun `only the access point and the cable override the seed`() {
         for (transport in SavedCameraTransport.entries) {
             val resolved =
                 SetupStreamSettings.qualityBias(
@@ -23,10 +23,10 @@ class SetupStreamSettingsTest {
                     seed = LiveViewQualityBias.BALANCED,
                 )
             val expected =
-                if (transport == SavedCameraTransport.CAMERA_ACCESS_POINT) {
-                    LiveViewQualityBias.LATENCY
-                } else {
-                    LiveViewQualityBias.BALANCED
+                when (transport) {
+                    SavedCameraTransport.CAMERA_ACCESS_POINT -> LiveViewQualityBias.LATENCY
+                    SavedCameraTransport.USB_C -> LiveViewQualityBias.DETAIL
+                    else -> LiveViewQualityBias.BALANCED
                 }
             assertEquals(expected, resolved, "transport=$transport")
         }
@@ -39,6 +39,22 @@ class SetupStreamSettingsTest {
                 seed = LiveViewQualityBias.BALANCED,
             ),
         )
+    }
+
+    /** A cable has bandwidth to spare: an untuned USB-C setup starts at the Fine grade. */
+    @Test
+    fun `an untuned usb-c setup starts at quality whatever the seed`() {
+        for (seed in LiveViewQualityBias.entries) {
+            assertEquals(
+                LiveViewQualityBias.DETAIL,
+                SetupStreamSettings.qualityBias(
+                    stored = null,
+                    transport = SavedCameraTransport.USB_C,
+                    seed = seed,
+                ),
+                "seed=$seed",
+            )
+        }
     }
 
     @Test
