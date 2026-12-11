@@ -1,6 +1,7 @@
 package com.opencapture.openzcine
 
 import com.opencapture.opencine.cameracontrols.CaptureDrumWheel
+import com.opencapture.opencine.nikon.NikonExposureCompensation
 import com.opencapture.opencine.nikon.StillPickerLadders
 import com.opencapture.opencine.nikon.NikonCapturePopupKind
 import com.opencapture.opencine.nikon.NikonCapturePopupState
@@ -239,12 +240,16 @@ internal fun photographyCaptureSettings(
     // ISO — Auto hands sensitivity to the body (drum tracks its live pick,
     // locked); Manual writes the stills ladder, mode-aware (iOS stillISO).
     val liveISO = properties.iso?.toString()
+    // The body's own photo ISO list (OpenCine #433), the ladder while it lists none.
+    val isoLadder =
+        properties.controlCapabilities.options(CameraControl.STILL_ISO)
+            .ifEmpty { StillPickerLadders.ISO_OPTIONS }
     val isoOptions =
-        if (liveISO != null && liveISO !in StillPickerLadders.ISO_OPTIONS) {
-            (StillPickerLadders.ISO_OPTIONS + liveISO)
+        if (liveISO != null && liveISO !in isoLadder) {
+            (isoLadder + liveISO)
                 .sortedBy { it.toLongOrNull() ?: Long.MAX_VALUE }
         } else {
-            StillPickerLadders.ISO_OPTIONS
+            isoLadder
         }
     val isoCurrent = liveISO?.takeIf { it in isoOptions }.orEmpty()
     val allowsManualISO = StillPickerPolicy.allowsManualISO(exposureMode)
@@ -470,15 +475,32 @@ internal fun photographyCaptureSettings(
         widestValue: String,
         picker: MonitorPickerPresentation?,
         dimmed: Boolean = false,
+        unavailableReason: String? = null,
     ) = MonitorCaptureSettingPresentation(
         kind = kind,
         label = label,
         value = captureBarDisplayValue(value ?: "—"),
         widestValue = widestValue,
         picker = picker,
-        unavailableReason = null,
+        unavailableReason = unavailableReason,
         dimmed = dimmed,
     )
+
+    // EV (0x5010): the body's list or its step ladder, greyed in M with manual ISO, where it
+    // changes nothing (OpenCine #434). The stills ISO auto state decides.
+    val evReason =
+        NikonExposureCompensation.unavailability(
+            properties.exposureMode, properties.userModeProgram, properties.isoAuto,
+        )?.notice("EV")
+    val evPicker =
+        flat(
+            kind = MonitorPickerKind.EV,
+            title = "EV",
+            subtitle = "Exposure compensation",
+            control = CameraControl.STILL_EXPOSURE_COMPENSATION,
+            options = advertised(CameraControl.STILL_EXPOSURE_COMPENSATION, emptyList()),
+            current = properties.exposureBias,
+        )
 
     // iOS `photographyCaptureValues`: same tiles, same order, same width pins.
     return listOf(
@@ -500,6 +522,15 @@ internal fun photographyCaptureSettings(
             "f/2.8",
             irisPicker,
             dimmed = !allowsIris,
+        ),
+        tile(
+            MonitorPickerKind.EV,
+            "EV",
+            properties.exposureBias,
+            "+5.0",
+            evPicker,
+            dimmed = evReason != null,
+            unavailableReason = evReason,
         ),
         tile(
             MonitorPickerKind.DRIVE,

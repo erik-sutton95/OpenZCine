@@ -357,6 +357,7 @@ public enum FalseColorMap {
         switch curve {
         case .redLog3G10: .log3G10
         case .nikonNLog: .nlog
+        case .rec709: .rec709
         case .srgb: .srgb
         case .hlg: .hdr
         }
