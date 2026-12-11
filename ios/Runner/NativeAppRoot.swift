@@ -10350,6 +10350,8 @@ final class NativeAppModel {
         // Shared across both chromes — the MODE drum reads the same 0x500E property in movie and
         // photo mode, so it is described on every cadence rather than only in photography.
         (.exposureProgramMode, 2),
+        // The video EV values the body lists, which follow its EV step (OpenCine #434).
+        (.movieExposureBiasCompensation, 2),
     ]
 
     /// Photo-mode function pickers whose option lists the body enumerates. Read only while the
@@ -10369,6 +10371,7 @@ final class NativeAppModel {
             (.stillFocusMode, 1),
             (.stillFocusMeteringMode, 2),
             (.afSubjectDetection, 1),
+            (.exposureBiasCompensation, 2),
         ]
 
     /// Reads the camera's advertised option lists for the moded AF / shutter / WB-preset settings
@@ -10419,6 +10422,14 @@ final class NativeAppModel {
                 cameraControlOptions[.whiteBalance] = options
                 logConnection("options stillWB: \(options.joined(separator: ", "))")
             }
+        }
+        // The EV step shapes only the ladder of a body that lists no EV values (OpenCine #434).
+        if session.supportsProperty(.exposureEVStep),
+            let data = try? await session.readCameraProperty(.exposureEVStep),
+            cameraSession === session
+        {
+            cameraPropertySnapshot = cameraPropertySnapshot.applying(
+                property: .exposureEVStep, data: data)
         }
         let source = operatorLiveIdentity
         await NikonPropertyBootstrap(link: session).observeStabilizationDescriptors(
@@ -13051,9 +13062,18 @@ final class NativeAppModel {
 
     /// The video capture strip: the program first, since it decides who owns ISO, shutter and
     /// iris; hidden in R3D NE, where ISO is manual in every program (OpenCine #428).
+    /// EV follows IRIS once the body reports video exposure compensation (OpenCine #434), in
+    /// every codec: no body's spec ties it to one.
     static func videoStripValues(
-        _ values: [CameraValue], codec: String, exposureMode: String?
+        _ values: [CameraValue], codec: String, exposureMode: String?,
+        exposureCompensation: String? = nil
     ) -> [CameraValue] {
+        var values = values
+        if let exposureCompensation {
+            let ev = CameraValue(label: CameraPicker.ev.valueLabel, value: exposureCompensation)
+            let iris = values.firstIndex { $0.label == CameraPicker.iris.valueLabel }
+            values.insert(ev, at: iris.map { $0 + 1 } ?? values.endIndex)
+        }
         guard NikonExposureProgram.showsVideoReadout(codec: codec) else { return values }
         let mode = CameraValue(
             label: CameraPicker.mode.valueLabel,
@@ -13066,7 +13086,38 @@ final class NativeAppModel {
         guard videoSource != .relay else { return shownCameraValues }
         return Self.videoStripValues(
             shownCameraValues, codec: cameraState.codec,
-            exposureMode: cameraPropertySnapshot.exposureMode)
+            exposureMode: cameraPropertySnapshot.exposureMode,
+            exposureCompensation: cameraPropertySnapshot.movieExposureBias)
+    }
+
+    /// Why the EV chip is greyed: in M with manual ISO it changes nothing (OpenCine #434). A
+    /// photo chip reads the stills ISO auto state; a video chip the movie one, codec gated.
+    func evUnavailableReason(_ picker: CameraPicker) -> String? {
+        let snapshot = cameraPropertySnapshot
+        let isoAutoActive: Bool? =
+            picker == .stillEV
+            ? snapshot.isoAuto
+            : snapshot.isoAuto.map { _ in
+                ISOPickerPolicy.isAutoISOActive(
+                    isoAuto: snapshot.isoAuto, codec: snapshot.fileType ?? "")
+            }
+        return Self.evUnavailableReason(
+            mode: snapshot.exposureMode, userModeProgram: snapshot.userModeProgram,
+            isoAutoActive: isoAutoActive)
+    }
+
+    static func evUnavailableReason(
+        mode: String?, userModeProgram: String?, isoAutoActive: Bool?
+    ) -> String? {
+        NikonExposureCompensation.unavailability(
+            mode: mode, userModeProgram: userModeProgram, isoAutoActive: isoAutoActive
+        )?.notice(setting: CameraPicker.ev.title)
+    }
+
+    /// The EV drum for a body that lists no values: its step ladder for the side.
+    func evLadder(_ picker: CameraPicker) -> [String] {
+        NikonExposureCompensation.ladder(
+            evStep: cameraPropertySnapshot.exposureEVStep, photography: picker == .stillEV)
     }
 
     /// Segmented mode tabs for a picker (ISO layout follows the active codec + mode).
@@ -13187,6 +13238,8 @@ final class NativeAppModel {
         case .stillSize: stillSizeAreaDisplay ?? ""
         case .stillQuality: cameraPropertySnapshot.compression ?? ""
         case .stillPicture: cameraPropertySnapshot.pictureControl ?? ""
+        case .ev: cameraPropertySnapshot.movieExposureBias ?? ""
+        case .stillEV: cameraPropertySnapshot.exposureBias ?? ""
         default: shownCameraValue(picker.valueLabel) ?? ""
         }
     }
@@ -13734,6 +13787,8 @@ final class NativeAppModel {
                 : (commandTileUnavailableReason(.iso, title: "ISO") != nil, nil, false)
         // No body changes its program during a take (OpenCine #428).
         case .mode: isRecording ? (true, .lock, false) : (false, nil, false)
+        // EV changes nothing in M with manual ISO (OpenCine #434).
+        case .ev, .stillEV: (evUnavailableReason(picker) != nil, nil, false)
         default: (false, nil, false)
         }
     }
@@ -14919,7 +14974,8 @@ extension NativeAppModel {
                 }
             }(),
             apertureLabels: advertisedExposureOptions[.movieFNumber] ?? [],
-            storage: lastKnownStorage)
+            storage: lastKnownStorage,
+            exposureCompensationLabels: cameraControlOptions[.movieExposureBiasCompensation] ?? [])
     }
 
 }
@@ -14964,6 +15020,8 @@ enum CameraPicker: String, CaseIterable, Identifiable {
     case stabilization
     case mode
     case audio
+    /// Video exposure compensation (0xD1AB), the strip's EV chip (OpenCine #434).
+    case ev
     // Photography (stills) pickers — same drum popups, stills PTP properties. The movie pickers
     // above write movie properties and stay untouched in photo mode.
     case stillMode
@@ -14976,6 +15034,8 @@ enum CameraPicker: String, CaseIterable, Identifiable {
     case stillSize
     case stillQuality
     case stillPicture
+    /// Photo exposure compensation (0x5010).
+    case stillEV
 
     var id: String { rawValue }
 
@@ -14983,7 +15043,7 @@ enum CameraPicker: String, CaseIterable, Identifiable {
     var isStillPicker: Bool {
         switch self {
         case .stillMode, .stillISO, .stillShutter, .stillIris, .stillDrive, .stillFocus,
-            .stillMeter, .stillSize, .stillQuality, .stillPicture:
+            .stillMeter, .stillSize, .stillQuality, .stillPicture, .stillEV:
             true
         default:
             false
@@ -15012,6 +15072,7 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         case .stillSize: "Image Size"
         case .stillQuality: "Image Quality"
         case .stillPicture: "Profile"
+        case .ev, .stillEV: "EV"
         }
     }
 
@@ -15037,6 +15098,7 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         case .stillSize: "Area · size"
         case .stillQuality: "RAW · JPEG/HEIF"
         case .stillPicture: "Picture control"
+        case .ev, .stillEV: "Exposure compensation"
         }
     }
 
@@ -15057,6 +15119,7 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         case .stillSize: "SIZE"
         case .stillQuality: "QUAL"
         case .stillPicture: "PROFILE"
+        case .ev, .stillEV: "EV"
         }
     }
 
@@ -15141,6 +15204,10 @@ enum CameraPicker: String, CaseIterable, Identifiable {
             .stillQuality
         case .stillPicture:
             .stillPictureControl
+        case .ev:
+            .exposureCompensation
+        case .stillEV:
+            .stillExposureCompensation
         }
     }
 
@@ -15182,6 +15249,10 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         // downloaded cloud slots (a slot with nothing registered rejects through the
         // queue's surface).
         case .stillPicture: StillPickerLadders.pictureOptions
+        // Only for a body that lists no values; the drum takes the body's own list, and the
+        // model swaps in the ladder for the body's step (`evOptions`).
+        case .ev: NikonExposureCompensation.ladder(evStep: nil, photography: false)
+        case .stillEV: NikonExposureCompensation.ladder(evStep: nil, photography: true)
         }
     }
 
@@ -15315,7 +15386,7 @@ enum CameraPicker: String, CaseIterable, Identifiable {
             ]
         case .iris, .resolution, .codec, .stabilization, .mode,
             .stillShutter, .stillIris, .stillMeter,
-            .stillQuality, .stillPicture:
+            .stillQuality, .stillPicture, .ev, .stillEV:
             []
         }
     }
@@ -15384,6 +15455,11 @@ enum CameraPicker: String, CaseIterable, Identifiable {
             return .compressionSetting
         case .stillPicture:
             return .activePicCtrlItem
+        // The body's EV list for the side (low to high), which follows its EV step.
+        case .ev:
+            return .movieExposureBiasCompensation
+        case .stillEV:
+            return .exposureBiasCompensation
         case .iso, .iris, .resolution, .codec, .stabilization, .stillISO, .stillIris:
             // ISO circuits switch via `movieBaseISO`; IRIS, resolution and codec have their own
             // dedicated descriptor paths; stabilization renders its own panel.
@@ -16307,6 +16383,7 @@ extension CameraPicker {
         case .whiteBalance: self = .whiteBalance
         case .shutter: self = .shutter
         case .aperture: self = .iris
+        case .exposureCompensation: self = .ev
         }
     }
 
@@ -16316,6 +16393,7 @@ extension CameraPicker {
         case .whiteBalance: .whiteBalance
         case .shutter: .shutter
         case .iris: .aperture
+        case .ev: .exposureCompensation
         default: nil
         }
     }

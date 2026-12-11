@@ -135,6 +135,41 @@ class MonitorCameraControlsTest {
         assertNull(CameraControl.ISO_AUTO.commonPickerKind)
     }
 
+    /** OpenCine #434: EV follows IRIS once the body reports it, greyed in M with manual ISO. */
+    @Test
+    fun `the video strip shows EV after IRIS once the body reports it`() {
+        val reported =
+            cameraSnapshot().copy(
+                movieExposureBias = "+0.3",
+                controlCapabilities =
+                    cameraSnapshot().controlCapabilities.copy(exposureCompensations = listOf("\u22120.3", "0.0", "+0.3")),
+            )
+        val inA = monitorCaptureSettings(dashboard(reported.copy(exposureMode = "A")), strings)
+        assertEquals(
+            listOf(
+                MonitorPickerKind.ISO, MonitorPickerKind.SHUTTER, MonitorPickerKind.IRIS, MonitorPickerKind.EV,
+                MonitorPickerKind.WHITE_BALANCE, MonitorPickerKind.FOCUS,
+            ),
+            inA.map { it.kind },
+        )
+        val ev = inA.single { it.kind == MonitorPickerKind.EV }
+        assertEquals("+0.3", ev.value)
+        val request = assertNotNull(ev.picker?.modes?.single()?.request)
+        assertEquals(CameraControl.EXPOSURE_COMPENSATION, request.control)
+        assertEquals(listOf("\u22120.3", "0.0", "+0.3"), request.options)
+
+        // R3D NE in M has no Auto ISO, so EV changes nothing there.
+        val inM =
+            monitorCaptureSettings(dashboard(reported.copy(exposureMode = "M", isoAuto = false)), strings)
+                .single { it.kind == MonitorPickerKind.EV }
+        assertTrue(inM.dimmed)
+        assertTrue(inM.unavailableReason.orEmpty().endsWith(": No effect in the camera's current mode."))
+
+        assertFalse(
+            monitorCaptureSettings(dashboard(cameraSnapshot()), strings).any { it.kind == MonitorPickerKind.EV },
+        )
+    }
+
     /** OpenCine #428: the video strip leads with the program, except in R3D NE. */
     @Test
     fun `the video strip leads with Mode except in R3D NE`() {

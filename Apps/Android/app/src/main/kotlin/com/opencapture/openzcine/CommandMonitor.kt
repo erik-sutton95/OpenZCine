@@ -28,6 +28,7 @@ import com.opencapture.opencine.vocabulary.LadderTab
 import com.opencapture.opencine.nikon.CameraControl
 import com.opencapture.opencine.nikon.CameraControlException
 import com.opencapture.opencine.nikon.MonitorTextFormat
+import com.opencapture.opencine.nikon.NikonExposureCompensation
 import com.opencapture.opencine.nikon.NikonExposureProgram
 import com.opencapture.opencine.nikon.NikonPcCameraMode
 import com.opencapture.opencine.vocabulary.ControlRefusal
@@ -731,6 +732,26 @@ internal fun commandDashboardPresentation(
                 control = CameraControl.WHITE_BALANCE_TINT,
                 blockedReason = strings.resolve(R.string.command_reason_wb_tint),
             ),
+        ) + listOfNotNull(
+            // Video exposure compensation, once the body reports it (OpenCine #434): the body's
+            // list, greyed in M with manual ISO, where it changes nothing.
+            snapshot.movieExposureBias?.let { value ->
+                val title = strings.resolve(R.string.camera_label_ev)
+                val isoAutoActive = snapshot.isoAuto?.let { IsoPickerPolicy.isAutoISOActive(it, codec.orEmpty()) }
+                val reason =
+                    NikonExposureCompensation.unavailability(
+                        snapshot.exposureMode, snapshot.userModeProgram, isoAutoActive,
+                    )?.notice(title)
+                editable(
+                    kind = null,
+                    title = title,
+                    value = value,
+                    control = CameraControl.EXPOSURE_COMPENSATION,
+                    options = capabilities.options(CameraControl.EXPOSURE_COMPENSATION),
+                    writable = reason == null,
+                    blockedReason = reason.orEmpty(),
+                )
+            },
         )
 
     val camera =
@@ -994,6 +1015,8 @@ internal fun cameraPropertyConfirmsSelection(
         CameraControl.FOCUS_SUBJECT -> snapshot.focusSubject == label
         CameraControl.FOCUS_PUNCH -> snapshot.focusPunch == label
         CameraControl.EXPOSURE_MODE -> snapshot.exposureMode == label
+        CameraControl.EXPOSURE_COMPENSATION -> snapshot.movieExposureBias == label
+        CameraControl.STILL_EXPOSURE_COMPENSATION -> snapshot.exposureBias == label
         CameraControl.AUDIO_SENSITIVITY -> snapshot.audioSensitivity == label
         CameraControl.AUDIO_INPUT -> snapshot.audioInput == label
         CameraControl.WIND_FILTER -> snapshot.windFilter == label
