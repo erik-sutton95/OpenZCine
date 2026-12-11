@@ -214,6 +214,17 @@ All notable changes to this project are documented here. The format is based on
   on one set. The app still accepts the request itself; the Confirm on the camera stays the gate.
   Without a code the line is unchanged (OpenCine #444).
 
+### Added: connect by camera address on Android, offered from the first search
+
+- Android: a Wi-Fi network search now offers "Enter camera address": type the IP on the camera's
+  network screen and Connect reaches it even when the venue Wi-Fi hides the camera from discovery
+  (client isolation, mDNS filtering). The field takes an IPv4 address and says when it is not one
+  (OpenCine #445).
+- iOS and Android: the address entry shows from the first pass of a search on the set's Wi-Fi
+  instead of after two empty passes, as a quiet link under the search. It stays hidden on the
+  camera's own Wi-Fi, where the address is fixed, and while Local Network access is denied
+  (OpenCine #445).
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of

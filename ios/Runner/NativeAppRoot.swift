@@ -6504,11 +6504,14 @@ final class NativeAppModel {
         return InfrastructureDiscovery.operatorCopy(for: miss, cameraName: cameraName)
     }
 
-    /// Whether the manual host entry control should show (Wi‑Fi search stalled with a typed miss).
+    /// Whether "Enter camera address" is on offer (#445): from the start of a search on the set's
+    /// Wi‑Fi, not after two empty passes. Venue Wi‑Fi with client isolation or mDNS filtering hides
+    /// the camera from every pass, so waiting only made the operator watch a spinner first. Hidden
+    /// on the camera's own access point, where the address is fixed, and while Local Network is
+    /// denied, where a typed address is blocked just the same. Android `offersCameraAddressEntry`.
     var showsManualCameraHostEntry: Bool {
         usesInfrastructureFinder
-            && infrastructureSearchEmptyStreak >= 2
-            && lastInfrastructureMiss != nil
+            && cameraAccessPointEvidence != true
             && lastInfrastructureMiss != .onCameraAccessPoint
             && lastInfrastructureMiss != .localNetworkDenied
     }
