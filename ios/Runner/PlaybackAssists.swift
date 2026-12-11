@@ -158,7 +158,7 @@ struct NikonPlaybackInspectorPreview: View {
             source: MonitorInspectorImageSource(
                 renderer: host.inspectorRenderer, samples: host.frameSamples),
             readCustomName: { [weak model] in
-                guard case .stored(_, let name)? = model?.assistConfiguration.selectedLUT else {
+                guard case .stored(_, let name)? = model?.effectiveLUTSelection else {
                     return nil
                 }
                 return name

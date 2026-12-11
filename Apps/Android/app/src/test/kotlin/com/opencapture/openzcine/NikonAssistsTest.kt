@@ -88,14 +88,51 @@ class NikonAssistsTest {
     }
 
     @Test
-    fun `lut toggles on with the default look and off again`() {
+    fun `lut toggles on with the recording's own look and off again`() {
         val state = restore()
         assertFalse(state.shared.isOn(MonitorAssistTool.LUT))
         state.shared.toggle(MonitorAssistTool.LUT)
-        assertEquals(FeedLutSelection.BuiltIn(FeedLut.LOG3G10_709), state.live.lut)
+        // #426: a fresh install follows the recording, N-Log until the body reports otherwise.
+        assertTrue(state.followsRecording)
+        assertEquals(FeedLutSelection.BuiltIn(FeedLut.NLOG_709), state.live.lut)
         state.shared.toggle(MonitorAssistTool.LUT)
         assertNull(state.live.lut)
         assertTrue(state.live.isIdentity)
+    }
+
+    /** #426. iOS `testMonitoringLUTFollowsTheReportedRecording`. */
+    @Test
+    fun `a following lut reads the recording and a pick holds on every recording`() {
+        val state = restore()
+        state.shared.toggle(MonitorAssistTool.LUT)
+        val red = requireNotNull(StoredLutSelection.fromPersisted("RED", "red-000000000002.cube"))
+        for ((tone, expected) in listOf(
+            "SDR" to null, "HLG" to null, "N-Log" to FeedLutSelection.BuiltIn(FeedLut.NLOG_709),
+            "Log3G10" to FeedLutSelection.Stored(red),
+        )) {
+            state.updateRecording(RecordingLutSource(tone, "H.265", red))
+            assertEquals(expected, state.live.lut, tone)
+        }
+        state.updateRecording(RecordingLutSource(null, "R3D NE", null))
+        assertEquals(FeedLutSelection.BuiltIn(FeedLut.LOG3G10_709), state.live.lut)
+        state.selectLut(FeedLutSelection.BuiltIn(FeedLut.MONO))
+        state.updateRecording(RecordingLutSource("SDR", "H.265", null))
+        assertFalse(state.followsRecording)
+        assertEquals(FeedLutSelection.BuiltIn(FeedLut.MONO), state.live.lut)
+        assertFalse(restore().followsRecording)
+        state.followRecording()
+        assertNull(state.live.lut)
+        assertTrue(restore().followsRecording)
+    }
+
+    /** #426: the untouched Log3G10 default of older builds follows; a real pick stays the pick. */
+    @Test
+    fun `older saved looks migrate to following only when they were the old default`() {
+        assist.edit().putString("lut", FeedLut.LOG3G10_709.id).apply()
+        assertTrue(restore().followsRecording)
+        assist.edit().putString("lut", FeedLut.MONO.id).apply()
+        assertFalse(restore().followsRecording)
+        assertEquals(FeedLutSelection.BuiltIn(FeedLut.MONO), restore().lut)
     }
 
     @Test
@@ -209,9 +246,10 @@ class NikonAssistsTest {
             },
         )
 
+        // A pick whose file is gone follows the recording again (#426).
         val unavailable = restore(availableStoredLut = { false })
-        assertEquals(FeedLutSelection.BuiltIn(FeedLut.LOG3G10_709), unavailable.lut)
-        assertEquals(FeedLutSelection.BuiltIn(FeedLut.LOG3G10_709), unavailable.live.lut)
+        assertTrue(unavailable.followsRecording)
+        assertEquals(FeedLutSelection.BuiltIn(FeedLut.NLOG_709), unavailable.live.lut)
     }
 
     @Test

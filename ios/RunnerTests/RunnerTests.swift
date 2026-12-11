@@ -1297,7 +1297,7 @@ final class RunnerTests: XCTestCase {
     }
 
     @MainActor
-    func testDeletingSelectedStoredLUTChoosesRemainingLookThenBuiltInFallback() throws {
+    func testDeletingSelectedStoredLUTChoosesRemainingLookThenFollowsTheRecording() throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         let custom = root.appendingPathComponent("custom", isDirectory: true)
@@ -1319,10 +1319,10 @@ final class RunnerTests: XCTestCase {
 
         try model.deleteStoredLUT(StoredCustomLUT(fileName: "A.cube"), from: .custom)
 
+        // With none left the LUT follows the recording again (#426): N-Log until a tone is known.
         XCTAssertTrue(model.customLUTs.isEmpty)
-        XCTAssertEqual(
-            model.assistConfiguration.selectedLUT,
-            .builtIn(.log3G10Rec709))
+        XCTAssertTrue(model.assistConfiguration.lutFollowsRecording)
+        XCTAssertEqual(model.effectiveLUTSelection, .builtIn(.nLogRec709))
     }
 
     @MainActor
@@ -1344,6 +1344,36 @@ final class RunnerTests: XCTestCase {
         XCTAssertEqual(
             model.assistConfiguration.selectedLUT,
             .stored(category: .custom, fileName: "B.cube"))
+    }
+
+    /// #426: until the operator picks a look, the LUT is the recording's own conversion, and an
+    /// SDR or HLG recording (already display-referred) gets none.
+    @MainActor
+    func testMonitoringLUTFollowsTheReportedRecording() {
+        let model = NativeAppModel(assist: .scratch())
+        model.assistConfiguration = AssistConfiguration()
+        model.setAssist(.lut, visible: true)
+        model.connection = .connected
+        model.cameraFileTypeModes = PTPCameraPropertyDecoders.fileTypeModes(
+            fromEnum: [0x0000_0801, 0x0001_0800, 0x0001_0A00, 0x0031_0A03])
+        model.applyDemoProperty(
+            .movieFileType, data: PTPCameraPropertyWrite.fileType(raw: 0x0001_0A00).data)
+        model.cameraMovieTones[.movieH265ToneMode] = [.sdr, .hlg, .nLog]
+        let cases: [(raw: UInt8, lut: OpenZCineCore.LUTSelection?)] = [
+            (0, nil), (2, nil), (1, .builtIn(.nLogRec709)),
+        ]
+        for value in cases {
+            model.applyDemoProperty(.movieH265ToneMode, data: Data([value.raw]))
+            XCTAssertEqual(model.effectiveLUTSelection, value.lut)
+            XCTAssertEqual(model.liveImageEffects.lut, value.lut)
+        }
+        // A pick holds on every recording; Auto (following) returns to the recording's look.
+        model.assistConfiguration.selectedLUT = .builtIn(.monochrome)
+        model.applyDemoProperty(.movieH265ToneMode, data: Data([0]))
+        XCTAssertEqual(model.liveImageEffects.lut, .builtIn(.monochrome))
+        model.assistConfiguration.lutFollowsRecording = true
+        XCTAssertNil(model.liveImageEffects.lut)
+        XCTAssertNil(model.currentLUTCube())
     }
 
     @MainActor
