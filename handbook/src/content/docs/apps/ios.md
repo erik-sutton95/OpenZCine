@@ -188,6 +188,18 @@ plug-in and after a loose cable, and a transport-aware first-pair wizard. On
 iPad, the picture can come from the camera's HDMI output through a USB video
 capture device while exposure, focus, record and media stay on the camera link.
 
+- The **HDMI pill** on the monitor reads OFF, STARTING or ON while a capture
+  device is attached. Tap it to switch between the camera's live view and HDMI;
+  long-press it to open the Link settings.
+- **Capture Format** (Settings, Link) is Automatic by default: the device's best
+  16:9 mode, run at the camera's own frame rate when the device offers it, so
+  each camera frame arrives once. Pick a mode to override it; the choice is
+  remembered per capture device. With more than one device attached, **HDMI
+  Input** chooses which one feeds the picture.
+- When the camera's HDMI drops (opening a menu, changing the format), the
+  monitor says the signal was lost and capture restarts by itself until the
+  picture returns. No replug needed.
+
 ## Share This Feed
 
 Broadcast the monitor to other phones and iPads on set, with per-watcher assists
