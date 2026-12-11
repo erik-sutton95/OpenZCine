@@ -6,6 +6,270 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added: focus pull between AF points
+
+- A Focus pull switch in the FOCUS popup puts a Focus Panel on the picture in place of the focus
+  dial, on iOS and Android. Place up to six numbered marks with Add points, drag them, and give
+  each a hold. PULL moves to the next mark on each Next; SEQ runs through every mark with its hold.
+  Video AF-C and AF-F rack at the camera's AF speed; video AF-S switches to AF-F for the pull and
+  back after; photo mode focuses at each mark. Not yet tested on camera hardware (OpenCine #437).
+
+### Added: movie AF speed, tracking and tap focus style
+
+- The FOCUS popup gains AF Speed (-5 slow to +5 fast, with a REC only switch) and Tracking (1 high
+  to 7 low) tabs on iOS and Android. Both gray out during a take, where the camera refuses them.
+- The AF Mode tab adds a Tap focus row: Auto follows the AF mode, Instant focuses at once on every
+  tap, Cinematic lets AF-C and AF-F rack to the point at the camera's AF speed. Not yet tested on
+  camera hardware (OpenCine #436).
+
+### Added: Focus Punch with the camera's magnifier
+
+- iOS and Android: FOCUS has a Punch tab that drives the camera's own live view magnifier (50 to
+  400% on the ZR). It shows only the steps the body lists. A PUNCH badge on the picture shows the
+  step, and one tap returns to the whole picture. AF boxes and tap to focus follow the enlarged
+  picture. Punch is unavailable during a take, and REC first returns the camera to the whole
+  picture (OpenCine #435). Not yet verified on hardware.
+
+### Added: Power zoom and Hi-Res Zoom
+
+- iOS and Android: with a power zoom lens on the camera, a W / T rocker beside REC drives the zoom
+  while held, at the body menu's speeds (-5 to +5). The release reads the focal length back. A
+  HI-RES switch turns the camera's Hi-Res Zoom on and off in standby, and a refused AF-area or
+  electronic VR change says when Hi-Res Zoom is the reason. Hardware untested.
+
+### Fixed: removing a favourite keeps the star rating
+
+- iOS: removing a favourite no longer erases a clip's star rating on the camera card. The heart is
+  now a flag on the phone, as on Android: only the star control writes the rating, and a shot you
+  star still shows under Favorites. A RAW+JPEG pair stays one card with one heart (OpenCine #430).
+
+### Changed: the delete confirmation counts captures and files
+
+- iOS and Android: the confirmation before deleting from the camera card states the exact number of
+  captures and files, for example "Delete 12 captures (19 files) from the camera card?". A RAW+JPEG
+  pair is one capture and two files; a proxy's hidden camera master and a backup copy on the other
+  card count as files too. A single item names its file count when it removes more than one
+  (OpenCine #442).
+
+### Added: a size limit for the playback cache
+
+- Settings > Storage > Cache Limit caps the clips and photos cached on the phone at 20, 30, 40 or
+  50 GB (40 by default). When a download would pass it, the clips used longest ago are removed from
+  the phone first; their thumbnails stay and they reopen from the camera. Clips playing, downloading
+  or being exported are kept, the on-device library is never touched and the camera card is never
+  changed. A lower limit applies at once (OpenCine #441).
+- iOS: Clear Cache now says how much space it freed, as Android already did.
+- Android: Wi-Fi media reads use 1 MiB requests, as on iOS, so live view keeps its deadline while a
+  clip downloads.
+
+### Added: N-RAW and R3D masters in the gallery
+
+- A card shot in N-RAW without proxies is no longer empty: N-RAW and R3D masters list in All and
+  Videos as cards. The phone cannot play them, and opening one says so (OpenCine #440).
+- iOS: Settings > Storage > Show RAW Video (off by default) also lists masters whose proxy is on
+  the card. Off, the proxy stands in for its master, as before.
+- Android: a clip in a format the phone cannot decode, such as ProRes, now says so instead of
+  showing a generic playback error.
+
+### Added: card read speed and Test Link Speed
+
+- Settings > Link > Link Speed shows how fast this link reads the camera card: the latest read,
+  its class (USB 3, USB 2, or fast, typical or constrained Wi-Fi) and the session peak, for example
+  "40 MB/s · USB 2 · peak 61 MB/s". Finished downloads update it; Test reads the start of the
+  largest listed clip without keeping it. A USB 2 cable or weak Wi-Fi now shows by name
+  (OpenCine #464).
+
+### Changed: live view starts the way the Nikon MTP spec documents
+
+- iOS and Android: the app no longer asks the camera for live view while the camera reports a
+  reason it cannot start one. A capture still being processed is waited out for about 2 s; a flat
+  battery, an overheated body or a lens or mount adapter problem ends the attempt with that
+  reason, and the existing retry and reconnect follow as before. A readiness refusal ends the
+  attempt at once instead of after 2 s of polling, and the record prohibition is read once live
+  view runs, when the camera fixes it (iOS writes both to the connect trace). Untested on
+  hardware (OpenCine #446).
+- Docs: the Nikon MTP specifications are now a named reference for protocol facts, cited as
+  `Nikon MTP spec (<body>)`. Nothing from them is committed; see `docs/nikon-sdk.md`.
+
+### Changed: sharper USB-C picture and smoother Android router Wi-Fi
+
+- A USB-C setup you have not tuned starts at the Quality bias (the camera's Fine live-view grade)
+  instead of the app-wide default, because the cable has bandwidth to spare. The frame size stays
+  the same on every path. A camera access point still starts at Fast, and a choice you made for a
+  setup is kept (OpenCine #479).
+- A Z50 accepts only the size-priority live-view grades, so when it refuses the Balanced or
+  Quality byte the app asks for the same grade at size priority instead of leaving the camera on
+  its previous grade (OpenCine #479).
+- Android: the between-frames check for body-side shots and setting changes now spaces itself by
+  what it costs on the current link, like the iOS app. On a slow router path it runs less often
+  so the picture does not hitch every few frames; over a cable it runs more often (OpenCine #479).
+- Untested on hardware: the Fine grade over USB-C and the Z50 fallback.
+
+### Added: failed-connect reports, a camera capability scan and the Multiview log
+
+- With Automatic error reports on (off by default), a connect attempt that fails now sends a short
+  report: only its failure class (timeout, camera busy, camera silent and so on), never the error
+  text or the connect trace, and at most one per class every 10 minutes. Like every automatic
+  report it waits until the phone has left the camera Wi-Fi (OpenCine #480).
+- Share Diagnostics adds a read-only capability scan of the connected camera: model, firmware, the
+  operations and settings it lists, and each setting's type, range or choices and current value.
+  It never changes a setting, never runs while the camera records, and never reads the serial
+  number or any text setting (owner, copyright, network names). Over Wi-Fi it can take a few
+  seconds (OpenCine #480).
+- Multiview's own log lines (a member that could not be added, a stage that could not be saved)
+  now go into the diagnostics journal, so Share Diagnostics and a Report a Problem with technical
+  details carry them, as in OpenPocketCine (OpenCine #480).
+- Untested on hardware: the scan's run time and reads on a real body, and live view during it.
+
+### Added: Multiview tile tools
+
+- iOS and Android: the Multiview toolbar has GUIDES, FALSE and AUDIO. GUIDES draws Live View's
+  frame guides on every tile, following FIT or FILL; FALSE paints false color on every tile with
+  Live View's scale, read with the curve of each camera's recording tone; AUDIO (on by default)
+  shows each camera's left and right levels from its live-view header. Each tile's format line
+  ends with the tone it records in (OpenCine #483). Untested on hardware.
+
+### Added: Multiview layouts and tile order
+
+- iOS and Android: the Multiview toolbar's LAYOUT button opens a layout picker with Center stage,
+  Side by side (two cameras, each 16:9) and 2 × 2. It replaces the FOCUS and GRID label. Press,
+  hold and drag a tile onto another to trade places; the letters follow the tiles, and the order
+  is kept for the next Multiview (OpenCine #482). Untested on hardware.
+
+### Added: Multiview keeps searching and reconnects the last cameras
+
+- iOS and Android: the Multiview camera list keeps searching while a tile is empty, and a body no
+  pass has seen for about 20 seconds leaves the list; saved setups stay listed. When the bodies of
+  the last Multiview are seen again, the Add camera tile offers Reconnect last cameras, which
+  opens each into its old tile through the normal add, with the same serial number check, and
+  never takes a body another device holds. Multiview still opens empty (OpenCine #447).
+  Untested on hardware.
+
+### Added: Multiview timecode jam
+
+- iOS and Android: Multiview's toolbar has a **TC** button that opens Timecode Jam. It sends one
+  run mode (Free Run or Rec Run) and one start (the phone's time of day, 00:00:00:00,
+  01:00:00:00, 10:00:00:00 or a typed HH:MM:SS:FF) to every ready camera at once, skips a camera
+  that is recording, has Rec TC off or is in Live View, then reads each camera's running timecode
+  back and shows whether it matches (OpenCine #454).
+
+### Added: timecode settings
+
+- iOS and Android: the command monitor (DISP 3) has a Timecode section with Rec TC (Off, On,
+  On + HDMI), the run mode (Rec Run or Free Run), drop frame and the timecode origin
+  (00:00:00:00, 01:00:00:00, 10:00:00:00 or the camera clock). Reset TC under the Origin tab sets
+  the count back to 00:00:00:00. The tabs lock during a take, and all but Rec TC while Rec TC is
+  off, because the camera refuses those changes (OpenCine #453).
+
+### Added: interval sequences
+
+- Photo mode: the Drive picker has an Interval tab. Set the gap (the drum), the shutter (the
+  camera's speed, Bulb or Time, held open by the app for 0.1 s to 24 h), the finish (a shot count,
+  a duration or until stopped), gap or interval spacing and a start delay, then Start. Pause,
+  Resume and Stop sit beside the status and countdown; a shutter press stops it. The estimate gives
+  the time and the clip length at 30 fps (erik-sutton95/OpenCine#459).
+- Presets keep the settings under a name made from them. A badge at the top of the monitor shows
+  the frames taken and the countdown, as the display options say, and how long a Bulb or Time
+  exposure has been open. Red night display turns the monitor red. The phone stays awake while a
+  sequence runs.
+- On the ZR, Z9, Z8, Z6III, Zf, Z5II and Z50II the Interval tab can also start, resume and stop the
+  camera's own interval timer, which uses the camera menu's settings.
+- The SHUTTER picker offers Time where the body lists it, and a long shutter speed no longer times
+  out the release.
+
+### Added: focus stacking
+
+- Photo mode: the Drive picker has a Stack tab. Set the frames (2 to 100), the step (1, 2, 4, 8,
+  16 or 32) and the direction (Near or Infinity), then Start Stack: the app takes a frame, moves
+  the lens one step and repeats, stopping at the frame count or at the end of the lens travel.
+  Cancel Stack or a shutter press ends it; the frames taken stay on the card. Needs AF-S or AF-C
+  (erik-sutton95/OpenCine#458).
+- On the ZR, Z9, Z8, Z6III, Zf, Z5II and Z50II the Stack tab can also start and stop the camera's
+  own focus shift, which uses the camera menu's shots, step width and interval.
+
+### Added: monitor presets in Settings > Display
+
+- iOS and Android: Save New Preset keeps the whole monitor setup under a name: view assists and
+  their settings, the LUT, guides, scopes and peaking, the DISP layouts, the tool bar order and the
+  panels' sizes and places. Tap a preset to put it back; long-press it to save over it, rename it
+  or delete it. A preset never holds the recording format and applying one never writes to the
+  camera (OpenCine #472).
+
+### Added: Readouts and Layout in Settings > Display
+
+- iOS and Android: a switch per camera value tile hides or shows it, kept apart for video and for
+  photos. Kelvin and tint stay inside the WB tile. In photo mode Image Area and Photo Quality also
+  hide the SIZE and QUAL chips at the top.
+- iOS and Android: Camera Values Size scales the camera values along the bottom from 70 to 160 % in
+  5 % steps. The record button, the side buttons and the status row keep their size.
+- iOS and Android: Reset On-Screen Tool Positions puts every scope, the meters, the ND and traffic
+  light panels and the false colour key back where they start, in both orientations.
+- A monitor preset keeps these switches and the size (OpenCine #473).
+
+### Added: the pairing code on the Confirm step
+
+- iOS and Android: while the app waits for the Confirm on the camera after a first pairing, the
+  card names the code the camera shows ("Check that Nikon ZR shows code 4821, then tap Confirm
+  there"), so the operator can check the request on the body is this phone's when two phones pair
+  on one set. The app still accepts the request itself; the Confirm on the camera stays the gate.
+  Without a code the line is unchanged (OpenCine #444).
+
+### Added: connect by camera address on Android, offered from the first search
+
+- Android: a Wi-Fi network search now offers "Enter camera address": type the IP on the camera's
+  network screen and Connect reaches it even when the venue Wi-Fi hides the camera from discovery
+  (client isolation, mDNS filtering). The field takes an IPv4 address and says when it is not one
+  (OpenCine #445).
+- iOS and Android: the address entry shows from the first pass of a search on the set's Wi-Fi
+  instead of after two empty passes, as a quiet link under the search. It stays hidden on the
+  camera's own Wi-Fi, where the address is fixed, and while Local Network access is denied
+  (OpenCine #445).
+
+### Changed: Auto USB Connect is an opt-in setting on both platforms
+
+- iOS and Android: Settings › Link has Auto USB Connect, off by default. On, a camera with a saved
+  USB-C setup connects by itself when it is the only USB camera plugged in and the app is waiting on
+  the cameras page, once per plug-in; a Disconnect with the cable still in stays disconnected. Off,
+  a plugged-in camera is listed and you tap to connect (OpenCine #478).
+- Android: plugging in a saved USB-C camera no longer connects it unless Auto USB Connect is on
+  (it always did before), matching iOS.
+
+### Fixed: iOS rejoins the camera's Wi-Fi after drifting away, and leaves it on Disconnect
+
+- iOS: when the phone drifts off the camera's own Wi-Fi during a session (iOS settling on a
+  preferred network), the reconnect now joins the camera's network again, once per reconnect, with
+  the usual system Join prompt. Before, it re-applied a configuration iOS already had, which does
+  not move the phone, so the session never came back. Cancel on the prompt still stops the asking
+  (OpenCine #481).
+- iOS: Disconnect from a session on the camera's own Wi-Fi hands the phone back to its usual
+  network after the camera session closes, as Android already does. Joining the camera again shows
+  the iOS Join prompt (OpenCine #481).
+
+### Added: the Cameras page names what the phone sees, and pairing paths carry badges
+
+- iOS and Android: one line under the Cameras page header says what the phone can reach: a camera
+  on the cable, the Wi-Fi by name (Android needs the location permission for the name), the
+  hotspot, "Cellular only" or "No Wi-Fi", and on iPhone "Local Network off". Its dot turns amber
+  when nothing can reach a camera (OpenCine #477).
+- iOS and Android: on the first-pair guide and in Add setup, USB-C is marked "Best". Android also
+  marks Phone Hotspot "Suggested" when no camera is on the cable, and opens Cable Link with USB-C
+  highlighted when one is. iPhone cannot see a camera on the cable before its camera prompt, so it
+  shows "Best" on USB-C and leaves the choice open (OpenCine #477).
+
+### Changed: a failed connect names its cause
+
+- iOS and Android: the failure card on the Cameras page is headed by what went wrong instead of
+  "Couldn't connect": "The camera refused the pairing", "Local Network access is off", "Camera in
+  use", "The Wi-Fi password was refused", "Couldn't join the camera's Wi-Fi" and so on. A cable
+  attempt names the cable: "The phone doesn't see the camera on USB", "USB camera access is off",
+  "Couldn't open the camera over USB". The detail line below is unchanged (OpenCine #477).
+- iOS: when the camera's USB access is off the card offers Open Settings first, then Try again.
+  Android asks for USB access again (its prompt is not in Settings), so Try again connects once it
+  is approved (OpenCine #477).
+- iOS and Android: a cable that does not open adds a tip to turn off USB power delivery in the
+  camera's setup menu, and the USB-C pairing steps ask for it up front: with it on, the phone powers
+  the camera and drains fast (OpenCine #477).
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of

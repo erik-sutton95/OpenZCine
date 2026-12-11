@@ -1,5 +1,9 @@
 package com.opencapture.openzcine.pairing
 
+import com.opencapture.opencine.appkit.CableSight
+import com.opencapture.opencine.appkit.RouteBadges
+import com.opencapture.opencine.core.RouteKind
+
 /**
  * How the operator plans to reach the camera during first-time pairing — the
  * Android port of the iOS shell's `FirstPairTransportMethod`
@@ -51,6 +55,29 @@ public enum class PairingPath {
      */
     public val usesWifi: Boolean
         get() = PairingCard.of(this) == PairingCard.WIRELESS
+
+    /** The shared route this path saves (badges and preselect read it, OpenCine #477). */
+    public val routeKind: RouteKind
+        get() =
+            when (this) {
+                CAMERA_ACCESS_POINT -> RouteKind.CAMERA_ACCESS_POINT
+                PHONE_HOTSPOT -> RouteKind.PHONE_HOTSPOT
+                WIFI_NETWORK -> RouteKind.INFRASTRUCTURE_NETWORK
+                USB_C -> RouteKind.USB
+                HDMI_CAPTURE -> RouteKind.CAPTURE_DEVICE
+            }
+
+    /** The badge beside this path's option ("Best", "Suggested"), from what the phone sees on its cable. */
+    public fun badge(cable: CableSight): String? = RouteBadges.badge(routeKind, cable)
+
+    public companion object {
+        /**
+         * The path the guide opens on: USB-C when a camera is on the cable (Android sees it before
+         * any prompt). Null keeps the guide's own start: nothing chosen yet.
+         */
+        public fun preselected(cable: CableSight): PairingPath? =
+            RouteBadges.preselected(entries.map { it.routeKind }, cable)?.let { kind -> entries.first { it.routeKind == kind } }
+    }
 }
 
 /**

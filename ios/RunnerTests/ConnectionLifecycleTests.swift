@@ -1,5 +1,7 @@
 import Foundation
 import ImageCaptureCore
+import MonitorPresentation
+import OpenCineAppKit
 import OpenCineCore
 import OpenZCineCore
 import Testing
@@ -842,6 +844,54 @@ struct NativeNikonConnectionAdmissionTests {
         handshake.completeDecision()
     }
 
+    /// Issue #444: the app accepts the request itself, so the body's Confirm is the real gate. The
+    /// code the camera shows reaches the card's pairing step so the operator can match it.
+    @Test("The pairing step names the code the camera shows")
+    func pairingStepNamesTheCameraCode() async throws {
+        let handshake = PendingPairingHandshake(holdAfterDecision: true, code: "4821")
+        let setup = PTPIPSavedCameraRecord(
+            host: "192.0.2.246", displayName: "SIMULATED ZR", transport: "Wi-Fi", lastSeenAt: nil,
+            presentation: .init(customName: nil, wifiSSID: "NIKON_ZR_TEST"),
+            pairedViaCameraAccessPoint: true, path: .cameraAccessPoint(ssid: "NIKON_ZR_TEST"))
+        let model = NativeAppModel()
+        model.savedCameras = [setup]
+        model.connectedWiFiSSID = nil
+        model.cameraNetworkJoinPeers = .init(
+            join: { _ in }, isAlive: { _ in true },
+            dial: { _ in Issue.record("the simulated SDK owns this establishment") },
+            establish: { _, _, _, challenge, _ in
+                try await handshake.establish(onPairingChallenge: challenge)
+            })
+        let port = NativeNikonPort(model: model)
+        var pairingLines: [String] = []
+        port.onPhase = { phase, detail in
+            if phase == .pairing || phase == .confirmOnCamera, let detail {
+                pairingLines.append(detail)
+            }
+        }
+        let attempt = Task { @MainActor in
+            try await port.connect(.saved(host: setup.host, path: .cameraAccessPoint))
+        }
+        defer {
+            handshake.completeNativeRead()
+            handshake.completeDecision()
+            attempt.cancel()
+            model.cancelConnectionAttempt()
+        }
+        for _ in 0..<200 where !handshake.entered { await Task.yield() }
+        try #require(handshake.hasPairingHandler)
+        handshake.completeNativeRead()
+        for _ in 0..<200 where !pairingLines.contains(where: { $0.contains("4821") }) {
+            await Task.yield()
+        }
+        #expect(pairingLines.contains { $0.contains("4821") }, "\(pairingLines)")
+        #expect(model.connectionPairingCode == "4821")
+
+        // A cancel retires the code with the attempt: the next pairing never shows a stale one.
+        model.cancelConnectionAttempt()
+        #expect(model.pairingCodeDetail(for: .confirmOnCamera) == nil)
+    }
+
     @Test("A late native pairing challenge is rejected after its model is released")
     func latePairingAfterOwnerReleaseIsRejected() async throws {
         let handshake = PendingPairingHandshake()
@@ -959,9 +1009,12 @@ struct NativeNikonConnectionAdmissionTests {
         private var nativeRead: CheckedContinuation<Void, Never>?
         private let holdAfterDecision: Bool
         private var decision: CheckedContinuation<Void, Never>?
+        /// The challenge's payload: the camera's code as ASCII digits, or none.
+        private let challengeBytes: Data
 
-        init(holdAfterDecision: Bool = false) {
+        init(holdAfterDecision: Bool = false, code: String? = nil) {
             self.holdAfterDecision = holdAfterDecision
+            challengeBytes = code.map { Data($0.utf8) } ?? Data()
         }
 
         func establish(onPairingChallenge: NativePairingChallengeHandler?) async throws
@@ -972,7 +1025,7 @@ struct NativeNikonConnectionAdmissionTests {
             // Intentionally not cancellation-aware, like a native read already in progress.
             await withCheckedContinuation { nativeRead = $0 }
             accepted = await onPairingChallenge?(
-                PTPIPPairingChallenge(data: Data(), cameraName: "SIMULATED ZR"))
+                PTPIPPairingChallenge(data: challengeBytes, cameraName: "SIMULATED ZR"))
             if holdAfterDecision { await withCheckedContinuation { decision = $0 } }
             throw CancellationError()
         }
@@ -1527,5 +1580,341 @@ private actor StallAfterHandshakeTransport: CameraTransport {
             bytes += string(value)
         }
         return Data(bytes)
+    }
+}
+
+/// Connect by IP (#445): venue Wi-Fi with client isolation or mDNS filtering hides the camera from
+/// every search, so the address on its network screen is on offer from the first pass. SIMULATED:
+/// no network is touched; the search state is set directly.
+@MainActor
+@Suite("Connect by camera address")
+struct ConnectByCameraAddressTests {
+    @Test("A search on the set's Wi-Fi offers the camera address from its first pass")
+    func offeredFromTheFirstPass() {
+        let model = NativeAppModel()
+        #expect(!model.showsManualCameraHostEntry, "no Wi-Fi search, nothing to offer")
+        let anchor = PTPIPSavedCameraRecord(
+            host: "192.0.2.40", displayName: "SIMULATED ZR", transport: "Wi-Fi", lastSeenAt: nil,
+            presentation: nil, pairedViaCameraAccessPoint: false,
+            path: .infrastructure(networkName: nil))
+        model.pendingSetupIntent = .init(anchor: anchor, kind: .infrastructure)
+        #expect(model.lastInfrastructureMiss == nil)
+        #expect(model.showsManualCameraHostEntry, "before any pass has come back empty")
+        model.lastInfrastructureMiss = .hostsVisibleNoPTP
+        #expect(model.showsManualCameraHostEntry)
+    }
+
+    @Test("The camera's own access point and a denied Local Network hide it")
+    func hiddenWhereATypedAddressCannotHelp() {
+        let model = NativeAppModel()
+        let anchor = PTPIPSavedCameraRecord(
+            host: "192.0.2.41", displayName: "SIMULATED ZR", transport: "Wi-Fi", lastSeenAt: nil,
+            presentation: nil, pairedViaCameraAccessPoint: false,
+            path: .infrastructure(networkName: nil))
+        model.pendingSetupIntent = .init(anchor: anchor, kind: .infrastructure)
+        for miss in [InfrastructureMissReason.onCameraAccessPoint, .localNetworkDenied] {
+            model.lastInfrastructureMiss = miss
+            #expect(!model.showsManualCameraHostEntry, "\(miss)")
+        }
+    }
+}
+
+/// Auto USB Connect (#478, Android `UsbAutoConnectTest`): opt-in, one saved cable camera, an idle
+/// app, once per attachment.
+@MainActor
+struct AutoUSBConnectTests {
+    private let cameraA = DiscoveredCamera(ip: "usb:camera-a", name: "ZR_6002199", source: .usb)
+    private let cameraB = DiscoveredCamera(ip: "usb:camera-b", name: "ZR_6002200", source: .usb)
+    private let savedA = PTPIPSavedCameraRecord(
+        host: "usb:camera-a", displayName: "ZR_6002199", transport: "USB-C", lastSeenAt: nil)
+    private let savedB = PTPIPSavedCameraRecord(
+        host: "usb:camera-b", displayName: "ZR_6002200", transport: "USB-C", lastSeenAt: nil)
+
+    private func candidate(
+        enabled: Bool = true, idle: Bool = true, cameras: [DiscoveredCamera]? = nil,
+        saved: [PTPIPSavedCameraRecord]? = nil, handled: Set<String> = []
+    ) -> USBAutoConnectPolicy.Candidate? {
+        USBAutoConnectPolicy.candidate(
+            enabled: enabled, isIdle: idle, cameras: cameras ?? [cameraA],
+            savedCameras: saved ?? [savedA], handledHosts: handled)
+    }
+
+    @Test func pluggingInASavedCameraOnlyListsItUntilTheSettingIsOn() {
+        #expect(candidate(enabled: false) == nil)
+        let match = candidate(enabled: true)
+        #expect(match?.camera == cameraA)
+        #expect(match?.setup.host == savedA.host)
+    }
+
+    @Test func autoUSBConnectIsOffOnAFreshInstall() throws {
+        let suite = "AutoUSBConnectTests.\(UUID().uuidString)"
+        let storage = try #require(UserDefaults(suiteName: suite))
+        defer { storage.removePersistentDomain(forName: suite) }
+        #expect(!PreferencesStore.loadAutoUSBConnectEnabled(storage: storage))
+        PreferencesStore.saveAutoUSBConnectEnabled(true, storage: storage)
+        #expect(PreferencesStore.loadAutoUSBConnectEnabled(storage: storage))
+    }
+
+    @Test func aSecondUSBCameraLeavesTheChoiceToTheOperator() {
+        #expect(candidate(cameras: [cameraA, cameraB], saved: [savedA, savedB]) == nil)
+        // A network camera beside the cable one is no ambiguity: only USB bodies count.
+        let wifi = DiscoveredCamera(ip: "192.168.1.30", name: "ZR_6002199", source: .bonjour)
+        #expect(candidate(cameras: [wifi, cameraA])?.camera == cameraA)
+    }
+
+    @Test func aCameraWithNoSavedCableSetupIsListedNotConnected() {
+        #expect(candidate(saved: []) == nil)
+        // Its Wi-Fi setup (same body name) is not a cable setup.
+        let wireless = PTPIPSavedCameraRecord(
+            host: "192.168.1.30", displayName: "ZR_6002199", transport: "Wi-Fi", lastSeenAt: nil)
+        #expect(candidate(saved: [wireless]) == nil)
+        // The cable setup wins even when a same-named Wi-Fi setup is listed first.
+        #expect(candidate(saved: [wireless, savedA])?.setup.host == savedA.host)
+    }
+
+    @Test func aBusyAppOrAnAlreadyDialledCameraIsLeftAlone() {
+        #expect(candidate(idle: false) == nil)
+        #expect(candidate(handled: [cameraA.ip]) == nil)
+    }
+
+    @Test func unpluggingReArmsTheCamera() {
+        let handled: Set<String> = [cameraA.ip, cameraB.ip]
+        #expect(
+            USBAutoConnectPolicy.attachedHandledHosts(handled, cameras: [cameraA]) == [cameraA.ip])
+        #expect(USBAutoConnectPolicy.attachedHandledHosts(handled, cameras: []).isEmpty)
+    }
+}
+
+/// The camera's network after iOS drifts away and on Disconnect (#481): a recovering camera
+/// access-point session rejoins once per episode; Disconnect hands the phone back.
+@MainActor
+@Suite("Camera network rejoin and leave")
+struct CameraNetworkRejoinTests {
+    private static let ssid = "NIKON_ZR_DRIFT"
+
+    @MainActor
+    private final class Recorded {
+        var rejoins: [String] = []
+        var dials: [String] = []
+        var leaves: [String] = []
+        var joins = 0
+    }
+
+    /// A monitor whose session was declared on the camera's access point, with the phone now on
+    /// another network and every network action recorded instead of performed.
+    private func model(host: String, path: CameraPath, recorded: Recorded) -> NativeAppModel {
+        NativeCameraConnectionStore.shared.upsertSavedCamera(
+            host: host, displayName: "SIMULATED ZR", transport: "Wi-Fi",
+            onCameraAccessPoint: path.kind == .cameraAccessPoint, path: path)
+        let model = NativeAppModel()
+        model.savedCameras = NativeCameraConnectionStore.shared.savedCameras()
+        model.connectedWiFiSSID = "SIMULATED home Wi-Fi"
+        model.cameraHost = host
+        model.isMonitorPresented = true
+        model.debugDeclareSessionPath(path)
+        model.cameraNetworkJoinPeers = .init(
+            join: { _ in recorded.joins += 1 }, isAlive: { _ in true },
+            dial: { recorded.dials.append($0) },
+            rejoin: { recorded.rejoins.append($0) },
+            leave: { recorded.leaves.append($0) })
+        return model
+    }
+
+    private static func until(_ condition: @MainActor () -> Bool) async -> Bool {
+        for _ in 0..<1000 where !condition() {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return condition()
+    }
+
+    @Test("A recovering camera Wi-Fi session rejoins the camera's network once per episode")
+    func recoveryRejoinsOncePerEpisode() async throws {
+        let recorded = Recorded()
+        let host = "192.0.2.231"
+        let model = model(host: host, path: .cameraAccessPoint(ssid: Self.ssid), recorded: recorded)
+        defer {
+            model.exitMonitorToOperatorMenu()
+            NativeCameraConnectionStore.shared.forgetPairing(host: host)
+        }
+
+        model.debugSimulateTransportDetach()
+        let retried = await Self.until { recorded.dials.count >= 2 }
+        try #require(retried, "recovery must keep dialling after its first attempt")
+
+        #expect(recorded.rejoins == [Self.ssid], "one genuine rejoin for the episode, no more")
+        #expect(recorded.joins == 0, "re-applying the installed configuration is no rejoin")
+        #expect(recorded.dials.allSatisfy { $0 == host })
+    }
+
+    @Test("A router session's recovery never touches the camera's network")
+    func routerRecoveryDoesNotRejoin() async throws {
+        let recorded = Recorded()
+        let host = "192.0.2.232"
+        let model = model(host: host, path: .infrastructure(networkName: nil), recorded: recorded)
+        defer {
+            model.exitMonitorToOperatorMenu()
+            NativeCameraConnectionStore.shared.forgetPairing(host: host)
+        }
+
+        model.debugSimulateTransportDetach()
+        let retried = await Self.until { recorded.dials.count >= 2 }
+        try #require(retried, "recovery must keep dialling after its first attempt")
+
+        #expect(recorded.rejoins.isEmpty)
+        #expect(recorded.joins == 0)
+    }
+
+    @Test("Disconnect hands the phone back from the camera's network")
+    func disconnectLeavesTheCameraNetwork() async throws {
+        let recorded = Recorded()
+        let host = "192.0.2.233"
+        let model = model(host: host, path: .cameraAccessPoint(ssid: Self.ssid), recorded: recorded)
+        defer { NativeCameraConnectionStore.shared.forgetPairing(host: host) }
+        model.debugSimulateTransportDetach()
+        try #require(await Self.until { model.sessionRecovery.isRecovering })
+
+        model.disconnect()
+
+        #expect(await Self.until { !recorded.leaves.isEmpty })
+        #expect(recorded.leaves == [Self.ssid])
+    }
+
+    @Test("Disconnecting a router session leaves the phone's network alone")
+    func routerDisconnectStaysOnTheNetwork() async throws {
+        let recorded = Recorded()
+        let host = "192.0.2.234"
+        let model = model(host: host, path: .infrastructure(networkName: nil), recorded: recorded)
+        defer { NativeCameraConnectionStore.shared.forgetPairing(host: host) }
+        model.debugSimulateTransportDetach()
+        try #require(await Self.until { model.sessionRecovery.isRecovering })
+
+        model.disconnect()
+        try? await Task.sleep(for: .milliseconds(300))
+
+        #expect(recorded.leaves.isEmpty)
+    }
+}
+
+/// The failure card names the cause (#477): the shared headline, Settings first when USB camera
+/// access is off, and the USB power delivery tip on a cable that did not open.
+@MainActor
+@Suite("Failure headlines")
+struct FailureHeadlineTests {
+    @Test("A failure is headed by its cause, not Couldn't connect")
+    func failureIsHeadedByItsCause() {
+        let refused = NativeNikonPort.failure(
+            NativeCameraSessionError.pairingRejected, reason: nil, message: "m")
+        #expect(refused.title == "The camera refused the pairing")
+        let silent = NativeNikonPort.failure(
+            NativeCameraSessionError.timeout("Camera handshake"), reason: nil, message: "m")
+        #expect(silent.title == "The camera didn't answer")
+        let joined = NativeNikonPort.failure(nil, reason: .joinFailed, message: "m")
+        #expect(joined.title == "Couldn't join the camera's Wi-Fi")
+        #expect(joined.actions.contains(.retry))
+    }
+
+    @Test("USB camera access off offers Settings first")
+    func usbAccessOffOffersSettings() {
+        let card = NativeNikonPort.failure(
+            NativeCameraSessionError.connectionFailed("USB camera access is off."),
+            reason: .permission(.usb), message: "USB camera access is off.", usb: true)
+        #expect(card.title == "USB camera access is off")
+        #expect(Array(card.actions.prefix(2)) == [.openSettings, .retry])
+    }
+
+    @Test("A cable with no camera on it is named as such")
+    func noCameraOnTheCable() async {
+        let model = NativeAppModel()
+        defer { model.cancelConnectionAttempt() }
+        model.cameraHost = "usb:failure-headline-not-attached"
+        model.connectToCamera(operatorRequested: true)
+        for _ in 0..<500 where model.connectionPhase != .failed {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(model.connectionPhase == .failed)
+        #expect(model.connectionAttemptIsUSB)
+        let card = NativeNikonPort.failure(
+            model.lastConnectError, reason: model.lastConnectFailureReason,
+            message: model.connectionFailureDetail, usb: model.connectionAttemptIsUSB)
+        #expect(card.title == "The phone doesn't see the camera on USB")
+    }
+
+    @Test("A cable that did not open adds the power delivery tip")
+    func cableOpenFailureAddsPowerDeliveryTip() {
+        let card = NativeNikonPort.failure(
+            NativeCameraSessionError.timeout("USB camera session open"), reason: nil,
+            message: "The camera didn't answer.", usb: true)
+        #expect(card.title == "The camera didn't answer over USB")
+        #expect(card.message == "The camera didn't answer. " + NativeNikonPort.usbPowerDeliveryTip)
+        let wireless = NativeNikonPort.failure(
+            NativeCameraSessionError.timeout("Camera handshake"), reason: nil, message: "m")
+        #expect(wireless.message == "m")
+    }
+
+    @Test("A new connect starts without the previous attempt's cause")
+    func newConnectClearsThePreviousCause() {
+        let model = NativeAppModel()
+        defer { model.cancelConnectionAttempt() }
+        model.surfaceCameraWiFiJoinFailure("Couldn't join.")
+        #expect(model.lastConnectFailureReason == .joinFailed)
+        model.cameraHost = "192.0.2.241"
+        model.cameraNetworkJoinPeers = .init(join: { _ in }, isAlive: { _ in true }, dial: { _ in })
+        model.connectToCamera(operatorRequested: true)
+        #expect(model.lastConnectFailureReason == nil)
+        #expect(model.lastConnectError == nil)
+    }
+}
+
+/// SIMULATED links and routes (OpenCine #477): the cameras page's line and the guide's badges.
+/// Nothing here reads a radio or a cable.
+@MainActor
+@Suite("Phone links and route badges")
+struct PhoneLinksAdoptionTests {
+    @Test("The line reads the path, the hotspot and Local Network")
+    func theLineReadsThePath() {
+        let named = NativeAppModel.phoneLinks(
+            usbCameras: 1, path: .init(wiFi: true, cellular: true, hotspot: false),
+            ssid: "Set-5G", localNetworkDenied: true)
+        #expect(named.status.text == "USB camera attached · Wi-Fi “Set-5G” · Local Network off")
+        #expect(named.status.attention)
+        let unnamed = NativeAppModel.phoneLinks(
+            usbCameras: 0, path: .init(wiFi: true, cellular: false, hotspot: false), ssid: nil,
+            localNetworkDenied: false)
+        #expect(unnamed.status.text == "On Wi-Fi")
+        let cellular = NativeAppModel.phoneLinks(
+            usbCameras: 0, path: .init(wiFi: false, cellular: true, hotspot: false), ssid: nil,
+            localNetworkDenied: false)
+        #expect(cellular.status == CamerasPageStatus(text: "Cellular only", attention: true))
+        let hotspot = NativeAppModel.phoneLinks(
+            usbCameras: 0, path: .init(wiFi: false, cellular: true, hotspot: true), ssid: nil,
+            localNetworkDenied: false)
+        #expect(hotspot.status.text == "Hotspot on")
+    }
+
+    @Test("Only a camera the app already sees on the cable counts as attached")
+    func aCableCameraCounts() async {
+        let model = NativeAppModel()
+        model.discoveredCameras = [
+            DiscoveredCamera(ip: "usb:phone-links-a", name: "ZR_3001234", source: .usb),
+            DiscoveredCamera(ip: "192.168.1.44", name: "Z8_4005555", source: .bonjour),
+        ]
+        // The first path update arrives from the system; until then the line stays hidden.
+        for _ in 0..<50 where InternetReachability.shared.links == nil {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(model.phoneLinks?.usbCameras == 1)
+    }
+
+    @Test("iOS names USB-C Best and preselects nothing before ImageCaptureCore asks")
+    func theGuideBadgesWithoutPreselect() {
+        typealias Method = NativeAppModel.FirstPairTransportMethod
+        #expect(Method.cableSight == .unknown)
+        #expect(Method.usbC.badge == "Best")
+        #expect(Method.phoneHotspot.badge == nil)
+        #expect(Method.cameraAccessPoint.badge == nil)
+        #expect(Method.wiFiNetwork.badge == nil)
+        #expect(
+            RouteBadges.preselected(Method.allCases.map(\.routeKind), cable: Method.cableSight)
+                == nil)
     }
 }

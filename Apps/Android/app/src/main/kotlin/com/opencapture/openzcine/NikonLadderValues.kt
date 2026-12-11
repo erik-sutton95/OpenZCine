@@ -43,6 +43,18 @@ internal fun ladderShowsTimerShots(
     tab: LadderTab<NikonLadderControl>,
 ): Boolean = (tab.key as? NikonLadderControl.Value)?.let { picker.modes.getOrNull(it.index)?.showsTimerShots } == true
 
+/** The interval sequence footer rides on the Drive picker's Interval tab (#459). */
+internal fun ladderShowsInterval(
+    picker: MonitorPickerPresentation,
+    tab: LadderTab<NikonLadderControl>,
+): Boolean = (tab.key as? NikonLadderControl.Value)?.let { picker.modes.getOrNull(it.index)?.showsInterval } == true
+
+/** The focus stack footer rides on the Drive picker's Stack tab (#458). */
+internal fun ladderShowsFocusStack(
+    picker: MonitorPickerPresentation,
+    tab: LadderTab<NikonLadderControl>,
+): Boolean = (tab.key as? NikonLadderControl.Value)?.let { picker.modes.getOrNull(it.index)?.showsFocusStack } == true
+
 /**
  * The shared popup state for [picker]. Builders that know the body's circuits (ISO, shutter,
  * white balance) attach their facts as [MonitorPickerPresentation.popup]; every other picker is
@@ -83,6 +95,8 @@ internal fun nikonCapturePopup(picker: MonitorPickerPresentation): NikonCaptureP
                 base = mode.markedValues.singleOrNull().orEmpty(),
                 current = mode.request.currentValue,
                 disabled = mode.disabled,
+                // The ISO builder already chose the body's list (or the ladder) for each tab.
+                advertised = mode.request.options.takeIf { facts.kind == NikonCapturePopupKind.ISO },
             )
         },
         typed = facts.typed ?: NikonControlSetting.entries.firstOrNull { it.control == first?.control },

@@ -138,6 +138,8 @@ internal class AndroidFrameioLutProvider(
                 val name = library.displayName(selection.value) ?: return null
                 MonitorMovieExportLut(name, packed.cubeSize, packed.rgba)
             }
+            // Exports use this device's own looks; a broadcaster's look is live-only.
+            is FeedLutSelection.SharedByHost -> null
         }
 
     private companion object {

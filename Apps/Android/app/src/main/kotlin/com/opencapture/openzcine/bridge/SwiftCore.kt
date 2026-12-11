@@ -111,12 +111,15 @@ object SwiftCore {
      * Resolves the active camera signal mapping in Swift: `[curveOrdinal,
      * blackNative, middleGrayNative, clipNative]`. Kotlin forwards raw
      * camera metadata only; it never selects a curve or derives a clip code.
+     * [movieTone] is the active codec's reported tone label (`SDR`, `HLG`,
+     * `N-Log`, `Log3G10`), which selects the movie curve in Swift.
      * A non-null [stillsToneMode] marks the photo selector active — Swift
      * then anchors on the display-referred stills preview (sRGB/HLG) instead
      * of the movie codec's log curve.
      */
     external fun exposureAssistMapping(
         codec: String?,
+        movieTone: String?,
         iso: Long,
         baseIso: String?,
         stillsToneMode: String?,
@@ -129,6 +132,7 @@ object SwiftCore {
      */
     external fun zebraEditorValue(
         codec: String?,
+        movieTone: String?,
         iso: Long,
         baseIso: String?,
         stillsToneMode: String?,
@@ -143,6 +147,7 @@ object SwiftCore {
      */
     external fun zebraMonitorPercent(
         codec: String?,
+        movieTone: String?,
         iso: Long,
         baseIso: String?,
         stillsToneMode: String?,
@@ -159,10 +164,11 @@ object SwiftCore {
      */
     external fun feedEffectsConfiguration(
         codec: String?,
+        movieTone: String?,
         iso: Long,
         baseIso: String?,
         stillsToneMode: String?,
-        peakingSensitivity: Int,
+        peakingSensitivityPercent: Int,
         peakingColor: Int,
         highlightEnabled: Boolean,
         highlightIre: Float,

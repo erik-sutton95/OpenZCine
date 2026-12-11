@@ -188,10 +188,12 @@ enum StartupWizardContent {
                         ? [
                             "Plug the camera into this device with USB-C",
                             "Confirm any connection prompt on the camera",
+                            "Turn off USB power delivery in its setup menu",
                         ]
                         : [
                             "Plug the camera into this device with a USB-C cable",
                             "If the camera shows a connection prompt, confirm it",
+                            "Turn off USB power delivery in the camera's setup menu, or this device ends up powering the camera",
                         ]
                 ),
                 CameraPairingInstruction(
@@ -601,6 +603,10 @@ struct StartupFirstPairWizardView: View {
                 }
                 .padding(12)
         #endif
+        case .discoverAndPair where transport == .wiFiNetwork:
+            // Connect by IP from the first pass (#445): the set's Wi-Fi may hide the camera.
+            NikonCameraAddressEntry()
+                .frame(maxWidth: .infinity, alignment: .leading)
         case .prepareCamera, .connectNetwork, .discoverAndPair:
             EmptyView()
         }
@@ -786,9 +792,20 @@ struct StartupWizardTransportCard: View {
                             .font(.system(size: 11, weight: .semibold))
                             .frame(width: 14)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(option.optionTitle)
-                                .font(.system(size: 12, weight: .bold, design: .rounded))
-                                .foregroundStyle(MonitorTheme.text)
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(option.optionTitle)
+                                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                                    .foregroundStyle(MonitorTheme.text)
+                                // OpenCine #477: "Best" on USB-C. No preselect on iOS
+                                // (`FirstPairTransportMethod.cableSight`).
+                                if let badge = option.badge {
+                                    Text(badge.uppercased())
+                                        .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                                        .tracking(1.1)
+                                        .foregroundStyle(MonitorTheme.accent)
+                                        .accessibilityLabel(badge)
+                                }
+                            }
                             Text(optionCaption(option))
                                 .font(.system(size: 10, weight: .regular, design: .rounded))
                                 .foregroundStyle(MonitorTheme.muted)
