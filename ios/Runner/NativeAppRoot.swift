@@ -3305,7 +3305,8 @@ final class NativeAppModel {
         guard phase == .pairing || phase == .confirmOnCamera,
             let code = connectionPairingCode, !code.isEmpty
         else { return nil }
-        let name = connectionProgressDeviceName.isEmpty ? "the camera" : connectionProgressDeviceName
+        let name =
+            connectionProgressDeviceName.isEmpty ? "the camera" : connectionProgressDeviceName
         return ConnectionProgressCopy.statusDetail(
             phase: phase, deviceName: name, friendlyError: nil, pairingCode: code)
     }

@@ -863,7 +863,9 @@ struct NativeNikonConnectionAdmissionTests {
         let port = NativeNikonPort(model: model)
         var pairingLines: [String] = []
         port.onPhase = { phase, detail in
-            if phase == .pairing || phase == .confirmOnCamera, let detail { pairingLines.append(detail) }
+            if phase == .pairing || phase == .confirmOnCamera, let detail {
+                pairingLines.append(detail)
+            }
         }
         let attempt = Task { @MainActor in
             try await port.connect(.saved(host: setup.host, path: .cameraAccessPoint))
