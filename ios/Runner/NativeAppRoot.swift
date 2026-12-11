@@ -1263,6 +1263,108 @@ final class NativeAppModel {
     /// The live capture session. Non-nil only while `videoSource == .hdmiCapture`.
     @ObservationIgnored private var uvcSource: UVCVideoSource?
     @ObservationIgnored private var hdmiCaptureLifetime = UUID()
+    /// True from a live HDMI picture stopping until a frame arrives again: the capture source is
+    /// restarting itself and the monitor says the signal was lost (S10-017, S14-006).
+    private(set) var hdmiSignalRecovering = false
+    /// Capture devices attached now, in discovery order. Refreshed on attach and detach.
+    private(set) var hdmiCaptureDevices: [(id: String, name: String)] = []
+
+    /// The HDMI pill shows on the monitor (S10-013): iPad only, while a capture device is
+    /// attached or HDMI is the source.
+    var showsHDMIPill: Bool {
+        #if targetEnvironment(macCatalyst)
+            false
+        #else
+            HDMIPillState.isShown(
+                supportedHardware: UVCVideoSource.isSupportedHardware,
+                deviceAttached: !hdmiCaptureDevices.isEmpty, source: videoSource)
+        #endif
+    }
+
+    /// Re-reads the attached capture devices; called on attach and detach.
+    func refreshHDMICaptureDevices() {
+        let devices =
+            UVCVideoSource.isSupportedHardware ? UVCVideoSource.availableCaptureDevices : []
+        if devices.map(\.id) != hdmiCaptureDevices.map(\.id)
+            || devices.map(\.name) != hdmiCaptureDevices.map(\.name)
+        {
+            hdmiCaptureDevices = devices
+        }
+    }
+
+    /// The pill's tap: switch between the camera's live view and HDMI, or open the HDMI settings
+    /// when there is no camera picture to switch to.
+    func tapHDMIPill() {
+        switch HDMIPillTap(source: videoSource, canSwitch: monitorAvailability.offersSourceSwitch) {
+        case .switchTo(let kind): selectVideoSource(kind)
+        case .openSettings: openHDMISettings()
+        }
+    }
+
+    /// The pill's long-press: the Link settings, where the capture device and mode are chosen.
+    func openHDMISettings() {
+        guard !interfaceLocked else { return }
+        operatorSettingsTab = .link
+        activePanel = .settings
+    }
+
+    /// The camera's movie rate, which HDMI capture runs when the device offers it (S10-016,
+    /// S14-004). Nil without a camera link: a capture-only monitor keeps the automatic pick.
+    private var hdmiSourceFrameRate: Double? {
+        guard cameraSession != nil, let fps = cameraPropertySnapshot.fps, fps > 0 else {
+            return nil
+        }
+        return Double(fps)
+    }
+
+    #if !targetEnvironment(macCatalyst)
+        /// The capture device the operator chose on iPad, "" for Automatic (the first attached).
+        var hdmiCaptureDeviceID = UserDefaults.standard.string(forKey: "hdmi.capture.device") ?? ""
+        /// Bumped when a mode is chosen, so the settings rows read the store again.
+        private(set) var hdmiCaptureModeRevision = 0
+        @ObservationIgnored private let hdmiCaptureModeStore = HDMICaptureModeStore()
+
+        /// The device capture opens: the chosen one, or the first attached for Automatic.
+        var hdmiActiveCaptureDeviceID: String? {
+            _ = hdmiCaptureDevices.count
+            return UVCVideoSource.attachedDeviceID(
+                selectedID: hdmiCaptureDeviceID.isEmpty ? nil : hdmiCaptureDeviceID)
+        }
+
+        /// The modes the active device offers, for the Capture Format row.
+        var hdmiCaptureModes: [UVCCaptureMode] {
+            hdmiActiveCaptureDeviceID.map(UVCVideoSource.captureModes(deviceID:)) ?? []
+        }
+
+        /// The mode remembered for the active device; nil is Automatic.
+        var hdmiCaptureMode: UVCCaptureMode? {
+            _ = hdmiCaptureModeRevision
+            return hdmiActiveCaptureDeviceID.flatMap(hdmiCaptureModeStore.mode(for:))
+        }
+
+        func selectHDMICaptureDevice(_ id: String) {
+            guard hdmiCaptureDeviceID != id,
+                id.isEmpty || hdmiCaptureDevices.contains(where: { $0.id == id })
+            else { return }
+            hdmiCaptureDeviceID = id
+            UserDefaults.standard.set(id, forKey: "hdmi.capture.device")
+            restartHDMICaptureIfActive()
+        }
+
+        /// Remembers `mode` for the active device (nil: Automatic) and restarts capture in it.
+        func selectHDMICaptureMode(_ mode: UVCCaptureMode?) {
+            guard let device = hdmiActiveCaptureDeviceID, mode != hdmiCaptureMode else { return }
+            hdmiCaptureModeStore.setMode(mode, for: device)
+            hdmiCaptureModeRevision += 1
+            restartHDMICaptureIfActive()
+        }
+
+        private func restartHDMICaptureIfActive() {
+            guard videoSource == .hdmiCapture else { return }
+            stopHDMICapture()
+            startHDMICapture()
+        }
+    #endif
     #if targetEnvironment(macCatalyst)
         var macCaptureDeviceID = UserDefaults.standard.string(forKey: "mac.capture.device") ?? ""
         var macCaptureFrameRate =
@@ -5675,6 +5777,12 @@ final class NativeAppModel {
         didSet {
             publishWatchState()
             announceRecordBlock()
+            // HDMI capture follows the camera's movie rate (S10-016, S14-004). A rate that goes
+            // unknown (the control link blipped) keeps the capture as it is: restarting it would
+            // blank a working HDMI picture over a control-link hiccup.
+            if oldValue.fps != cameraPropertySnapshot.fps, let rate = hdmiSourceFrameRate {
+                uvcSource?.setSourceFrameRate(rate)
+            }
         }
     }
     /// True while a still release is in flight (optimistic UI lock on the shutter).
@@ -8264,13 +8372,18 @@ final class NativeAppModel {
                 width: 1920, height: 1080,
                 framesPerSecond: Double(macCaptureFrameRate))
         #else
-            let selectedCaptureID: String? = nil
-            let requestedCaptureMode: UVCCaptureMode? = nil
+            // Automatic opens the first attached device; a remembered mode belongs to the device
+            // it was chosen for (S10-014).
+            let selectedCaptureID: String? = hdmiCaptureDeviceID.isEmpty ? nil : hdmiCaptureDeviceID
+            let requestedCaptureMode: UVCCaptureMode? = hdmiCaptureMode
         #endif
+        hdmiSignalRecovering = false
+        refreshHDMICaptureDevices()
         let source = UVCVideoSource(
             queueLabel: "com.opencapture.openzcine.uvc-capture",
             logSubsystem: "com.opencapture.openzcine",
             selectedDeviceID: selectedCaptureID, requestedMode: requestedCaptureMode,
+            sourceFrameRate: hdmiSourceFrameRate,
             onStateChange: { [weak self] state in
                 guard let self, self.isCurrentHDMICapture(captureLifetime) else { return }
                 self.applyHDMICaptureState(state)
@@ -8344,6 +8457,7 @@ final class NativeAppModel {
             macWebcamGeneration = DesktopModuleHost.current?.output.resetSource() ?? 0
         #endif
         hdmiCaptureState = .waitingForDevice
+        hdmiSignalRecovering = false
     }
 
     /// Displays one captured frame, and feeds the scope tap and watch relay from it.
@@ -8398,12 +8512,15 @@ final class NativeAppModel {
     }
 
     func applyHDMICaptureState(_ state: UVCVideoSourceState) {
+        hdmiSignalRecovering = UVCVideoSourceState.isRecoveringSignal(
+            previous: hdmiCaptureState, next: state, wasRecovering: hdmiSignalRecovering)
         hdmiCaptureState = state
         guard videoSource == .hdmiCapture else { return }
-        connectionMessage = state.message
+        let message = hdmiSignalRecovering ? UVCVideoSourceState.signalLostMessage : state.message
+        connectionMessage = message
         // The connect screens read the progress; a capture that stops while the monitor is up
         // says so on the monitor (A1-02).
-        if !state.isStreaming { showMonitorNotice(state.message) }
+        if !state.isStreaming { showMonitorNotice(message) }
         // Nothing is arriving, so the feed must not keep the last captured frame on screen
         // pretending to be live.
         if !state.isStreaming {

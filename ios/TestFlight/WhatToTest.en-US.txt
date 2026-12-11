@@ -5,6 +5,7 @@ New and changed
 - Refused settings and takes say why (busy, this mode, locked, the camera dial, the card, zoomed in, a slow card): settings in amber, record problems in red; tap a grey tile to see why. A Zf or Z fc offers Remote Mode for dial values.
 - The LUT preview is on from a fresh install, and Exposure under the LUT comparison pulls the picture before the LUT. False colour and zebra take turns, zebra can stripe 18% grey (Mid grey), LIGHTS shows lamps, posts or both, the histogram shades safe crush, mid grey and clip, and scopes get Opacity, pinch to resize and double-tap to reset.
 - The red recording border is back, with Recording Border and Device Battery switches in Settings > Display > Panel. The tool tray adds AF (tap focus), ROT (hold rotation) and TURN (hold the picture's angle); playback ROT turns vertical clips; the LUT split divider drags; Low Power Mode slows only the scopes. A link lost mid-take says the camera is still rolling and reconnects after the take.
+- iPad: the HDMI pill picks a USB HDMI capture device, which runs at the camera's frame rate and recovers after signal loss. Untested on hardware.
 
 Fixes
 
@@ -22,3 +23,4 @@ What to test
 - Z 5, Z 6, Z 7 or Z 50: the record button should follow starts and stops from the camera, and a full or write-protected card should dim it with a reason in red. Z 9, Z 8, Z 6III, Z 5II or Zf: ISO should reach the lowest and Hi values. Zf or Z fc: ISO or shutter from the phone should offer Remote Mode. ZR: switch Mode in H.265 and R3D NE, and change EV in A.
 - Recall a preset after changing those values on the camera. With FALSE on, a grey card should read middle grey in SDR, HLG and N-Log, and a Mid grey zebra should stripe it. Bright N-Log with a matching Exposure pull should look normal on the monitor, in Media and on a live stream.
 - A red frame should surround the monitor during a take; Recording Border off hides it. Walk out of Wi-Fi range or leave the app mid-take: the camera should keep rolling, and the monitor should reconnect after the take. Try the tray's AF, ROT and TURN chips, Device Battery and dragging the LUT split divider, and tap playback ROT on a vertical clip.
+- iPad: feed HDMI into a USB capture device, tap the HDMI pill, then unplug and replug the cable: the picture should return.
