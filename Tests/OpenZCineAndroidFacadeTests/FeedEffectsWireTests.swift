@@ -303,7 +303,7 @@ struct FeedEffectsWireTests {
         #expect(
             FeedEffectsWire.renderConfiguration(
                 codec: "H.265 10-bit", movieTone: "SDR", iso: 800, baseISO: nil,
-                peakingSensitivityOrdinal: 1, peakingColorOrdinal: 0,
+                peakingSensitivityPercent: 85, peakingColorOrdinal: 0,
                 highlightEnabled: true, highlightIRE: 100, highlightColorOrdinal: 0,
                 midtoneEnabled: false, midtoneIRE: 55, midtoneColorOrdinal: 0)?.first == 4)
         #expect(FeedEffectsWire.bakedMonitorFalseColor(scaleOrdinal: 0, curveOrdinal: 4) != nil)
