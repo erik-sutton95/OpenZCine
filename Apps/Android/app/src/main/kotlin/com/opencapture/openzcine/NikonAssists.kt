@@ -353,6 +353,22 @@ internal fun persistedMonitorLut(
 internal fun persistedMonitorLut(context: Context, availableStoredLut: (StoredLutSelection) -> Boolean): FeedLutSelection =
     persistedMonitorLut(context.getSharedPreferences(ASSIST_PREFERENCES, Context.MODE_PRIVATE), availableStoredLut)
 
+/**
+ * The operator's Live View false color scale, read when it is needed (Multiview's FALSE tool paints
+ * every tile with it). A store Live View has not migrated yet keeps its older scale key.
+ */
+internal fun persistedFalseColorScale(assist: SharedPreferences): FeedFalseColorScale {
+    val encoded = assist.getString(STATE_KEY, null)
+    if (encoded == null) {
+        (assist.all["fcScale"] as? String)?.let(FeedFalseColorScale::fromId)?.let { return it }
+    }
+    return MonitorAssistState(encoded = encoded, defaults = nikonAssistDefaults).falseColorScale.feedScale
+}
+
+/** [persistedFalseColorScale] from the app's assist preferences. */
+internal fun persistedFalseColorScale(context: Context): FeedFalseColorScale =
+    persistedFalseColorScale(context.getSharedPreferences(ASSIST_PREFERENCES, Context.MODE_PRIVATE))
+
 private fun storedLut(assist: SharedPreferences): StoredLutSelection? =
     if (assist.all[LUT_KIND_KEY] != LUT_STORED) null
     else StoredLutSelection.fromPersisted(assist.all[LUT_CATEGORY_KEY] as? String, assist.all[LUT_FILE_KEY] as? String)
