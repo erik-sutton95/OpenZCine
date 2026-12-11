@@ -79,6 +79,18 @@ All notable changes to this project are documented here. The format is based on
   largest listed clip without keeping it. A USB 2 cable or weak Wi-Fi now shows by name
   (OpenCine #464).
 
+### Changed: live view starts the way the Nikon MTP spec documents
+
+- iOS and Android: the app no longer asks the camera for live view while the camera reports a
+  reason it cannot start one. A capture still being processed is waited out for about 2 s; a flat
+  battery, an overheated body or a lens or mount adapter problem ends the attempt with that
+  reason, and the existing retry and reconnect follow as before. A readiness refusal ends the
+  attempt at once instead of after 2 s of polling, and the record prohibition is read once live
+  view runs, when the camera fixes it (iOS writes both to the connect trace). Untested on
+  hardware (OpenCine #446).
+- Docs: the Nikon MTP specifications are now a named reference for protocol facts, cited as
+  `Nikon MTP spec (<body>)`. Nothing from them is committed; see `docs/nikon-sdk.md`.
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of
