@@ -3786,7 +3786,8 @@ struct NikonExposureProvenanceTests {
         let model = try movieModel()
         for (property, bytes) in [
             (PTPPropertyCode.lensFocalMin, ByteCoding.uint32LE(2_400)),
-            (.lensFocalMax, ByteCoding.uint32LE(7_000)), (.lensApertureMin, ByteCoding.uint16LE(280)),
+            (.lensFocalMax, ByteCoding.uint32LE(7_000)),
+            (.lensApertureMin, ByteCoding.uint16LE(280)),
             (.lensID, ByteCoding.uint16LE(0x00A3)),
         ] {
             model.applyBootstrapObservation(.property(property, Data(bytes)))
