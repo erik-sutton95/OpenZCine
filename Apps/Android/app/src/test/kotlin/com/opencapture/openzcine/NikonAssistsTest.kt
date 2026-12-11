@@ -47,6 +47,35 @@ class NikonAssistsTest {
 
     private val NikonAssists.live: FeedEffects get() = feedEffects(shared::isOn)
 
+    /** S11-061: a monitor preset carries the look, instant review's options and the level style, and
+     * putting the look back leaves LUT's on or off to the preset's shared assist part. */
+    @Test fun `monitor preset parts put the look review options and level style back`() {
+        val assists = restore()
+        val settings = com.opencapture.openzcine.settings.OperatorSettings(TestSharedPreferences())
+        val stored = StoredLutSelection.fromPersisted(StoredLutCategory.CUSTOM.name, "operator-look-a1b2c3d4e5f6.cube")!!
+        assists.selectLut(FeedLutSelection.Stored(stored))
+        assists.updateReviewOptions(MonitorReviewOptions(MonitorReviewDuration.SEVEN_SECONDS, false, true))
+        settings.levelStyle = MonitorLevelStyle.GAUGE
+        val parts = nikonPresetParts(assists, settings)
+        val saved = parts.associate { it.key to it.capture()!! }
+
+        assists.selectLut(FeedLutSelection.BuiltIn(FeedLut.MONO))
+        assists.shared.toggle(MonitorAssistTool.LUT)
+        assists.updateReviewOptions(MonitorReviewOptions())
+        settings.levelStyle = MonitorLevelStyle.HORIZON
+        parts.forEach { part -> saved[part.key]?.let(part.apply) }
+
+        assertEquals(FeedLutSelection.Stored(stored), assists.lut)
+        assertEquals(FeedLutSelection.Stored(stored), restore().lut, "The look is stored, not only shown")
+        assertFalse(assists.shared.lutOn, "Putting the look back does not arm LUT")
+        assertEquals(MonitorReviewOptions(MonitorReviewDuration.SEVEN_SECONDS, false, true), assists.reviewOptions)
+        assertEquals(MonitorLevelStyle.GAUGE, settings.levelStyle)
+        parts.first { it.key == "openzcine.look" }.apply("builtIn:nlog")
+        assertEquals(FeedLutSelection.BuiltIn(FeedLut.NLOG_709), assists.lut)
+        parts.first { it.key == "openzcine.look" }.apply("unknown")
+        assertEquals(FeedLutSelection.BuiltIn(FeedLut.NLOG_709), assists.lut, "Unreadable saved text changes nothing")
+    }
+
     @Test fun `review duration focus and capture info survive restoring the operator preferences`() {
         val options = MonitorReviewOptions(MonitorReviewDuration.SEVEN_SECONDS, false, false)
         restore().updateReviewOptions(options)

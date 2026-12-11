@@ -20,6 +20,12 @@ import com.opencapture.monitorui.MonitorWaveformMode
 import com.opencapture.monitorui.MonitorZebraUnit
 import com.opencapture.opencine.appkit.MonitorAssistDefaults
 import com.opencapture.opencine.appkit.MonitorAssistState
+import com.opencapture.opencine.appkit.MonitorSetupPart
+import com.opencapture.opencine.appkit.MonitorSetupPresetStore
+import com.opencapture.opencine.appkit.MonitorSetupPresetsModel
+import com.opencapture.opencine.appkit.MonitorToolUsagePreferences
+import com.opencapture.opencine.appkit.setupPart
+import com.opencapture.opencine.appkit.setupParts
 import com.opencapture.opencine.media.MonitorCrushClipCompensation
 import com.opencapture.opencine.media.MonitorDesqueezeDirection
 import com.opencapture.opencine.media.MonitorDesqueezePreset
@@ -102,7 +108,69 @@ class NikonAssists internal constructor(
         persistLut(selection)
         shared.armLut()
     }
+
+    /** A monitor preset's look: stored without arming, since the preset's assist part says whether LUT is on. */
+    internal fun restoreLut(selection: FeedLutSelection) {
+        lut = selection
+        persistLut(selection)
+    }
 }
+
+/**
+ * Monitor presets (Settings > Display): the shared session's assists, pins and layouts (the assist
+ * state also holds the panels' sizes and places), the tool bar's order and this app's assist
+ * extensions: the look, instant review's options and the level style. None is a camera value, so
+ * applying one never writes to the camera. iOS: `NativeAppModel.monitorPresets`.
+ */
+internal fun nikonMonitorPresets(
+    context: Context,
+    session: com.opencapture.opencine.appkit.MonitorOperatorSessionModel,
+    assists: NikonAssists,
+    settings: com.opencapture.openzcine.settings.OperatorSettings,
+): MonitorSetupPresetsModel {
+    val assist = context.getSharedPreferences(ASSIST_PREFERENCES, Context.MODE_PRIVATE)
+    return MonitorSetupPresetsModel(MonitorSetupPresetStore(assist, MONITOR_PRESETS_KEY),
+        session.setupParts + MonitorToolUsagePreferences(assist, TOOL_USAGE_KEY).setupPart +
+            nikonPresetParts(assists, settings))
+}
+
+/** This app's own monitor preset parts, over [assists] and the operator [settings]. */
+internal fun nikonPresetParts(
+    assists: NikonAssists,
+    settings: com.opencapture.openzcine.settings.OperatorSettings,
+): List<MonitorSetupPart> = listOf(
+    MonitorSetupPart("openzcine.look", capture = {
+        when (val lut = assists.lut) {
+            is FeedLutSelection.BuiltIn -> "builtIn:${lut.value.id}"
+            is FeedLutSelection.Stored -> "stored:${lut.value.category.name}/${lut.value.fileName}"
+        }
+    }, apply = { text ->
+        val selection = when {
+            text.startsWith("builtIn:") -> FeedLut.fromId(text.removePrefix("builtIn:"))?.let(FeedLutSelection::BuiltIn)
+            text.startsWith("stored:") -> text.removePrefix("stored:").split("/", limit = 2).takeIf { it.size == 2 }
+                ?.let { StoredLutSelection.fromPersisted(it[0], it[1]) }?.let(FeedLutSelection::Stored)
+            else -> null
+        }
+        selection?.let(assists::restoreLut)
+    }),
+    MonitorSetupPart("openzcine.instantReview", capture = {
+        val options = assists.reviewOptions
+        "${options.duration.seconds},${options.showsFocusPoint},${options.showsCaptureInfo}"
+    }, apply = { text ->
+        val values = text.split(",")
+        if (values.size == 3) values[0].toIntOrNull()?.let { seconds ->
+            assists.updateReviewOptions(MonitorReviewOptions(MonitorReviewDuration.fromSeconds(seconds),
+                values[1].toBoolean(), values[2].toBoolean()))
+        }
+    }),
+    MonitorSetupPart("openzcine.levelStyle", capture = { settings.levelStyle.name }, apply = { text ->
+        MonitorLevelStyle.entries.firstOrNull { it.name == text }?.let { settings.levelStyle = it }
+    }),
+)
+
+private const val MONITOR_PRESETS_KEY = "monitorPresets.v1"
+/** The live monitor's tool bar ranking, the same store `MonitorScreen` reads. */
+private const val TOOL_USAGE_KEY = "assistToolUsage.v1"
 
 /**
  * Photo toolset: exposure aids and the composition aids stills use. The video-only tools are the

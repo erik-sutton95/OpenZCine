@@ -971,6 +971,12 @@ class MainActivity : ComponentActivity() {
                         if (shellState.monitor != null) debugChromeEdit?.let { monitorOperatorSession?.beginEditing(it) }
                     }
                     DisposableEffect(monitorOperatorSession) { onDispose { monitorOperatorSession?.close() } }
+                    // Monitor presets over this monitor's owners (Settings > Display).
+                    val monitorPresets = remember(monitorOperatorSession, monitorAssist) {
+                        if (monitorOperatorSession != null && monitorAssist != null)
+                            nikonMonitorPresets(applicationContext, monitorOperatorSession, monitorAssist, operatorSettings)
+                        else null
+                    }
                     val monitorState = monitored?.state?.collectAsState()?.value
                     val monitorProperties = monitored?.cameraProperties?.collectAsState()?.value
                     val monitorLinkHealth = remember(monitored) { AndroidLinkHealthMonitor() }
@@ -1171,6 +1177,7 @@ class MainActivity : ComponentActivity() {
                                 frameSource = demo?.second ?: uvcSource,
                                 assists = assist,
                                 operatorSettings = operatorSettings,
+                                monitorPresetsApplied = monitorPresets?.appliedCount ?: 0,
                                 lutLibrary = lutLibrary,
                                 frameioController = frameioController,
                                 // Media already owned this gate. Settings also
@@ -1320,6 +1327,7 @@ class MainActivity : ComponentActivity() {
                                         },
                                         assists = assist,
                                         operatorSession = operatorSession,
+                                        monitorPresets = monitorPresets,
                                         editsLiveView = true,
                                         settings = operatorSettings,
                                         mediaCacheStore = mediaCacheStore,
@@ -1482,6 +1490,9 @@ class MainActivity : ComponentActivity() {
                             cameraPresets = cameraPresets,
                             assists = standaloneAssist,
                             operatorSession = standaloneSession,
+                            monitorPresets = remember(standaloneSession) {
+                                nikonMonitorPresets(applicationContext, standaloneSession, standaloneAssist, operatorSettings)
+                            },
                             settings = operatorSettings,
                             mediaCacheStore = mediaCacheStore,
                             frameioController = frameioController,

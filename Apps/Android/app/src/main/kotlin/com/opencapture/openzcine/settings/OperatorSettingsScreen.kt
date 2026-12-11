@@ -184,6 +184,8 @@ internal fun OperatorSettingsScreen(
     liveStream: com.opencapture.opencine.cameracontrols.MonitorSettingsLiveStreamSource? = null,
     /** The Controls tab's camera presets card; `null` leaves it out. */
     cameraPresets: CameraSettingsPresetsModel? = null,
+    /** Monitor presets, first on the Display tab ([com.opencapture.openzcine.nikonMonitorPresets]). */
+    monitorPresets: com.opencapture.opencine.appkit.MonitorSetupPresetsModel? = null,
     onClose: () -> Unit,
 ) {
     val cameraProperties = if (session == null) null else session.cameraProperties.collectAsState().value
@@ -379,6 +381,7 @@ internal fun OperatorSettingsScreen(
         gyro = gyro,
         cameraPresets = cameraPresets,
         liveStream = liveStream,
+        monitorPresets = monitorPresets,
     )
     // Seeds the session once per requested landing tab, before the first frame draws.
     remember(operatorSession, initialTab) { initialTab?.also { operatorSession.settingsTab = it } }
