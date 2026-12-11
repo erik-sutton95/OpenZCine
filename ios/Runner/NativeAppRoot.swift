@@ -7128,7 +7128,8 @@ final class NativeAppModel {
         let host = cameraHost.trimmingCharacters(in: .whitespacesAndNewlines)
         if let ssid, !ssid.isEmpty, !recoveryRejoinSpent {
             recoveryRejoinSpent = true
-            logConnection("recovery: phone left the camera network, rejoining \(ssid) (once per episode)")
+            logConnection(
+                "recovery: phone left the camera network, rejoining \(ssid) (once per episode)")
             let rejoin = cameraNetworkRejoinOperation()
             let reachable = cameraAccessPointReadinessWait(timeout: 20)
             return {
