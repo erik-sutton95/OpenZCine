@@ -1384,6 +1384,8 @@ struct OperatorSettingsPanel: View {
                 MonitorSettingsToggle(
                     value: Binding(get: { model.showRawVideo }, set: { model.showRawVideo = $0 }),
                     help: MonitorSettingsToggle.rawVideoHelp))
+            // S13-001: System Default or a language the app ships, from the next launch.
+            .withLanguage(MonitorSettingsLanguageSource(store: AppLanguageStore()))
     }
 
     private func settingsFeedback() {
