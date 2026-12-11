@@ -1682,3 +1682,113 @@ struct AutoUSBConnectTests {
         #expect(USBAutoConnectPolicy.attachedHandledHosts(handled, cameras: []).isEmpty)
     }
 }
+
+/// The camera's network after iOS drifts away and on Disconnect (#481): a recovering camera
+/// access-point session rejoins once per episode; Disconnect hands the phone back.
+@MainActor
+@Suite("Camera network rejoin and leave")
+struct CameraNetworkRejoinTests {
+    private static let ssid = "NIKON_ZR_DRIFT"
+
+    @MainActor
+    private final class Recorded {
+        var rejoins: [String] = []
+        var dials: [String] = []
+        var leaves: [String] = []
+        var joins = 0
+    }
+
+    /// A monitor whose session was declared on the camera's access point, with the phone now on
+    /// another network and every network action recorded instead of performed.
+    private func model(host: String, path: CameraPath, recorded: Recorded) -> NativeAppModel {
+        NativeCameraConnectionStore.shared.upsertSavedCamera(
+            host: host, displayName: "SIMULATED ZR", transport: "Wi-Fi",
+            onCameraAccessPoint: path.kind == .cameraAccessPoint, path: path)
+        let model = NativeAppModel()
+        model.savedCameras = NativeCameraConnectionStore.shared.savedCameras()
+        model.connectedWiFiSSID = "SIMULATED home Wi-Fi"
+        model.cameraHost = host
+        model.isMonitorPresented = true
+        model.debugDeclareSessionPath(path)
+        model.cameraNetworkJoinPeers = .init(
+            join: { _ in recorded.joins += 1 }, isAlive: { _ in true },
+            dial: { recorded.dials.append($0) },
+            rejoin: { recorded.rejoins.append($0) },
+            leave: { recorded.leaves.append($0) })
+        return model
+    }
+
+    private static func until(_ condition: @MainActor () -> Bool) async -> Bool {
+        for _ in 0..<1000 where !condition() {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return condition()
+    }
+
+    @Test("A recovering camera Wi-Fi session rejoins the camera's network once per episode")
+    func recoveryRejoinsOncePerEpisode() async throws {
+        let recorded = Recorded()
+        let host = "192.0.2.231"
+        let model = model(host: host, path: .cameraAccessPoint(ssid: Self.ssid), recorded: recorded)
+        defer {
+            model.exitMonitorToOperatorMenu()
+            NativeCameraConnectionStore.shared.forgetPairing(host: host)
+        }
+
+        model.debugSimulateTransportDetach()
+        let retried = await Self.until { recorded.dials.count >= 2 }
+        try #require(retried, "recovery must keep dialling after its first attempt")
+
+        #expect(recorded.rejoins == [Self.ssid], "one genuine rejoin for the episode, no more")
+        #expect(recorded.joins == 0, "re-applying the installed configuration is no rejoin")
+        #expect(recorded.dials.allSatisfy { $0 == host })
+    }
+
+    @Test("A router session's recovery never touches the camera's network")
+    func routerRecoveryDoesNotRejoin() async throws {
+        let recorded = Recorded()
+        let host = "192.0.2.232"
+        let model = model(host: host, path: .infrastructure(networkName: nil), recorded: recorded)
+        defer {
+            model.exitMonitorToOperatorMenu()
+            NativeCameraConnectionStore.shared.forgetPairing(host: host)
+        }
+
+        model.debugSimulateTransportDetach()
+        let retried = await Self.until { recorded.dials.count >= 2 }
+        try #require(retried, "recovery must keep dialling after its first attempt")
+
+        #expect(recorded.rejoins.isEmpty)
+        #expect(recorded.joins == 0)
+    }
+
+    @Test("Disconnect hands the phone back from the camera's network")
+    func disconnectLeavesTheCameraNetwork() async throws {
+        let recorded = Recorded()
+        let host = "192.0.2.233"
+        let model = model(host: host, path: .cameraAccessPoint(ssid: Self.ssid), recorded: recorded)
+        defer { NativeCameraConnectionStore.shared.forgetPairing(host: host) }
+        model.debugSimulateTransportDetach()
+        try #require(await Self.until { model.sessionRecovery.isRecovering })
+
+        model.disconnect()
+
+        #expect(await Self.until { !recorded.leaves.isEmpty })
+        #expect(recorded.leaves == [Self.ssid])
+    }
+
+    @Test("Disconnecting a router session leaves the phone's network alone")
+    func routerDisconnectStaysOnTheNetwork() async throws {
+        let recorded = Recorded()
+        let host = "192.0.2.234"
+        let model = model(host: host, path: .infrastructure(networkName: nil), recorded: recorded)
+        defer { NativeCameraConnectionStore.shared.forgetPairing(host: host) }
+        model.debugSimulateTransportDetach()
+        try #require(await Self.until { model.sessionRecovery.isRecovering })
+
+        model.disconnect()
+        try? await Task.sleep(for: .milliseconds(300))
+
+        #expect(recorded.leaves.isEmpty)
+    }
+}

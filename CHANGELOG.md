@@ -234,6 +234,17 @@ All notable changes to this project are documented here. The format is based on
 - Android: plugging in a saved USB-C camera no longer connects it unless Auto USB Connect is on
   (it always did before), matching iOS.
 
+### Fixed: iOS rejoins the camera's Wi-Fi after drifting away, and leaves it on Disconnect
+
+- iOS: when the phone drifts off the camera's own Wi-Fi during a session (iOS settling on a
+  preferred network), the reconnect now joins the camera's network again, once per reconnect, with
+  the usual system Join prompt. Before, it re-applied a configuration iOS already had, which does
+  not move the phone, so the session never came back. Cancel on the prompt still stops the asking
+  (OpenCine #481).
+- iOS: Disconnect from a session on the camera's own Wi-Fi hands the phone back to its usual
+  network after the camera session closes, as Android already does. Joining the camera again shows
+  the iOS Join prompt (OpenCine #481).
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of
