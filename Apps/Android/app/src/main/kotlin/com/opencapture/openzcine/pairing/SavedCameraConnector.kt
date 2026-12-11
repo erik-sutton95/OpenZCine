@@ -81,7 +81,7 @@ internal fun CameraConnectionFailure?.reason(): ConnectionFailure.Reason =
         CameraConnectionFailure.NON_NUMERIC_HOST,
         -> ConnectionFailure.Reason.NotFound
         CameraConnectionFailure.BUSY -> ConnectionFailure.Reason.HeldElsewhere
-        CameraConnectionFailure.OTHER, null -> ConnectionFailure.Reason.Other
+        CameraConnectionFailure.OTHER, CameraConnectionFailure.CAMERA_RECORDING, null -> ConnectionFailure.Reason.Other
     }
 
 /**
