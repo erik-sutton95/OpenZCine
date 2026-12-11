@@ -206,6 +206,14 @@ All notable changes to this project are documented here. The format is based on
   light panels and the false colour key back where they start, in both orientations.
 - A monitor preset keeps these switches and the size (OpenCine #473).
 
+### Added: the pairing code on the Confirm step
+
+- iOS and Android: while the app waits for the Confirm on the camera after a first pairing, the
+  card names the code the camera shows ("Check that Nikon ZR shows code 4821, then tap Confirm
+  there"), so the operator can check the request on the body is this phone's when two phones pair
+  on one set. The app still accepts the request itself; the Confirm on the camera stays the gate.
+  Without a code the line is unchanged (OpenCine #444).
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of

@@ -1202,9 +1202,13 @@ public fun PairingExperience(
             PairingPhase.Joining -> stringResource(R.string.conn_joining_detail)
             PairingPhase.Handshaking -> stringResource(R.string.conn_handshaking_detail, deviceName)
             is PairingPhase.Pairing -> stringResource(R.string.conn_pairing_detail, deviceName)
-            // The app auto-accepts the pairing request, so the camera's PIN is never something
-            // the operator has to enter (iOS omits it too).
-            is PairingPhase.ConfirmOnCamera -> stringResource(R.string.conn_confirm_detail, deviceName)
+            // The app auto-accepts the pairing request, so the camera's code is never something
+            // the operator enters; it is shown so they can check the request on the body is this
+            // phone's when two phones pair on one set (#444, iOS shows it too).
+            is PairingPhase.ConfirmOnCamera ->
+                active.pin?.trim()?.takeIf { it.isNotEmpty() }
+                    ?.let { stringResource(R.string.conn_confirm_code_detail, deviceName, it) }
+                    ?: stringResource(R.string.conn_confirm_detail, deviceName)
             PairingPhase.Reconnecting -> stringResource(R.string.conn_reconnecting_detail, deviceName)
             is PairingPhase.Error -> active.message
         }
