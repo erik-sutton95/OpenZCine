@@ -67,6 +67,23 @@ enum LUTCubeCache {
         return cube
     }
 
+    /// The cache key of a look with Match Exposure before it. It carries the base look's revision,
+    /// so re-importing a stored cube also retires its compensated copies.
+    static func key(for selection: LUTSelection, exposure: LUTInputExposure?) -> String {
+        guard let exposure else { return selection.cacheKey }
+        return versionedKey(forKey: selection.cacheKey) + exposure.cacheSuffix
+    }
+
+    /// A look's cube with Match Exposure before it, built once from the cached base cube.
+    static func cube(
+        for selection: LUTSelection, exposure: LUTInputExposure?, _ make: () -> CubeLUT?
+    ) -> CubeLUT? {
+        guard let exposure else { return cube(forKey: selection.cacheKey, make) }
+        return cube(forKey: key(for: selection, exposure: exposure)) {
+            cube(forKey: selection.cacheKey, make).map(exposure.apply)
+        }
+    }
+
     /// Builds every built-in look's cube into the cache. Safe to call off the main actor (the cube
     /// math is pure) so the first scroll onto a log look doesn't hitch.
     static func prewarmBuiltIns() {
@@ -81,6 +98,8 @@ enum LUTCubeCache {
 /// frame; `isIdentity` lets the renderer skip Core Image entirely when nothing is on.
 struct LiveImageEffects: Equatable, Sendable {
     var lut: LUTSelection?
+    /// Match Exposure (#448): the pull before `lut`. Nil at 0.0 and whenever there is no LUT.
+    var lutExposure: LUTInputExposure?
     var falseColor: FalseColorSettings?
     var peaking: PeakingSettings?
     var zebra: ZebraSettings?
@@ -95,6 +114,28 @@ struct LiveImageEffects: Equatable, Sendable {
     var isIdentity: Bool {
         lut == nil && falseColor == nil && peaking == nil && zebra == nil
             && blockSmoothing == nil && blockDither == nil
+    }
+}
+
+/// Match Exposure (S02-015): input-referred stops applied before the creative cube, in the
+/// recording curve's linear light, so ETTR footage lands on the cube's mid-grey. The shared core
+/// owns the range, the snap and the remap (`LUTExposureCompensation`); the camera EV is untouched.
+struct LUTInputExposure: Equatable, Sendable {
+    var stops: Double
+    var transfer: MonitorTransfer
+
+    /// The operator's pull for a look, or nil when it changes nothing.
+    init?(stops: Double, transfer: MonitorTransfer) {
+        let snapped = LUTExposureCompensation.snap(stops)
+        guard snapped != 0 else { return nil }
+        self.stops = snapped
+        self.transfer = transfer
+    }
+
+    var cacheSuffix: String { "@ev\(stops):\(transfer.rawValue)" }
+
+    func apply(_ cube: CubeLUT) -> CubeLUT {
+        cube.compensatingExposure(stops: stops, transfer: transfer)
     }
 }
 
@@ -229,8 +270,10 @@ extension NativeAppModel {
         for visible: Set<MonitorAssistTool>, mapping: ExposureSignalMapping,
         photographyPreview: Bool
     ) -> LiveImageEffects {
-        LiveImageEffects(
-            lut: LUTResolution.active(visibleTools: visible, selected: effectiveLUTSelection),
+        let lut = LUTResolution.active(visibleTools: visible, selected: effectiveLUTSelection)
+        return LiveImageEffects(
+            lut: lut,
+            lutExposure: lut == nil ? nil : lutInputExposure(mapping: mapping),
             falseColor: visible.contains(.falseColor)
                 ? FalseColorSettings(
                     scale: assist.falseColorScale.nikonScale,
@@ -344,13 +387,25 @@ extension NativeAppModel {
         return (packed.size, packed.rgba)
     }
 
-    /// The operator's LUT when the LUT tool is on, keyed by its stored revision.
-    func armedLUT(visibleTools: Set<MonitorAssistTool>) -> (key: String, cube: CubeLUT)? {
+    /// Match Exposure (#448) for a look read on `mapping`'s curve: the operator's pull, or nil.
+    func lutInputExposure(mapping: ExposureSignalMapping) -> LUTInputExposure? {
+        LUTInputExposure(stops: assist.lutExposureStops, transfer: mapping.curve.monitorTransfer)
+    }
+
+    /// The operator's LUT when the LUT tool is on, with Match Exposure before it, keyed by its
+    /// stored revision and the pull. `playback` reads the playback signal's curve.
+    func armedLUT(visibleTools: Set<MonitorAssistTool>, playback: Bool) -> (
+        key: String, cube: CubeLUT
+    )? {
         guard
             let selection = LUTResolution.active(
-                visibleTools: visibleTools, selected: effectiveLUTSelection),
+                visibleTools: visibleTools, selected: effectiveLUTSelection)
+        else { return nil }
+        let exposure = lutInputExposure(
+            mapping: playback ? playbackExposureSignalMapping : exposureSignalMapping)
+        guard
             let cube = LUTCubeCache.cube(
-                forKey: selection.cacheKey,
+                for: selection, exposure: exposure,
                 {
                     switch selection {
                     case .builtIn(let look): return look.cube()
@@ -359,7 +414,10 @@ extension NativeAppModel {
                     }
                 })
         else { return nil }
-        return (LUTCubeCache.versionedKey(forKey: selection.cacheKey), cube)
+        return (
+            LUTCubeCache.versionedKey(
+                forKey: LUTCubeCache.key(for: selection, exposure: exposure)), cube
+        )
     }
 
     func clearScopeAssist() {
@@ -445,7 +503,12 @@ final class LiveFrameProcessor {
         var graph = MonitorUIImageGraph()
         let split = effects.splitComparison.map { $0 == .vertical }
         let grade = effects.lut.map { lut in
-            request(key: lut.cacheKey) { self.cube(for: lut) }
+            let exposure = effects.lutExposure
+            return request(key: LUTCubeCache.key(for: lut, exposure: exposure)) {
+                guard let exposure else { return self.cube(for: lut) }
+                return LUTCubeCache.cube(forKey: lut.cacheKey) { self.cube(for: lut) }
+                    .map(exposure.apply)
+            }
         }
         if let falseColor = effects.falseColor, falseColor.scale == .limits {
             let mappingKey =

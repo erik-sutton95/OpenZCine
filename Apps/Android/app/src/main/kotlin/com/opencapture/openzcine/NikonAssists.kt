@@ -193,9 +193,11 @@ internal fun nikonLiveRenderedTools(
 }
 
 /** What the GPU chain bakes for one visibility predicate (live or playback). */
-internal fun NikonAssists.feedEffects(visible: (MonitorAssistTool) -> Boolean): FeedEffects =
-    FeedEffects(
-        lut = effectiveLut.takeIf { visible(MonitorAssistTool.LUT) },
+internal fun NikonAssists.feedEffects(visible: (MonitorAssistTool) -> Boolean): FeedEffects {
+    val lut = effectiveLut.takeIf { visible(MonitorAssistTool.LUT) }
+    return FeedEffects(
+        lut = lut,
+        lutExposureStops = if (lut == null) 0.0 else shared.lutExposureStops,
         falseColor = shared.falseColorScale.feedScale.takeIf { visible(MonitorAssistTool.FALSE) },
         falseColorRec709 = shared.falseColorRec709,
         peaking = visible(MonitorAssistTool.PEAK),
@@ -205,6 +207,7 @@ internal fun NikonAssists.feedEffects(visible: (MonitorAssistTool) -> Boolean): 
             else if (shared.splitVertical) FeedSplitOrientation.VERTICAL
             else FeedSplitOrientation.HORIZONTAL,
     )
+}
 
 /** Canonical shared scale order; the native renderer supplies camera calibration. */
 internal val nikonFalseColorScales = MonitorFalseColorSelection.entries
@@ -487,8 +490,11 @@ private class LegacyNikonAssists(
                 MonitorAssistTool.MIRROR.takeIf { on("assist.local.mirror.v1") },
             )
         val audio = listOfNotNull(MonitorAssistTool.AUDIO.takeIf { assist["audioMeters"] == true })
-        // LUT starts off: this camera's looks are explicit transforms, never an automatic one.
-        state.syncVisible((effectTools(assist) + scopeTools(assist) + audio + framing).toSet())
+        // An operator's saved effect list decides the LUT too; with none (a fresh install) only the
+        // LUT preview starts on, so a log body's first picture is graded (S02-001, #448; iOS
+        // `migrateNikonAssists`). It follows the recording, so SDR and HLG stay ungraded (#426).
+        val effects = if ("tokens" in assist) effectTools(assist) else listOf(MonitorAssistTool.LUT)
+        state.syncVisible((effects + scopeTools(assist) + audio + framing).toSet())
         ScopeKind.parseTokens(assist["scopeActivationOrder"] as? String).orEmpty()
             .forEach { state.bringToFront(it.assistTool) }
         (assist["fcScale"] as? String)?.let(FeedFalseColorScale::fromId)?.let { state.falseColorScale = it.sharedScale }
