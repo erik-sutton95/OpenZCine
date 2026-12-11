@@ -262,6 +262,10 @@ internal fun monitorCaptureSettings(
     isoAuto: Boolean? = null,
     /** Exposure program mode (M/P/A/S/…); Auto Off / manual ISO only in M. */
     exposureMode: String? = null,
+    /** The movie ISO values the body lists for the codec; empty until read (OpenCine #433). */
+    isoOptions: List<String> = emptyList(),
+    /** The body's model name; only a ZR's ISO drum marks native bases. */
+    cameraName: String? = null,
 ): List<MonitorCaptureSettingPresentation> {
     val primary = dashboard.tiles.associateBy(CommandTilePresentation::kind)
     val focus =
@@ -356,6 +360,8 @@ internal fun monitorCaptureSettings(
             isoAuto = isoAuto,
             exposureMode = exposureMode,
             strings = strings,
+            isoOptions = isoOptions,
+            cameraName = cameraName,
         )
     val shutterPresentation =
         shutterPickerPresentation(
@@ -794,10 +800,12 @@ internal fun shutterPickerPresentation(
  * Projects the ISO capture-bar picker from [IsoPickerPolicy] (iOS
  * `ISOPickerPolicy` / `PickerPanel`).
  *
- * - R3D NE: Low Base / High Base tabs with full ladders + base-ISO activate.
- * - Other codecs: Auto On / Auto Off tabs + unified drum (exit auto by picking ISO).
+ * - R3D NE: Low Base / High Base tabs + base-ISO activate; the active circuit's list fills its
+ *   own tab, the circuit ladder the other.
+ * - Other codecs: Auto On / Auto Off tabs + one drum (exit auto by picking ISO).
  * - Auto Off / manual drum only when [exposureMode] is **M**.
- * Options always come from the policy (not a partial camera enum).
+ * The drum is the body's own list for the codec ([isoOptions]), with the policy ladders while it
+ * lists none (OpenCine #433); only a ZR ([cameraName]) marks native bases.
  */
 internal fun isoPickerPresentation(
     isoTile: CommandTilePresentation?,
@@ -806,6 +814,8 @@ internal fun isoPickerPresentation(
     isoAuto: Boolean?,
     exposureMode: String?,
     strings: PhoneStringResolver,
+    isoOptions: List<String> = emptyList(),
+    cameraName: String? = null,
 ): MonitorPickerPresentation? {
     // Prefer live ISO. Auto-mode tiles may read "A3200" / "Auto" — strip the Auto prefix for the drum.
     val live =
@@ -827,11 +837,13 @@ internal fun isoPickerPresentation(
     }
     val title = strings.resolve(R.string.camera_label_iso)
     val subtitle = IsoPickerPolicy.pickerSubtitle(codec, exposureMode)
-    val ladder = IsoPickerPolicy.unifiedOptions
-    // Inject Auto-driven values outside the fixed ladder (e.g. 51200).
+    // The body's list for a single-drum codec; R3D NE fills each circuit tab below.
+    val listed = isoOptions.takeIf { it.isNotEmpty() && !dual }
+    val ladder = listed ?: IsoPickerPolicy.unifiedOptions
+    // Inject Auto-driven values outside the list (e.g. 51200).
     val options =
         if (live != null && live !in ladder) {
-            IsoPickerPolicy.options(codec, 0, includingLiveISO = live)
+            IsoPickerPolicy.options(codec, 0, includingLiveISO = live, advertised = listed)
         } else {
             ladder
         }
@@ -846,6 +858,7 @@ internal fun isoPickerPresentation(
                         codec = codec,
                         modeIndex = 0,
                         includingLiveISO = live,
+                        advertised = listed,
                     )
                 MonitorPickerModePresentation(
                     label = mode.title,
@@ -877,7 +890,7 @@ internal fun isoPickerPresentation(
                     // immediately re-write the live Auto value (it may sit outside the
                     // manual ladder, e.g. 51200) — the operator picks a manual step next.
                     applyValueOnActivate = false,
-                    markedValues = IsoPickerPolicy.markedValues(codec, 0),
+                    markedValues = IsoPickerPolicy.markedValues(codec, 0, cameraName),
                 )
             }
         val cameraOwned =
@@ -891,7 +904,7 @@ internal fun isoPickerPresentation(
                 IsoPickerPolicy.autoISOModeIndex(codec, isoAuto, exposureMode),
             // Drum is camera-owned while Auto is on or (non-R3D) mode is not M.
             drumInteractionLocked = cameraOwned,
-            popup = isoPopup(title, subtitle, codec, live).copy(
+            popup = isoPopup(title, subtitle, codec, live, cameraName).copy(
                 circuitIndex = IsoPickerPolicy.autoISOModeIndex(codec, isoAuto, exposureMode),
                 autoIso = true, isoCameraOwned = cameraOwned,
                 allowsManualIso = IsoPickerPolicy.allowsManualISO(codec, exposureMode),
@@ -915,19 +928,22 @@ internal fun isoPickerPresentation(
                                 currentValue = current,
                                 options = options,
                             ),
-                        markedValues = IsoPickerPolicy.markedValues(codec, 0),
+                        markedValues = IsoPickerPolicy.markedValues(codec, 0, cameraName),
                     ),
                 ),
-            popup = isoPopup(title, subtitle, codec, live),
+            popup = isoPopup(title, subtitle, codec, live, cameraName),
         )
     }
     val baseLabel = baseIsoTile?.value?.takeIf { it != "—" }
     val highBase = baseLabel.equals("High", ignoreCase = true)
     val modes =
         IsoPickerPolicy.pickerModes(codec).mapIndexed { index, mode ->
+            // The body lists only its active circuit; the other tab keeps its ladder.
+            val circuitOptions =
+                IsoPickerPolicy.options(codec, index, advertised = isoOptions.takeIf { it.isNotEmpty() })
             val circuitCurrent =
                 when {
-                    live != null && live in mode.options -> live
+                    live != null && live in circuitOptions -> live
                     else -> mode.base
                 }
             val baseValue = if (index == 0) "Low" else "High"
@@ -939,7 +955,7 @@ internal fun isoPickerPresentation(
                         title = title,
                         control = CameraControl.ISO,
                         currentValue = circuitCurrent,
-                        options = mode.options,
+                        options = circuitOptions,
                     ),
                 activateRequest =
                     CommandControlRequest(
@@ -948,7 +964,7 @@ internal fun isoPickerPresentation(
                         currentValue = baseValue,
                         options = listOf("Low", "High"),
                     ),
-                markedValues = IsoPickerPolicy.markedValues(codec, index),
+                markedValues = IsoPickerPolicy.markedValues(codec, index, cameraName),
             )
         }
     // R3D NE dual-base is always manual ISO (even in A/S/P) — never gate on exposure mode.
@@ -958,15 +974,17 @@ internal fun isoPickerPresentation(
         subtitle = subtitle,
         modes = modes,
         initialModeIndex = if (highBase) 1 else 0,
-        popup = isoPopup(title, subtitle, codec, live).copy(circuitIndex = if (highBase) 1 else 0, dualBaseIso = true),
+        popup = isoPopup(title, subtitle, codec, live, cameraName)
+            .copy(circuitIndex = if (highBase) 1 else 0, dualBaseIso = true),
     )
 }
 
-/** The movie ISO popup's facts every layout shares: the codec picks the ladders and marks. */
-private fun isoPopup(title: String, subtitle: String, codec: String, live: String?) = NikonCapturePopupState(
-    kind = NikonCapturePopupKind.ISO, title = title, subtitle = subtitle, modes = emptyList(),
-    codec = codec, liveIso = live?.toIntOrNull(),
-)
+/** The movie ISO popup's facts every layout shares: the codec and body pick the ladders and marks. */
+private fun isoPopup(title: String, subtitle: String, codec: String, live: String?, cameraName: String?) =
+    NikonCapturePopupState(
+        kind = NikonCapturePopupKind.ISO, title = title, subtitle = subtitle, modes = emptyList(),
+        codec = codec, cameraName = cameraName.orEmpty(), liveIso = live?.toIntOrNull(),
+    )
 
 /** The common capture setting this picker edits; null for a Nikon-only picker. */
 internal val MonitorPickerKind.commonSettingKey: SettingKey?

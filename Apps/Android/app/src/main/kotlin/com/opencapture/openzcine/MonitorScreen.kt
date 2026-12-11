@@ -682,6 +682,8 @@ internal fun MonitorScreen(
             effectiveShutterLocked,
             cameraProperties.isoAuto,
             cameraProperties.exposureMode,
+            cameraProperties.controlCapabilities.isoValues,
+            sessionState,
             relayedState,
         ) {
             monitorCaptureSettings(
@@ -690,6 +692,10 @@ internal fun MonitorScreen(
                 shutterLockedOnCamera = effectiveShutterLocked,
                 isoAuto = cameraProperties.isoAuto,
                 exposureMode = cameraProperties.exposureMode,
+                isoOptions = cameraProperties.controlCapabilities.options(CameraControl.ISO),
+                cameraName =
+                    (sessionState as? CameraSessionState.Connected)?.identity
+                        ?.let { it.model.ifBlank { it.name } },
             ).let { settings ->
                 // A watcher's strip shows the broadcaster's values (iOS `applyRelayState`);
                 // no local session ever fills these cells.

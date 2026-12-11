@@ -240,12 +240,16 @@ internal fun photographyCaptureSettings(
     // ISO — Auto hands sensitivity to the body (drum tracks its live pick,
     // locked); Manual writes the stills ladder, mode-aware (iOS stillISO).
     val liveISO = properties.iso?.toString()
+    // The body's own photo ISO list (OpenCine #433), the ladder while it lists none.
+    val isoLadder =
+        properties.controlCapabilities.options(CameraControl.STILL_ISO)
+            .ifEmpty { StillPickerLadders.ISO_OPTIONS }
     val isoOptions =
-        if (liveISO != null && liveISO !in StillPickerLadders.ISO_OPTIONS) {
-            (StillPickerLadders.ISO_OPTIONS + liveISO)
+        if (liveISO != null && liveISO !in isoLadder) {
+            (isoLadder + liveISO)
                 .sortedBy { it.toLongOrNull() ?: Long.MAX_VALUE }
         } else {
-            StillPickerLadders.ISO_OPTIONS
+            isoLadder
         }
     val isoCurrent = liveISO?.takeIf { it in isoOptions }.orEmpty()
     val allowsManualISO = StillPickerPolicy.allowsManualISO(exposureMode)

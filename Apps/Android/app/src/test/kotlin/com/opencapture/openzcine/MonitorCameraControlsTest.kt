@@ -545,6 +545,55 @@ class MonitorCameraControlsTest {
         assertEquals(true, aperture.picker?.drumInteractionLocked)
     }
 
+    /** OpenCine #433: the drum is the body's own list, and only a ZR marks its native bases. */
+    @Test
+    fun `the ISO drum is the body's list and only a ZR marks native bases`() {
+        val dashboard =
+            dashboard(
+                cameraSnapshot().copy(
+                    codec = "H.265",
+                    codecSelection = "H.265",
+                    exposureMode = "M",
+                    isoAuto = false,
+                ),
+            )
+        val listed = listOf("64", "800", "102400")
+        fun iso(cameraName: String?) =
+            monitorCaptureSettings(
+                    dashboard,
+                    strings,
+                    isoAuto = false,
+                    exposureMode = "M",
+                    isoOptions = listed,
+                    cameraName = cameraName,
+                )
+                .first { it.kind == MonitorPickerKind.ISO }
+                .picker!!
+        val z9 = iso("Z 9")
+        assertEquals(listed, z9.modes[1].request.options)
+        assertTrue(z9.modes.all { it.markedValues.isEmpty() })
+        assertEquals(listed, videoLadderPresentation(z9).tabs[1].ladder.values)
+        assertTrue(videoLadderPresentation(z9).tabs.all { it.ladder.marked.isEmpty() })
+        val zr = iso("ZR")
+        assertEquals(setOf("800", "6400"), zr.modes[1].markedValues)
+        assertEquals(setOf("800", "6400"), videoLadderPresentation(zr).tabs[1].ladder.marked)
+    }
+
+    /** OpenCine #433: in R3D NE the active circuit's list fills its own tab only. */
+    @Test
+    fun `an R3D NE circuit list fills its own tab only`() {
+        val dashboard =
+            dashboard(cameraSnapshot().copy(codec = "R3D NE", codecSelection = "R3D NE", iso = 6400))
+        val high = listOf("1600", "1800", "2000", "6400", "25600")
+        val iso =
+            monitorCaptureSettings(dashboard, strings, isoOptions = high, cameraName = "ZR")
+                .first { it.kind == MonitorPickerKind.ISO }
+                .picker!!
+        assertEquals(IsoPickerPolicy.lowBaseOptions, iso.modes[0].request.options)
+        assertEquals(high, iso.modes[1].request.options)
+        assertEquals(high, videoLadderPresentation(iso).tabs[1].ladder.values)
+    }
+
     @Test
     fun `R3D NE dual base ISO stays manual in aperture priority`() {
         val dashboard =
