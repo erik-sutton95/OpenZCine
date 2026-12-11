@@ -17,6 +17,8 @@ internal class NikonAppGalleryProjection(
     today: LocalDate = LocalDate.now(),
     libraryKey: (NikonMediaClipRecord) -> String = { it.libraryKey(cameraID) },
     private val ownerOf: (NikonMediaClipRecord) -> String = { cameraID },
+    /** The tether session scope's lower bound (#439); null lists every capture. */
+    capturedSince: String? = null,
 ) {
     private val input = clips.map { clip ->
         val key = libraryKey(clip)
@@ -33,9 +35,14 @@ internal class NikonAppGalleryProjection(
             resolutions = filters.resolutions.mapTo(linkedSetOf()) { it.title },
             photoSizes = filters.photoSizes.mapTo(linkedSetOf()) { it.title },
             dateWindow = filters.dateWindow?.title, storage = filters.storageId?.toString(),
-            requireLocal = false, selectionScope = MonitorMediaProjectionSelectionScope.ALL_SURVIVORS), policy)
+            requireLocal = false, selectionScope = MonitorMediaProjectionSelectionScope.ALL_SURVIVORS,
+            capturedSince = capturedSince), policy)
     val displayedClips get() = result.displayIDs.mapNotNull(byID::get)
     val gridClips get() = result.gridIDs.mapNotNull(byID::get)
+    /** The whole listing as Follow Latest reads it, in this pass's identities. */
+    val followListing get() = input.map { MonitorMediaFollowLatest.Entry(it.id, MonitorMediaCaptureStamp.normalized(it.clip.captureDate)) }
+    /** The library key of one of this pass's identities. */
+    fun libraryKey(id: MediaAssetID): String? = keysByID[id]
     val filterOptions get() = MediaFilterOptions(
         formats = result.offered.formats.mapNotNull { key -> MediaFormatFilter.entries.firstOrNull { it.title == key } },
         resolutions = result.offered.resolutions.mapNotNull { key -> MediaResolutionFilter.entries.firstOrNull { it.title == key } },

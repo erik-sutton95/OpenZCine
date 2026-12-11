@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.setValue
 import com.opencapture.opencine.appkit.*
@@ -221,6 +222,10 @@ internal fun MediaBrowseScreen(
     onRatingDiagnostic: (AndroidDiagnosticEvent) -> Unit = {},
     /** Opt-in continuity reference: playback offers "Use as reference" when set. */
     referenceStore: com.opencapture.opencine.appkitnative.MonitorReferenceStore? = null,
+    /** Tether session scope and Follow Latest (#439); null offers no SESSION row. */
+    tetherReview: MediaTetherReview? = null,
+    /** One element per object the camera announces (ObjectAdded): an open camera gallery relists. */
+    cameraCaptures: kotlinx.coroutines.flow.Flow<Unit>? = null,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -434,13 +439,16 @@ internal fun MediaBrowseScreen(
         libraryState.records.filter { it.favorite }.mapTo(linkedSetOf()) { it.payload.clip.libraryKey(it.payload.bucket) }
     }
     // A captured neutral pass supplies options, sorted survivors and grid representatives together.
+    val sessionBucket = cameraID.takeIf { librarySource == MediaLibrarySource.CAMERA }
+    val capturedSince = sessionBucket?.let { tetherReview?.capturedSince(it) }
     val projection = remember(loadedClips, libraryState.category, favorites, cameraID,
-        libraryState.sort, filters, offlineClipOwners, libraryState.records) {
+        libraryState.sort, filters, offlineClipOwners, libraryState.records, capturedSince) {
         val actualIDs = libraryState.records.associate {
             it.payload.clip.libraryKey(it.payload.bucket) to it.asset.id
         }
         NikonAppGalleryProjection(loadedClips, actualIDs, MediaLibraryCategory.valueOf(libraryState.category.name), favorites,
-            cameraID, libraryState.sort, filters, libraryKey = ::clipKey, ownerOf = ::ownerCameraID)
+            cameraID, libraryState.sort, filters, libraryKey = ::clipKey, ownerOf = ::ownerCameraID,
+            capturedSince = capturedSince)
     }
     val displayedClips = projection.displayedClips
     val filterOptions = projection.filterOptions
@@ -566,14 +574,45 @@ internal fun MediaBrowseScreen(
         library?.let { actual ->
             val host = remember(actual) { MonitorOperatorMediaHost(actual) }
             LaunchedEffect(host, autoPlay) { autoPlay?.let { if (host.open(it) || !actual.isCurrent(it.admission)) autoPlay = null } }
+            // Follow Latest (#439): each completed camera listing may hold a new capture to open,
+            // in place of whatever viewer is up.
+            val listingComplete = (state as? BrowseState.Loaded)?.isLoadingMore == false
+            LaunchedEffect(host, projection, listingComplete, effectiveCameraConnected) {
+                val bucket = sessionBucket ?: return@LaunchedEffect
+                val review = tetherReview ?: return@LaunchedEffect
+                if (!listingComplete || !effectiveCameraConnected) return@LaunchedEffect
+                val id = review.observe(bucket, projection.followListing, projection.result) ?: return@LaunchedEffect
+                val record = actual.state.value.records.firstOrNull { it.asset.id == id }
+                    ?: projection.libraryKey(id)?.let { key ->
+                        actual.state.value.records.firstOrNull { clipKey(it.payload.clip) == key }
+                    } ?: return@LaunchedEffect
+                if (record.facts.playbackEligible == false) return@LaunchedEffect
+                val kind = record.facts.presentationKind ?: record.asset.kind
+                val grid = projection.result.gridIDs
+                val byID = actual.state.value.records.associateBy { it.asset.id }
+                host.open(MonitorMediaGalleryOpen(record, grid.mapNotNull(byID::get).filter {
+                    it.facts.playbackEligible != false && (it.facts.presentationKind ?: it.asset.kind) == kind
+                }, actual.actionToken))
+            }
+            // An open camera gallery relists when the camera announces new objects (iOS
+            // `scheduleDebouncedGalleryRelist`): a burst collapses into one listing.
+            LaunchedEffect(actual, cameraCaptures, effectiveCameraConnected, librarySource) {
+                val captures = cameraCaptures ?: return@LaunchedEffect
+                if (!effectiveCameraConnected || librarySource != MediaLibrarySource.CAMERA) return@LaunchedEffect
+                @OptIn(kotlinx.coroutines.FlowPreview::class)
+                captures.debounce(800).collect {
+                    if (actual.state.value.browsing && actual.binding != null) actual.refresh()
+                }
+            }
             val sourcePresentation = MonitorMediaGalleryPresentation(
                 projection.result,
                 category = com.opencapture.opencine.vocabulary.MediaLibraryTab.valueOf(libraryState.category.name),
                 layout = libraryState.layout, thumbnailSize = libraryState.thumbnailSize,
                 sort = com.opencapture.opencine.vocabulary.MediaLibrarySort.valueOf(libraryState.sort.name),
-                activeFilterCount = filters.activeCount,
+                activeFilterCount = filters.activeCount + (if (capturedSince != null) 1 else 0),
                 filters = nikonGalleryFilters(filters, filterOptions,
-                    visibleStorageSlots.map { MonitorMediaFilterChoice(it.storageId.toString(), "SLOT ${it.slotNumber}") }),
+                    visibleStorageSlots.map { MonitorMediaFilterChoice(it.storageId.toString(), "SLOT ${it.slotNumber}") })
+                    .copy(session = sessionBucket?.let { tetherReview?.filter(it) }),
                 storage = mediaGalleryStorageValues(visibleStorageSlots, filters.storageId),
                 empty = when (val load = state) {
                     BrowseState.Loading -> MonitorMediaGalleryEmpty(
@@ -608,7 +647,12 @@ internal fun MediaBrowseScreen(
                         }
                     }, dismiss = { deliveryPopup = null; exitSelection() }),
                 presentation = sourcePresentation,
-                sourceFilter = { action -> updateFilters(filters.applying(action, filterOptions)) },
+                sourceFilter = { action ->
+                    val bucket = sessionBucket
+                    if (bucket == null || tetherReview?.apply(action, bucket) != true) {
+                        updateFilters(filters.applying(action, filterOptions))
+                    }
+                },
                 aspectRatio = { record -> mediaClipAspectRatio(record.payload) },
                 cell = { record, cell -> mediaClipCellPresentation(record.payload.clip, record.payload.bucket,
                     record.favorite, projection.hasRawSibling(record.payload.clip, ::clipKey),
@@ -810,6 +854,9 @@ internal fun MediaLibraryFilters.applying(action: MonitorMediaGalleryFilterActio
             ?.let { copy(dateWindow = it.takeUnless { it == dateWindow }) }
         is MonitorMediaGalleryFilterAction.Storage -> action.id.toLongOrNull()?.let(::togglingStorageSlot)
         MonitorMediaGalleryFilterAction.Reset -> MediaLibraryFilters()
+        // The SESSION row belongs to the tether review, not these filters.
+        is MonitorMediaGalleryFilterAction.SessionScope, MonitorMediaGalleryFilterAction.FollowLatest,
+        MonitorMediaGalleryFilterAction.NewSession -> null
     } ?: this
 }
 
