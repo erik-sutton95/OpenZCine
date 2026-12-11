@@ -16481,6 +16481,12 @@ extension NativeAppModel {
     /// The header colour readout: the active codec's tone, nil while unknown.
     var movieToneReadout: String? { codecColorChoices.selectedColorChoice?.label }
 
+    /// The tone the body reports for the active codec (R3D NE: Log3G10), nil while unknown. The
+    /// exposure assists key their curve on it, so an SDR or HLG movie is not measured as N-Log.
+    var activeMovieTone: NikonMovieTone? {
+        activeCodecMode.flatMap { cameraPropertySnapshot.movieTone(forFileType: $0.raw) }
+    }
+
     /// Selects an offered tone for the active codec through the safe-point write queue.
     func applyMovieTone(_ label: String) {
         let choices = codecColorChoices
