@@ -124,21 +124,23 @@ internal val MonitorPickerKind.readoutTile: MonitorReadoutTile?
         MonitorPickerKind.PROFILE -> MonitorReadoutTile.PICTURE_CONTROL
         MonitorPickerKind.SIZE -> MonitorReadoutTile.IMAGE_AREA
         MonitorPickerKind.QUALITY -> MonitorReadoutTile.PHOTO_QUALITY
+        MonitorPickerKind.EV -> MonitorReadoutTile.EXPOSURE_COMPENSATION
         MonitorPickerKind.RESOLUTION, MonitorPickerKind.CODEC -> null
     }
 
 /** The tiles the movie strip shows, in its order ([monitorCaptureSettings]). iOS: `CameraPicker.videoReadoutTiles`. */
 internal val NIKON_VIDEO_READOUT_TILES: List<MonitorReadoutTile> = listOf(MonitorReadoutTile.ISO,
-    MonitorReadoutTile.SHUTTER, MonitorReadoutTile.APERTURE, MonitorReadoutTile.WHITE_BALANCE, MonitorReadoutTile.FOCUS)
+    MonitorReadoutTile.SHUTTER, MonitorReadoutTile.APERTURE, MonitorReadoutTile.EXPOSURE_COMPENSATION,
+    MonitorReadoutTile.WHITE_BALANCE, MonitorReadoutTile.FOCUS)
 
 /**
  * The tiles the photo strip shows ([photographyCaptureSettings]; the photo timer rides in DRIVE), then the
  * image area and quality chips of the photo status row. iOS: `CameraPicker.photoReadoutTiles`.
  */
 internal val NIKON_PHOTO_READOUT_TILES: List<MonitorReadoutTile> = listOf(MonitorReadoutTile.MODE,
-    MonitorReadoutTile.ISO, MonitorReadoutTile.SHUTTER, MonitorReadoutTile.APERTURE, MonitorReadoutTile.RELEASE_MODE,
-    MonitorReadoutTile.FOCUS, MonitorReadoutTile.WHITE_BALANCE, MonitorReadoutTile.METERING,
-    MonitorReadoutTile.PICTURE_CONTROL, MonitorReadoutTile.IMAGE_AREA, MonitorReadoutTile.PHOTO_QUALITY)
+    MonitorReadoutTile.ISO, MonitorReadoutTile.SHUTTER, MonitorReadoutTile.APERTURE,
+    MonitorReadoutTile.EXPOSURE_COMPENSATION, MonitorReadoutTile.RELEASE_MODE, MonitorReadoutTile.FOCUS,
+    MonitorReadoutTile.WHITE_BALANCE, MonitorReadoutTile.METERING, MonitorReadoutTile.PICTURE_CONTROL, MonitorReadoutTile.IMAGE_AREA, MonitorReadoutTile.PHOTO_QUALITY)
 
 internal val MonitorPickerKind.captureGroup: com.opencapture.monitorui.MonitorCaptureReadoutGroup
     get() = when (this) {

@@ -16215,7 +16215,7 @@ enum CameraPicker: String, CaseIterable, Identifiable {
 
     /// The shared readout tile this picker's value shows as, for the operator's show or hide
     /// switches. Resolution and codec are video status chips (the Format and Codec sections), and
-    /// stabilization and audio never show in the strip.
+    /// stabilization, audio and timecode never show in the strip.
     var readoutTile: MonitorReadoutTile? {
         switch self {
         case .mode, .stillMode: .mode
@@ -16229,19 +16229,21 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         case .stillPicture: .pictureControl
         case .stillSize: .imageArea
         case .stillQuality: .photoQuality
-        case .resolution, .codec, .stabilization, .audio: nil
+        case .ev, .stillEV: .exposureCompensation
+        case .resolution, .codec, .stabilization, .audio, .timecode: nil
         }
     }
 
-    /// The tiles the movie strip shows, in its order (`CameraDisplayState.values`).
+    /// The tiles the movie strip shows, in its order (`CameraDisplayState.values`), with EV
+    /// after IRIS once the body reports it (`videoStripValues`).
     static let videoReadoutTiles: [MonitorReadoutTile] = [
-        .iso, .shutter, .aperture, .whiteBalance, .focus,
+        .iso, .shutter, .aperture, .exposureCompensation, .whiteBalance, .focus,
     ]
     /// The tiles the photo strip shows (`photographyCaptureValues`), then the image area and
     /// quality chips of the photo status row.
     static let photoReadoutTiles: [MonitorReadoutTile] = [
-        .mode, .iso, .shutter, .aperture, .releaseMode, .focus, .whiteBalance, .metering,
-        .pictureControl, .imageArea, .photoQuality,
+        .mode, .iso, .shutter, .aperture, .exposureCompensation, .releaseMode, .focus,
+        .whiteBalance, .metering, .pictureControl, .imageArea, .photoQuality,
     ]
 
     var valueLabel: String {
