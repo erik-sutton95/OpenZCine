@@ -37,6 +37,12 @@ All notable changes to this project are documented here. The format is based on
   HI-RES switch turns the camera's Hi-Res Zoom on and off in standby, and a refused AF-area or
   electronic VR change says when Hi-Res Zoom is the reason. Hardware untested.
 
+### Fixed: removing a favourite keeps the star rating
+
+- iOS: removing a favourite no longer erases a clip's star rating on the camera card. The heart is
+  now a flag on the phone, as on Android: only the star control writes the rating, and a shot you
+  star still shows under Favorites. A RAW+JPEG pair stays one card with one heart (OpenCine #430).
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of
