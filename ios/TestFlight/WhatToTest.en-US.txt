@@ -3,6 +3,7 @@ New and changed
 - Live stream the monitor picture to YouTube, Twitch, Facebook, Instagram or your own server: Settings > Sharing > Live stream, then Go live under the timecode. Not yet tested on a real stream.
 - Multiview: watch, set and record up to four Z bodies on one screen. Tap the grid icon in Your cameras. Not yet tested on camera hardware.
 - Camera presets in Settings > Controls save and recall exposure and white balance. GUIDES add Action safe and Title safe, and the monitor lock also holds the screen rotation.
+- Photos: swipe sideways for the next or previous shot, zoom to 8x, and tap the info button for camera, lens and exposure. Clip details show the codec and bit rate.
 
 Fixes
 
@@ -17,3 +18,4 @@ What to test
 - Join two or more bodies to the phone's network, open Multiview, add them and record. Use Share Diagnostics if a tile drops.
 - On a Z 5, Z 6, Z 7 or Z 50, start and stop recording from the phone and from the camera: the record button should follow every time.
 - Save a camera preset, change those values on the camera, then recall it. Lock the monitor upside down and level the phone: the picture should stay put.
+- Open a photo from Media, swipe through a few shots and a burst, zoom in to 8x and open the info panel. Open a clip's details and check Codec and Bit rate.
