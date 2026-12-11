@@ -4,6 +4,7 @@ New and changed
 - Multiview: watch, set and record up to four Z bodies on one screen. Tap the grid icon in Your cameras. Not yet tested on camera hardware.
 - Camera presets in Settings > Controls save and recall exposure and white balance. GUIDES add Action safe and Title safe, and the monitor lock also holds the screen rotation.
 - Media: filter to this session's captures, and turn on Follow Latest to open each new shot as it lands. Not yet tested on camera hardware.
+- Media filters: one Date choice per shoot day, plus Shape and Rating (1+ to 5+, for shots you have rated in the app).
 
 Fixes
 
