@@ -6,8 +6,9 @@ description: AF area moves, tap focus styles, movie AF speed, AF and MF drives, 
 Part of the [Nikon ZR reference](../).
 Read the overview for firmware, survey scope and evidence levels.
 
-The ZR has no zoom or gimbal to drive. Its remote physical controls are the
-lens focus motor, the AF point, stabilization and the shutter. All of them share
+The ZR has no gimbal to drive, and zooms only with a power zoom lens or Hi-Res
+Zoom. Its remote physical controls are the lens focus motor, a power zoom lens,
+the AF point, stabilization and the shutter. All of them share
 the single serial PTP command channel with the live-view fetch, so every drive
 below is bounded in wall-clock time.
 
@@ -185,6 +186,34 @@ mode, where the spec says the picture is not magnified.
 
 The command monitor summarizes the first two as one stabilization readout.
 Stabilization behavior also varies with lens, recording mode and firmware.
+
+## Power zoom and Hi-Res Zoom
+
+`LensTypeML` (`0xD0E7`, UINT64 bitfield) describes the mounted lens; bit 8 set
+means a power zoom (PZ) lens. The monitor shows a W / T rocker only for such a
+lens, on a camera this phone drives: never in the demo or for a relay watcher.
+
+| Operation | Parameters | Use |
+| --- | --- | --- |
+| `PowerZoomDrive` `0x9464` | p1 `1` start / `0` stop, p2 `1` wide / `2` tele, p3 speed `0` to `10` | Hold to zoom |
+
+The rocker's speed uses the body menu's steps, -5 to +5 (p3 minus 5), default 0.
+Holding T or W starts the drive; the release sends the stop and then reads
+`FocalLength` (`0x5008`) once. The body answers OK whenever a PZ lens is
+mounted, whether or not the lens moved, so the focal length readout is the
+evidence. `Access_Denied` means no PZ lens, or pixel shift shooting. The stored
+position recall (p2 `3`) is not used.
+
+`HiResZoom` (`0x0001D033`, UINT8 `0` Off / `1` On) zooms by cropping the
+sensor's surplus resolution. The HI-RES switch beside the rocker appears when
+the body reports the property, and switches in standby only. The body refuses
+it for some video formats and frame sizes. While it is on, the body refuses
+`MovieFocusMeteringMode` (`0xD1F8`, the AF-area mode) and `ElectronicVR`
+(`0xD314`) writes; the app names Hi-Res Zoom as the reason. Source: Nikon MTP
+spec.
+
+`[verify-on-HW]`: rocker feel and stop latency on a PZ lens, and which formats
+allow Hi-Res Zoom.
 
 ## Still release
 

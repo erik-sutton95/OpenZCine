@@ -30,6 +30,13 @@ All notable changes to this project are documented here. The format is based on
   picture. Punch is unavailable during a take, and REC first returns the camera to the whole
   picture (OpenCine #435). Not yet verified on hardware.
 
+### Added: Power zoom and Hi-Res Zoom
+
+- iOS and Android: with a power zoom lens on the camera, a W / T rocker beside REC drives the zoom
+  while held, at the body menu's speeds (-5 to +5). The release reads the focal length back. A
+  HI-RES switch turns the camera's Hi-Res Zoom on and off in standby, and a refused AF-area or
+  electronic VR change says when Hi-Res Zoom is the reason. Hardware untested.
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of
