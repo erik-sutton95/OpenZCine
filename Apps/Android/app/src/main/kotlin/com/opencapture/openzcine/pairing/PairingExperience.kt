@@ -9,6 +9,10 @@ import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import com.opencapture.opencine.appkit.CableSight
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1097,6 +1101,22 @@ public fun PairingExperience(
         flow = flow.retreat()
     }
 
+    // What the cable shows before any prompt (OpenCine #477): Android lists an attached USB device
+    // without asking, so the choose step opens on USB-C when a camera is plugged in. Listed again
+    // while the step shows, as the discover step does: some phones never deliver the attach
+    // broadcast. Listing asks for nothing; access is asked when the app opens the camera.
+    val attachedUsb = environment.usbCameraSource?.cameras?.collectAsState()?.value.orEmpty()
+    val chooseCable = PhoneLinksReading.cable(environment.usbCameraSource != null, attachedUsb)
+    if (flow.step == PairingStep.CHOOSE_PATH) {
+        LaunchedEffect(environment) {
+            val source = environment.usbCameraSource ?: return@LaunchedEffect
+            while (isActive) {
+                source.refresh()
+                delay(USB_DISCOVER_POLL_INTERVAL_MILLIS)
+            }
+        }
+    }
+
     // Discovery is deliberately transport-specific: hotspot discovery never
     // touches USB, USB enumeration never scans or joins a network, and HDMI
     // only ever asks CameraX whether a capture device is enumerated.
@@ -1357,6 +1377,7 @@ public fun PairingExperience(
                         }
                     } else when (flow.step) {
                         PairingStep.CHOOSE_PATH -> ChoosePathBody(
+                            cable = chooseCable,
                             onChoose = { path ->
                                 onDiagnosticPhase(diagnosticPhaseForPairingPath(path))
                                 flow = flow.choose(path)
@@ -1563,13 +1584,15 @@ private fun Modifier.paneCard(): Modifier =
         .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(11.dp))
 
 @Composable
-private fun ChoosePathBody(onChoose: (PairingPath) -> Unit) {
+private fun ChoosePathBody(cable: CableSight, onChoose: (PairingPath) -> Unit) {
     // iOS `transportCards`, stacked inside the step body's scroll. Cards group
     // several paths, so the operator picks a kind of connection first and the
-    // specific one second.
+    // specific one second. A camera on the cable opens Cable Link on USB-C
+    // (OpenCine #477); the operator still taps it.
+    val preselected = PairingPath.preselected(cable)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (card in PairingCard.entries) {
-            PathChoiceCard(card, onChoose, Modifier.fillMaxWidth())
+            PathChoiceCard(card, cable, preselected, onChoose, Modifier.fillMaxWidth())
         }
     }
 }
@@ -1578,12 +1601,14 @@ private fun ChoosePathBody(onChoose: (PairingPath) -> Unit) {
 @Composable
 private fun PathChoiceCard(
     card: PairingCard,
+    cable: CableSight,
+    preselected: PairingPath?,
     onChoose: (PairingPath) -> Unit,
     modifier: Modifier,
 ) {
     // A card with one option is a leaf — revealing a single choice would be a step for nothing.
     val single = card.options.singleOrNull()
-    var showsOptions by rememberSaveable(card) { mutableStateOf(false) }
+    var showsOptions by rememberSaveable(card, preselected) { mutableStateOf(preselected in card.options) }
     Column(
         modifier
             .paneCard()
@@ -1626,19 +1651,41 @@ private fun PathChoiceCard(
         if (showsOptions && single == null) {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 for (option in card.options) {
+                    val picked = option == preselected
                     Column(
                         Modifier.fillMaxWidth()
                             .clip(RoundedCornerShape(9.dp))
-                            .background(MonitorPalette.accent.copy(alpha = 0.08f))
+                            .background(MonitorPalette.accent.copy(alpha = if (picked) 0.18f else 0.08f))
+                            .then(
+                                if (picked) Modifier.border(1.dp, MonitorPalette.accent, RoundedCornerShape(9.dp)) else Modifier,
+                            )
                             .clickable { onChoose(option) }
                             .padding(horizontal = 11.dp, vertical = 9.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
-                            stringResource(PairingCopy.pathTitle(option)),
-                            color = MonitorPalette.text,
-                            style = MonitorTypography.text(12.5f, FontWeight.SemiBold),
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                stringResource(PairingCopy.pathTitle(option)),
+                                color = MonitorPalette.text,
+                                style = MonitorTypography.text(12.5f, FontWeight.SemiBold),
+                            )
+                            option.badge(cable)?.let { badge ->
+                                Text(
+                                    badge.uppercase(),
+                                    color = MonitorPalette.accent,
+                                    style = MonitorTypography.text(8.5f, FontWeight.Bold).copy(letterSpacing = 1.1.sp),
+                                    maxLines = 1,
+                                    modifier = Modifier.semantics { contentDescription = badge },
+                                )
+                            }
+                        }
+                        if (picked) {
+                            Text(
+                                stringResource(R.string.pairing_option_usb_attached),
+                                color = MonitorPalette.accent,
+                                style = MonitorTypography.text(9.5f, FontWeight.SemiBold),
+                            )
+                        }
                         Text(
                             stringResource(PairingCopy.optionCaption(option)),
                             color = MonitorPalette.muted,

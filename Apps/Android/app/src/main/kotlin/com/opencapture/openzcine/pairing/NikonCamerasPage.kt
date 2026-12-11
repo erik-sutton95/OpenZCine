@@ -169,7 +169,8 @@ private fun addSetupFlow(
         AddSetupNotice("networkName", stringResource(R.string.saved_setup_router_name_permission), stringResource(R.string.saved_setup_router_name_permission_action))
     } else null
     return AddSetupFlow(
-        chooser = stationSetupChooser(camera, routes, notice),
+        // Badges from what the cable shows before any prompt (OpenCine #477).
+        chooser = stationSetupChooser(camera, routes, notice, cable = PhoneLinksReading.cable(true, usbCameras)),
         onSelect = { option ->
             if (option.kind == RouteKind.CAMERA_ACCESS_POINT && !apKeyStored) {
                 done(null)

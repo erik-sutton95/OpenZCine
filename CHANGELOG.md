@@ -245,6 +245,17 @@ All notable changes to this project are documented here. The format is based on
   network after the camera session closes, as Android already does. Joining the camera again shows
   the iOS Join prompt (OpenCine #481).
 
+### Added: the Cameras page names what the phone sees, and pairing paths carry badges
+
+- iOS and Android: one line under the Cameras page header says what the phone can reach: a camera
+  on the cable, the Wi-Fi by name (Android needs the location permission for the name), the
+  hotspot, "Cellular only" or "No Wi-Fi", and on iPhone "Local Network off". Its dot turns amber
+  when nothing can reach a camera (OpenCine #477).
+- iOS and Android: on the first-pair guide and in Add setup, USB-C is marked "Best". Android also
+  marks Phone Hotspot "Suggested" when no camera is on the cable, and opens Cable Link with USB-C
+  highlighted when one is. iPhone cannot see a camera on the cable before its camera prompt, so it
+  shows "Best" on USB-C and leaves the choice open (OpenCine #477).
+
 ### Changed: a failed connect names its cause
 
 - iOS and Android: the failure card on the Cameras page is headed by what went wrong instead of

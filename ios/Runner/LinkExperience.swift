@@ -20,7 +20,8 @@ struct LinkExperience: View {
         let pages = model.shell.monitor == nil
         AppShell(
             model: model.shell, brand: ShellBrand(name: "OpenZCine", nearbyNote: "on this network"),
-            actions: actions, extraNearby: extraNearby, coverPresentation: .shell, prePage: prePage
+            actions: actions, extraNearby: extraNearby, phoneLinks: model.phoneLinks,
+            coverPresentation: .shell, prePage: prePage
         ) { _ in
             MonitorExperience()
         } page: { cover in

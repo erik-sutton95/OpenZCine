@@ -69,6 +69,7 @@
     <string name="pairing_option_phone_hotspot">Best wireless quality</string>
     <string name="pairing_option_router">A set router or house Wi-Fi</string>
     <string name="pairing_option_usb_c">Full camera control</string>
+    <string name="pairing_option_usb_attached">Camera on the cable</string>
     <string name="pairing_prepare_router_1">Join this phone to the set\'s network, if it isn\'t already.</string>
     <string name="pairing_prepare_router_2">On the camera: Network menu → Connect to computer → Network settings.</string>
     <string name="pairing_prepare_router_3">Create Profile → Search for Wi-Fi network → join that same network.</string>
