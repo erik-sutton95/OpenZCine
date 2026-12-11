@@ -1665,7 +1665,10 @@ struct OperatorSettingsPanel: View {
         return .init(
             identity: ObjectIdentifier(model), isCurrent: { [weak model] in model != nil },
             requiresInternetConsent: model.isOnCameraAccessPoint,
-            makeReport: { try await AppDiagnostics.shared.makeReport() },
+            makeReport: { [weak model] in
+                let scan = await model?.capabilityScanForDiagnostics()
+                return try await AppDiagnostics.shared.makeReport(capabilityScan: scan)
+            },
             prepareBrowser: { [weak model] admission in
                 guard let model else { return nil }
                 return await model.browserHandoff.prepare(
