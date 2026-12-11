@@ -625,9 +625,26 @@ struct NikonMonitorShell: View {
                 }
             })
     }
+    /// The accessory beside REC: the MF dial, the power zoom rocker for a PZ lens or a body with
+    /// Hi-Res Zoom, or both stacked (the rocker on top) when both apply. Like the dial, the rocker
+    /// waits for every panel to close: it absorbs touches.
+    static func focusDrive(_ model: NativeAppModel) -> AnyView? {
+        let rocker = (model.showsPowerZoom || model.showsHiResZoom) && model.activePanel == nil
+        switch (rocker, model.showsMFDriveScrub) {
+        case (true, true):
+            return AnyView(
+                VStack(spacing: 8) {
+                    PowerZoomRocker()
+                    MFDriveVerticalScrub()
+                })
+        case (true, false): return AnyView(PowerZoomRocker())
+        case (false, true): return AnyView(MFDriveVerticalScrub())
+        case (false, false): return nil
+        }
+    }
     private func bodyViews(_ layout: FieldMonitorLayout) -> MonitorOperatorBodyViews {
         .init(
-            focusDrive: model.showsMFDriveScrub ? AnyView(MFDriveVerticalScrub()) : nil,
+            focusDrive: Self.focusDrive(model),
             dashboard: AnyView(NikonCommandDashboard(layout: layout)),
             connection: connectionControl,
             comparison: LUTResolution.showsSplitComparisonKey(

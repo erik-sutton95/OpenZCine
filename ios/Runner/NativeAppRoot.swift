@@ -5871,6 +5871,8 @@ final class NativeAppModel {
         focusAFSettlePolls = 0
         // No exit path may leave a focus drive owning the command channel of a dead session.
         cancelManualFocusDrive()
+        // Nor a power zoom running: stop it while the session can still hear it.
+        stopPowerZoom()
         cameraApertures = []
         advertisedExposureOptions = [:]
         // Still-capture state must never survive a stream (re)start — a stale chained
@@ -9533,6 +9535,7 @@ final class NativeAppModel {
             || pending.write.property == .stillISOAutoControl
         let isFocusModeWrite = pending.write.property == .movieFocusMode
         let isFocusPunchWrite = pending.write.property == .liveViewZoomArea
+        let isHiResZoomWrite = pending.write.property == .hiResZoom
         let isShutterLockWrite = pending.write.property == .movieTVLockSetting
         var confirmed = false
         do {
@@ -9609,7 +9612,7 @@ final class NativeAppModel {
             syncFocusFromSnapshot()
             syncShutterLockFromSnapshot()
             // The camera accepted the change, so this control isn't locked (any more).
-            if !isShutterLockWrite {
+            if !isShutterLockWrite, !isHiResZoomWrite {
                 lockedControls.remove(pending.picker)
             }
             if let gyroRestore = pending.gyroRestore {
@@ -9642,6 +9645,8 @@ final class NativeAppModel {
                 connectionMessage = "AF speed applies \(when)."
             } else if pending.write.property == .movieAFTrackingSensitivity {
                 connectionMessage = "AF tracking sensitivity set to \(pending.value)."
+            } else if isHiResZoomWrite {
+                connectionMessage = "Hi-Res Zoom set to \(pending.value)."
             } else {
                 connectionMessage = "\(pending.picker.title) set to \(pending.value)."
             }
@@ -9753,6 +9758,30 @@ final class NativeAppModel {
                     return true
                 }
                 showMonitorNotice("The camera did not change Punch.")
+            } else if isHiResZoomWrite
+                || NikonHiResZoom.lockedReason(
+                    for: pending.write.property, hiResZoom: cameraPropertySnapshot.hiResZoom)
+                    != nil
+            {
+                // A body state, not a Control lock: Hi-Res Zoom refuses some formats, and while
+                // it is on the ZR keeps the AF-area mode and electronic VR. Re-read and explain.
+                let reason =
+                    isHiResZoomWrite
+                    ? NikonHiResZoom.refusedReason
+                    : NikonHiResZoom.lockedReason(
+                        for: pending.write.property, hiResZoom: cameraPropertySnapshot.hiResZoom)
+                if let actual = try? await session.readCameraProperty(pending.write.property) {
+                    guard cameraSession === session, connectionGeneration == sourceGeneration else {
+                        return true
+                    }
+                    applyCameraRead(pending.write.property, actual)
+                    publishCameraDisplayState()
+                    syncFocusFromSnapshot()
+                }
+                guard cameraSession === session, connectionGeneration == sourceGeneration else {
+                    return true
+                }
+                if let reason { showMonitorNotice(reason) }
             } else {
                 lockedControls.insert(pending.picker)
                 if let actual = try? await session.readCameraProperty(pending.write.property) {
@@ -11539,6 +11568,95 @@ final class NativeAppModel {
         mfDriveNearPulses = nil
         mfDriveInfinityPulses = nil
         mfDriveAtEnd = nil
+    }
+
+    // MARK: Power zoom and Hi-Res Zoom
+
+    /// The W / T drive speed, in the body menu's steps (-5 to +5, 0 the body default).
+    var powerZoomSpeed = NikonPowerZoom.defaultSpeed
+    /// The way the power zoom is held now, nil while released.
+    private(set) var powerZoomHeld: NikonPowerZoomDirection?
+    /// The last start or stop, so a quick press and release reach the camera in order.
+    @ObservationIgnored private var powerZoomTask: Task<Void, Never>?
+
+    /// Whether the W / T rocker belongs on the monitor: a camera session with a power zoom lens,
+    /// never the demo or a relay watcher, who see the picture but do not drive the lens.
+    nonisolated static func showsPowerZoom(
+        snapshot: PTPCameraPropertySnapshot, hasSession: Bool, isDemo: Bool, isRelay: Bool
+    ) -> Bool {
+        hasSession && !isDemo && !isRelay && snapshot.powerZoomLens == true
+    }
+
+    /// Whether the HI-RES switch belongs on the monitor: the body reports Hi-Res Zoom.
+    nonisolated static func showsHiResZoom(
+        snapshot: PTPCameraPropertySnapshot, hasSession: Bool, isDemo: Bool, isRelay: Bool
+    ) -> Bool {
+        hasSession && !isDemo && !isRelay && snapshot.hiResZoom != nil
+    }
+
+    var showsPowerZoom: Bool {
+        Self.showsPowerZoom(
+            snapshot: cameraPropertySnapshot, hasSession: cameraSession != nil,
+            isDemo: isDemoSession, isRelay: videoSource == .relay)
+    }
+
+    var showsHiResZoom: Bool {
+        Self.showsHiResZoom(
+            snapshot: cameraPropertySnapshot, hasSession: cameraSession != nil,
+            isDemo: isDemoSession, isRelay: videoSource == .relay)
+    }
+
+    /// Starts the power zoom while W or T is held. A second press the other way re-drives.
+    func startPowerZoom(_ direction: NikonPowerZoomDirection) {
+        guard showsPowerZoom, let session = cameraSession, powerZoomHeld != direction else {
+            return
+        }
+        powerZoomHeld = direction
+        let speed = powerZoomSpeed
+        let previous = powerZoomTask
+        powerZoomTask = Task { [weak self] in
+            await previous?.value
+            do {
+                try await session.powerZoom(direction, speed: speed)
+            } catch {
+                guard let self, self.cameraSession === session else { return }
+                if self.powerZoomHeld == direction { self.powerZoomHeld = nil }
+                self.showMonitorNotice("The camera did not start the power zoom.")
+            }
+        }
+    }
+
+    /// Stops the power zoom on release, then reads the focal length once: the poll skips the
+    /// lens during a take, and OK from the body is not proof that the lens moved.
+    func stopPowerZoom() {
+        guard powerZoomHeld != nil else { return }
+        powerZoomHeld = nil
+        guard let session = cameraSession else { return }
+        let speed = powerZoomSpeed
+        let previous = powerZoomTask
+        powerZoomTask = Task { [weak self] in
+            await previous?.value
+            try? await session.powerZoom(nil, speed: speed)
+            guard let data = try? await session.readCameraProperty(.focalLength),
+                let self, self.cameraSession === session
+            else { return }
+            self.applyCameraRead(.focalLength, data)
+            self.publishCameraDisplayState()
+        }
+    }
+
+    /// Switches Hi-Res Zoom, in standby only. The snapshot flips at once; the poll confirms it.
+    func toggleHiResZoom() {
+        if let reason = NikonHiResZoom.unavailableReason(isRecording: isRecording) {
+            showMonitorNotice(reason)
+            return
+        }
+        let label = NikonHiResZoom.toggled(cameraPropertySnapshot.hiResZoom)
+        guard showsHiResZoom, let write = NikonHiResZoom.write(label: label) else { return }
+        cameraPropertySnapshot = cameraPropertySnapshot.applying(
+            property: write.property, data: write.data)
+        enqueueCameraWrite(PendingCameraWrite(picker: .resolution, value: label, write: write))
+        drainPendingWritesIfIdle()
     }
 
     /// Drops an in-flight focus drive and everything queued behind it, freeing the camera command

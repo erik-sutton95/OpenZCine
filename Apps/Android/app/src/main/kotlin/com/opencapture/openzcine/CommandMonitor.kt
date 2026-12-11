@@ -975,6 +975,7 @@ internal fun cameraPropertyConfirmsSelection(
                 )
         CameraControl.VIBRATION_REDUCTION -> snapshot.vibrationReduction == label
         CameraControl.ELECTRONIC_VR -> snapshot.electronicVr == label
+        CameraControl.HI_RES_ZOOM -> snapshot.hiResZoom == label
         // Photo mode: the stills poll writes these properties into the same
         // snapshot readouts the photo strip renders.
         CameraControl.STILL_ISO -> snapshot.iso?.toString() == label
