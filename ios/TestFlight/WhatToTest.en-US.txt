@@ -4,7 +4,7 @@ New and changed
 - Camera presets (Settings > Controls) recall exposure and white balance, GUIDES add Action and Title safe, and the monitor lock holds rotation. Mode shows in every codec, leads the video strip (not in R3D NE) and locks during a take. A new EV chip after IRIS sets exposure compensation in the body's own steps.
 - Refused settings and takes say why (busy, this mode, locked, the camera dial, the card, zoomed in, a slow card): settings in amber, record problems in red; tap a grey tile to see why. A Zf or Z fc offers Remote Mode for dial values.
 - The LUT preview is on from a fresh install, and Exposure under the LUT comparison pulls the picture before the LUT. False colour and zebra take turns, zebra can stripe 18% grey (Mid grey), LIGHTS shows lamps, posts or both, the histogram shades safe crush, mid grey and clip, and scopes get Opacity, pinch to resize and double-tap to reset.
-- The red recording border is back, with a Recording Border switch in Settings > Display > Panel. A link lost mid-take says the camera is still rolling and reconnects after the take.
+- The red recording border is back, with Recording Border and Device Battery switches in Settings > Display > Panel. The tool tray adds AF (tap focus) and ROT (hold rotation); the LUT split divider drags; Low Power Mode slows only the scopes. A link lost mid-take says the camera is still rolling and reconnects after the take.
 
 Fixes
 
@@ -21,4 +21,4 @@ What to test
 - Go live over USB-C, a shared Wi-Fi network or the phone's hotspot (on the camera's own Wi-Fi it should say why it is off), and record in Multiview with two or more bodies.
 - Z 5, Z 6, Z 7 or Z 50: the record button should follow starts and stops from the camera, and a full or write-protected card should dim it with a reason in red. Z 9, Z 8, Z 6III, Z 5II or Zf: ISO should reach the lowest and Hi values. Zf or Z fc: ISO or shutter from the phone should offer Remote Mode. ZR: switch Mode in H.265 and R3D NE, and change EV in A.
 - Recall a preset after changing those values on the camera. With FALSE on, a grey card should read middle grey in SDR, HLG and N-Log, and a Mid grey zebra should stripe it. Bright N-Log with a matching Exposure pull should look normal on the monitor, in Media and on a live stream.
-- A red frame should surround the monitor during a take; Recording Border off hides it. Walk out of Wi-Fi range or leave the app mid-take: the camera should keep rolling, and the monitor should reconnect after the take.
+- A red frame should surround the monitor during a take; Recording Border off hides it. Walk out of Wi-Fi range or leave the app mid-take: the camera should keep rolling, and the monitor should reconnect after the take. Try the tray's AF and ROT chips, Device Battery and dragging the LUT split divider.

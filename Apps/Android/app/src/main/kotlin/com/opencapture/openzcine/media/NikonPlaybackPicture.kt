@@ -57,6 +57,7 @@ import com.opencapture.openzcine.feedEffects
 import com.opencapture.openzcine.feedEffectsConfiguration
 import com.opencapture.openzcine.framing
 import com.opencapture.openzcine.lut.AndroidLutLibrary
+import com.opencapture.openzcine.rememberAndroidPowerSave
 import com.opencapture.openzcine.rememberAndroidThermalTier
 import com.opencapture.openzcine.rememberNikonPlaybackScopeConfiguration
 import com.opencapture.openzcine.scopesShown
@@ -379,8 +380,9 @@ internal fun rememberNikonPlaybackPicture(
     }
 
     val thermalTier = rememberAndroidThermalTier()
+    val powerSave = rememberAndroidPowerSave()
     val scopeConfiguration = rememberNikonPlaybackScopeConfiguration(playbackScopes, assists.shared,
-        cameraInput, thermalTier)
+        cameraInput, thermalTier, powerSave)
     val scopeSession = remember(entry, itemToken, scopeConfiguration?.cadenceMilliseconds) {
         MonitorPlaybackScopeSession<NikonPlaybackScopeConfiguration>(scope,
             cadenceMilliseconds = scopeConfiguration?.cadenceMilliseconds ?: 84,

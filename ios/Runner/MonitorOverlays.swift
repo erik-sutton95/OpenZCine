@@ -183,20 +183,31 @@ struct FeedAlignedAssists: View {
                         enabled: model.assist.splitComparison, vertical: model.assist.splitVertical,
                         muted: model.splitComparisonMuted
                     ).map {
+                        // Live only: the divider's band takes a drag that moves the split and
+                        // saves it on release. Playback keeps the line where live left it.
                         .init(
                             vertical: $0 == .vertical, originalLabel: SplitComparison.logLabel,
-                            processedLabel: SplitComparison.lutLabel)
+                            processedLabel: SplitComparison.lutLabel,
+                            boundary: model.assist.splitBoundary,
+                            onBoundary: usePlaybackContext
+                                ? nil : { model.assist.splitBoundary = $0 },
+                            onBoundaryEnded: usePlaybackContext
+                                ? nil : { model.assist.persist() })
                     })
                 if visible.contains(.level) {
                     FeedLevelView(
                         style: model.assistConfiguration.level.style, feed: feed,
                         visibleBounds: Self.visibleBounds(
                             contentGlobal: proxy.frame(in: .global), size: proxy.size,
-                            screen: screenBounds))
+                            screen: screenBounds)
+                    )
+                    .allowsHitTesting(false)
                 }
             }
         }
-        .allowsHitTesting(false)
+        // Only the split divider's band takes a touch (the shared marks gate it); everything
+        // else passes through to the picture's focus, zoom and swipe.
+        .allowsHitTesting(!usePlaybackContext && model.assist.splitComparison)
     }
 
     /// The foreground scene's bounds — the on-screen area the over-widened feed content gets

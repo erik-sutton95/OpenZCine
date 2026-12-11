@@ -353,8 +353,11 @@ enum PreferencesStore {
             keys: .init(
                 live: "monitorDisplay.live.v1", clean: "monitorDisplay.clean.v1",
                 command: "monitorDisplay.command.v1",
-                // Settings > Display offers the REC border switch (on by default).
-                recordingBorder: "monitorDisplay.recordingBorder.v1"))
+                // Settings > Display offers the REC border, Touch AF and device battery
+                // switches (each on by default).
+                recordingBorder: "monitorDisplay.recordingBorder.v1",
+                touchFocus: "monitorDisplay.touchFocus.v1",
+                deviceBattery: "monitorDisplay.deviceBattery.v1"))
         for mode in MonitorDisplayMode.allCases where !display.hasStoredLayout(for: mode) {
             guard let legacy = DispMode(rawValue: mode.rawValue) else { continue }
             let seeded = MonitorDisplayChrome(

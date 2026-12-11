@@ -110,6 +110,9 @@ struct LiveImageEffects: Equatable, Sendable {
     /// When set, `lut` grades only its half of the frame (see ``SplitComparison``). Never affects
     /// `isIdentity`: with no LUT there is nothing to compare, so the split alone changes nothing.
     var splitComparison: SplitComparisonOrientation?
+    /// Where the split's divider sits, 0 to 1 along the split axis (OpenCine's
+    /// `MonitorSplitComparison`); centered unless the operator dragged it.
+    var splitBoundary: Double = MonitorSplitComparison.centered
 
     var isIdentity: Bool {
         lut == nil && falseColor == nil && peaking == nil && zebra == nil
@@ -313,7 +316,8 @@ extension NativeAppModel {
             blockDither: DemoHarness.blockDitherLevels.map { BlockDitherSettings(levels: $0) },
             splitComparison: LUTResolution.splitComparison(
                 visibleTools: visible, enabled: assist.splitComparison,
-                vertical: assist.splitVertical, muted: splitComparisonMuted))
+                vertical: assist.splitVertical, muted: splitComparisonMuted),
+            splitBoundary: assist.splitBoundary)
     }
 
     var liveImageEffects: LiveImageEffects {
@@ -505,6 +509,7 @@ final class LiveFrameProcessor {
 
     private func graph(for effects: LiveImageEffects) -> MonitorUIImageGraph {
         var graph = MonitorUIImageGraph()
+        graph.splitBoundary = effects.splitBoundary
         let split = effects.splitComparison.map { $0 == .vertical }
         let grade = effects.lut.map { lut in
             let exposure = effects.lutExposure

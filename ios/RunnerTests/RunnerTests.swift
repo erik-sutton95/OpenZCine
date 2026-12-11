@@ -833,7 +833,7 @@ final class RunnerTests: XCTestCase {
         let inspectorElements = HostedAccessibility.elements(in: host.view)
         let comparisonFrames = Set(
             inspectorElements.filter {
-                $0.accessibilityLabel == "50 / 50 split"
+                $0.accessibilityLabel == "Split comparison"
                     && $0.accessibilityTraits.contains(.button)
             }.map { NSCoder.string(for: $0.accessibilityFrame) })
         XCTAssertEqual(comparisonFrames.count, 1, "The actual inspector owns one comparison")
@@ -5032,7 +5032,7 @@ final class SharedLUTPickerCompatibilityTests: XCTestCase {
                 comparisonFrames = Set(
                     HostedAccessibility.elements(in: hosted.host.view)
                         .filter {
-                            $0.accessibilityLabel == "50 / 50 split"
+                            $0.accessibilityLabel == "Split comparison"
                                 && $0.accessibilityTraits.contains(.button)
                         }
                         .map { NSCoder.string(for: $0.accessibilityFrame) })
@@ -5047,7 +5047,7 @@ final class SharedLUTPickerCompatibilityTests: XCTestCase {
             if size.width > size.height {
                 let comparison = try XCTUnwrap(
                     HostedAccessibility.elements(in: hosted.host.view).first {
-                        $0.accessibilityLabel == "50 / 50 split"
+                        $0.accessibilityLabel == "Split comparison"
                             && $0.accessibilityTraits.contains(.button)
                     })
                 XCTAssertTrue(comparison.accessibilityActivate())
@@ -5222,7 +5222,7 @@ final class SharedLUTPickerCompatibilityTests: XCTestCase {
         }
         XCTAssertTrue(hosted.labels.contains("Built-in"), hosted.labels.joined(separator: ", "))
         XCTAssertEqual(
-            hosted.labels.filter { $0 == "50 / 50 split" }.count, 0,
+            hosted.labels.filter { $0 == "Split comparison" }.count, 0,
             "The actual embedded picker must leave its single comparison to the shared inspector footer"
         )
         XCTAssertTrue(
@@ -5417,7 +5417,7 @@ extension SharedLUTPickerCompatibilityTests {
             defer { host.close() }
             let ready = try await legacyComparisonSettle(host) {
                 Self.legacyComparisonElements(host.window).contains {
-                    $0.accessibilityLabel == "50 / 50 split"
+                    $0.accessibilityLabel == "Split comparison"
                         && $0.accessibilityTraits.contains(.button)
                 }
             }
@@ -5446,7 +5446,8 @@ extension SharedLUTPickerCompatibilityTests {
         defer { host.close() }
         let ready = try await legacyComparisonSettle(host) {
             Self.legacyComparisonElements(host.window).contains {
-                $0.accessibilityLabel == "50 / 50 split" && $0.accessibilityTraits.contains(.button)
+                $0.accessibilityLabel == "Split comparison"
+                    && $0.accessibilityTraits.contains(.button)
             }
         }
         XCTAssertTrue(ready)
@@ -5457,7 +5458,8 @@ extension SharedLUTPickerCompatibilityTests {
             }.count, 1)
         let toggle = try XCTUnwrap(
             controls.first {
-                $0.accessibilityLabel == "50 / 50 split" && $0.accessibilityTraits.contains(.button)
+                $0.accessibilityLabel == "Split comparison"
+                    && $0.accessibilityTraits.contains(.button)
             })
         XCTAssertTrue(toggle.accessibilityActivate())
         XCTAssertTrue(assist.splitComparison)
@@ -5483,7 +5485,8 @@ extension SharedLUTPickerCompatibilityTests {
         defer { host.close() }
         let ready = try await legacyComparisonSettle(host) {
             Self.legacyComparisonElements(host.window).contains {
-                $0.accessibilityLabel == "50 / 50 split" && $0.accessibilityTraits.contains(.button)
+                $0.accessibilityLabel == "Split comparison"
+                    && $0.accessibilityTraits.contains(.button)
             }
         }
         XCTAssertTrue(ready)
@@ -5494,7 +5497,8 @@ extension SharedLUTPickerCompatibilityTests {
             }.isEmpty)
         let toggle = try XCTUnwrap(
             controls.first {
-                $0.accessibilityLabel == "50 / 50 split" && $0.accessibilityTraits.contains(.button)
+                $0.accessibilityLabel == "Split comparison"
+                    && $0.accessibilityTraits.contains(.button)
             })
         XCTAssertTrue(toggle.accessibilityActivate())
         XCTAssertTrue(assist.lutArmed, "Nil callback retains the shared fallback arming")
@@ -5506,7 +5510,8 @@ extension SharedLUTPickerCompatibilityTests {
         defer { canonical.close() }
         let canonicalReady = try await legacyComparisonSettle(canonical) {
             Self.legacyComparisonElements(canonical.window).contains {
-                $0.accessibilityLabel == "50 / 50 split" && $0.accessibilityTraits.contains(.button)
+                $0.accessibilityLabel == "Split comparison"
+                    && $0.accessibilityTraits.contains(.button)
             }
         }
         XCTAssertTrue(canonicalReady)
