@@ -121,6 +121,13 @@ All notable changes to this project are documented here. The format is based on
   details carry them, as in OpenPocketCine (OpenCine #480).
 - Untested on hardware: the scan's run time and reads on a real body, and live view during it.
 
+### Added: Multiview layouts and tile order
+
+- iOS and Android: the Multiview toolbar's LAYOUT button opens a layout picker with Center stage,
+  Side by side (two cameras, each 16:9) and 2 × 2. It replaces the FOCUS and GRID label. Press,
+  hold and drag a tile onto another to trade places; the letters follow the tiles, and the order
+  is kept for the next Multiview (OpenCine #482). Untested on hardware.
+
 ### Added: Multiview keeps searching and reconnects the last cameras
 
 - iOS and Android: the Multiview camera list keeps searching while a tile is empty, and a body no
