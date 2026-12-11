@@ -1,5 +1,6 @@
 import OpenCineAppKit
 import OpenCineCore
+import OpenCineMulticam
 import XCTest
 
 @testable import OpenZCineCore
@@ -319,5 +320,60 @@ final class ZCineMultiviewHostTests: XCTestCase {
         XCTAssertEqual(stage.coordinator.presentation.selected, 2)
         XCTAssertTrue(stage.coordinator.presentation.fill)
         defaults.removePersistentDomain(forName: "ZCineMultiviewHostTests")
+    }
+
+    // MARK: Timecode jam (#454)
+
+    func testTheTCToolJamsALiveTileAndVerifiesItsRunningTimecode() async throws {
+        let network = Network()
+        let (stage, body) = try await liveStage(network)
+        XCTAssertEqual(stage.coordinator.toolAvailability.timecodeSlots, [0])
+        let jam = try XCTUnwrap(stage.timecodeJam)
+        await jam.refresh()
+        XCTAssertEqual(jam.cameras.map(\.name), ["A · ZR"])
+        XCTAssertEqual(jam.cameras.map(jam.status), ["Ready"])
+        XCTAssertEqual(jam.jamTitle, "Jam 1 camera")
+        jam.select(mode: .recRun)
+        jam.select(start: MultiviewTimecodeJam.presets[1])
+        await jam.jam()
+        let writes = body.received.filter { $0.hasPrefix("write ") }
+        XCTAssertEqual(
+            Array(writes.suffix(2)), ["write countUpMethod", "write timeCodeOrigin"],
+            "the run mode, then the origin")
+        XCTAssertEqual(
+            jam.cameras.map(jam.status), ["Verified, on time"], "the header holds 01:00:00:00")
+        XCTAssertEqual(jam.report?.summary, "Jammed 1 of 1 camera")
+        jam.select(mode: .freeRun)
+        await jam.jam()
+        let status = try XCTUnwrap(jam.cameras.first.map(jam.status))
+        XCTAssertTrue(status.hasPrefix("Verified"), "the count runs from 01:00:00:00: \(status)")
+        stage.coordinator.stop()
+    }
+
+    func testTheJamSkipsATakeAndRecTCOffAndShowsARefusal() async throws {
+        let network = Network()
+        let (stage, body) = try await liveStage(network)
+        let jam = try XCTUnwrap(stage.timecodeJam)
+        body.setProperty(.recordTimeCodes, Data([0]))
+        await jam.refresh()
+        XCTAssertEqual(jam.cameras.map(jam.status), ["Rec TC is off"])
+        XCTAssertFalse(jam.canJam)
+        body.setProperty(.recordTimeCodes, Data([1]))
+        try await body.startRecording()
+        try await waitUntil("the take shows") {
+            stage.links[0].control?.nikonControlFacts.recording == true
+        }
+        await jam.refresh()
+        XCTAssertEqual(jam.cameras.map(jam.status), ["Recording"])
+        try await body.stopRecording()
+        try await waitUntil("the take ends") {
+            stage.links[0].control?.nikonControlFacts.recording == false
+        }
+        body.refusesWrites = true
+        await jam.refresh()
+        await jam.jam()
+        XCTAssertEqual(jam.cameras.map(jam.status), [NikonTimecodeSettings.refusedMessage])
+        XCTAssertEqual(jam.report?.summary, "No camera took the jam.")
+        stage.coordinator.stop()
     }
 }

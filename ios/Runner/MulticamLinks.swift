@@ -64,6 +64,10 @@ final class DemoMulticamLink: NikonMultiviewTransport, @unchecked Sendable {
     private var recording = false
     private var log: [String] = []
     private var frames = 0
+    /// The jammed count: where it started and when, and whether it runs between takes. The body
+    /// counts at 24 fps, the rate a jam assumes for a body that reports no frame rate.
+    private var timecodeStart: (seconds: Double, at: ContinuousClock.Instant)?
+    private var freeRun = false
     private let jpeg: Data
     /// Scripting for tests: the body refuses record, or stops answering frames.
     var refusesRecord = false
@@ -109,11 +113,27 @@ final class DemoMulticamLink: NikonMultiviewTransport, @unchecked Sendable {
             log.append("write \(write.property)")
             if refusesWrites { throw Refusal() }
             properties[write.property] = write.data
+            if write.property == .countUpMethod { freeRun = write.data.first == 1 }
+            if write.property == .timeCodeOrigin {
+                switch NikonTimecodeOrigin(arrayBytes: Array(write.data)) {
+                case .reset: timecodeStart = (0, .now)
+                case .manual(let hour, let minute, let second, let frame):
+                    timecodeStart = (
+                        Double(hour * 3600 + minute * 60 + second) + Double(frame) / 24, .now
+                    )
+                case .currentTime, nil: timecodeStart = nil
+                }
+            }
             // The movie ISO write moves the effective ISO the poll reads.
             if write.property == .movieExposureIndex {
                 properties[.isoControlSensitivity] = write.data
             }
         }
+    }
+
+    /// Scripting for tests: the body reports `data` for `property` from now on.
+    func setProperty(_ property: PTPPropertyCode, _ data: Data) {
+        lock.withLock { properties[property] = data }
     }
 
     func readCameraProperty(_ property: PTPPropertyCode) async throws -> Data {
@@ -146,10 +166,25 @@ final class DemoMulticamLink: NikonMultiviewTransport, @unchecked Sendable {
         return lock.withLock {
             frames += 1
             return PTPLiveViewFrame(
-                jpeg: jpeg,
-                timecode: Timecode(on: true, hour: 14, minute: 32, second: 8, frame: 12),
-                isRecording: recording, sound: sound)
+                jpeg: jpeg, timecode: headerTimecode(), isRecording: recording, sound: sound)
         }
+    }
+
+    /// 14:32:08:12 until a jam, then the jammed count (held under Rec Run outside a take). Called
+    /// under the lock.
+    private func headerTimecode() -> Timecode {
+        guard let start = timecodeStart else {
+            return Timecode(on: true, hour: 14, minute: 32, second: 8, frame: 12)
+        }
+        var seconds = start.seconds
+        if freeRun || recording {
+            let elapsed = (ContinuousClock.now - start.at).components
+            seconds += Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+        }
+        let frames = Int((seconds * 24).rounded(.down)) % (86_400 * 24)
+        return Timecode(
+            on: true, hour: frames / 86_400, minute: frames / 1440 % 60, second: frames / 24 % 60,
+            frame: frames % 24)
     }
 
     func readStorageInfo() async throws -> PTPStorageInfo? {
