@@ -4093,6 +4093,9 @@ final class NativeAppModel {
     /// topology once, at establishment, and that answer does not change while it lives.
     @ObservationIgnored private var activeSessionPath: CameraPath?
 
+    /// This recovery episode already rejoined the camera network (#481); the next episode re-arms.
+    @ObservationIgnored private var recoveryRejoinSpent = false
+
     /// The a0864f1 latch, now derived: "did this session establish over the camera's AP".
     private var establishedSessionUsedCameraAP: Bool {
         activeSessionPath?.kind == .cameraAccessPoint
@@ -4859,17 +4862,55 @@ final class NativeAppModel {
         setRelayBroadcasting(false)
         // Deliberate exit clears the storm ledger (`SessionDropStormGuard`) with the session.
         recoveryEpisode.resetStorm()
+        let cameraNetwork = cameraNetworkToLeaveOnDisconnect
         if gyroCapture.isArmed || gyroDisconnectTask != nil {
             Task { [weak self] in
                 guard let self else { return }
                 await prepareGyroForDisconnect()
                 disconnectCameraSession(resetConnection: true, gyroPreparationCompleted: true)
+                leaveCameraNetworkAfterTeardown(cameraNetwork)
                 startDiscoveryLoop(resetResults: false)
             }
             return
         }
         disconnectCameraSession(resetConnection: true)
+        leaveCameraNetworkAfterTeardown(cameraNetwork)
         startDiscoveryLoop(resetResults: false)
+    }
+
+    /// The camera network a Disconnect hands the phone back from (#481, Android releases the
+    /// access point the same way): the SSID of a live or recovering session declared on the
+    /// camera's own access point. Its network has no internet, and iOS would otherwise keep the
+    /// phone on it after the session is gone. Nil for every other path.
+    private var cameraNetworkToLeaveOnDisconnect: String? {
+        guard cameraSession != nil || isStreamRecovering,
+            case .cameraAccessPoint(let declared)? = activeSessionPath
+        else { return nil }
+        let ssid = (declared ?? connectedWiFiSSID)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ssid?.isEmpty == false ? ssid : nil
+    }
+
+    /// Removes the camera network's configuration once the session's graceful CloseSession has
+    /// gone out over it (dropping the network first would cut that teardown short, and a bare
+    /// close is what wedges the body's next session). A connect started meanwhile keeps it.
+    private func leaveCameraNetworkAfterTeardown(_ ssid: String?) {
+        guard let ssid else { return }
+        let generation = connectionGeneration
+        let teardown = sessionTeardownTask
+        var leave: @MainActor (String) -> Void = { ssid in
+            WiFiJoinCoordinator.shared.leaveCameraNetwork(ssid: ssid) { [weak self] in
+                self?.connectionGeneration == generation
+            }
+        }
+        #if DEBUG
+            if let recorded = cameraNetworkJoinPeers?.leave { leave = recorded }
+        #endif
+        logConnection("disconnect: leaving the camera network \(ssid)")
+        Task { [weak self] in
+            await teardown?.value
+            guard let self, self.connectionGeneration == generation else { return }
+            leave(ssid)
+        }
     }
 
     // MARK: - Multiview
@@ -5048,6 +5089,12 @@ final class NativeAppModel {
             beginSessionRecovery(host: cameraHost, reason: "transport detached (debug)")
         }
 
+        /// Declares the live session's path the way a successful establishment locks it, so a
+        /// test drives recovery and Disconnect of a camera access-point session without a camera.
+        func debugDeclareSessionPath(_ path: CameraPath?) {
+            activeSessionPath = path
+        }
+
         /// SIMULATED transport facts and clock for the recovery attempts, so a test drives the
         /// shipped loop without a camera: what one attempt's connect does, whether it is still
         /// establishing, whether its control session returned, the picture clocks, and time.
@@ -5072,6 +5119,10 @@ final class NativeAppModel {
             var join: @MainActor (CameraWiFiJoinPolicy.ProactiveJoinTarget) async throws -> Void
             var isAlive: @MainActor (String) async -> Bool
             var dial: @MainActor (String) -> Void
+            /// A recovery's genuine rejoin of the camera network (remove, then apply), by SSID.
+            var rejoin: (@MainActor (String) -> Void)? = nil
+            /// Disconnect handing the phone back from the camera network, by SSID.
+            var leave: (@MainActor (String) -> Void)? = nil
             /// Optional in-memory SDK boundary for native pairing and late-completion tests.
             var establish:
                 (
@@ -7001,6 +7052,11 @@ final class NativeAppModel {
             ssid: joinTarget.ssid,
             ssidPrefix: joinTarget.ssidPrefix
         )
+        // Past the gate above, a recovery is of a camera access-point session, and a join target
+        // means iOS let the phone drift onto another network under it.
+        if isStreamRecovering || sessionRecovery != .idle {
+            return recoveryCameraNetworkRejoin(ssid: joinTarget.ssid ?? credentials.ssid)
+        }
         connectionPhase = .joiningWiFi
         connectionMessage = ConnectionProgressCopy.statusDetail(
             phase: .joiningWiFi,
@@ -7057,6 +7113,44 @@ final class NativeAppModel {
             }
             await reachable()
         }
+    }
+
+    /// The phone drifted off a camera access-point session's network and recovery is bringing it
+    /// back (#481). Applying the installed configuration again is not a rejoin: iOS resolves it
+    /// without re-associating, so every attempt used to wait out the join on the wrong network and
+    /// the session never came back. The episode's first attempt removes and re-applies it, a
+    /// genuine join and one system prompt, through the best-effort re-apply that keeps its
+    /// in-flight throttle and its decline latch. Later attempts of the same episode prompt
+    /// nothing: they dial once the camera answers, and fail fast while it does not.
+    private func recoveryCameraNetworkRejoin(ssid: String?)
+        -> @MainActor () async throws -> Void
+    {
+        let host = cameraHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let ssid, !ssid.isEmpty, !recoveryRejoinSpent {
+            recoveryRejoinSpent = true
+            logConnection("recovery: phone left the camera network, rejoining \(ssid) (once per episode)")
+            let rejoin = cameraNetworkRejoinOperation()
+            let reachable = cameraAccessPointReadinessWait(timeout: 20)
+            return {
+                rejoin(ssid)
+                await reachable()
+            }
+        }
+        logConnection(
+            "recovery: phone off the camera network, \(ssid == nil ? "no SSID to rejoin" : "rejoin spent"); dialling once the camera answers"
+        )
+        let probe = cameraAccessPointProbe()
+        return {
+            guard await probe(host) else { throw WiFiJoinCoordinator.JoinError.timedOut }
+        }
+    }
+
+    /// The best-effort rejoin (remove, then apply), or the test's recording of it.
+    private func cameraNetworkRejoinOperation() -> @MainActor (String) -> Void {
+        #if DEBUG
+            if let rejoin = cameraNetworkJoinPeers?.rejoin { return rejoin }
+        #endif
+        return { WiFiJoinCoordinator.shared.reapplyCameraNetwork(ssid: $0) }
     }
 
     /// Waits for the camera to actually ANSWER after a join, before the session Init goes out.
@@ -7711,6 +7805,7 @@ final class NativeAppModel {
         case .initialDrop:
             connection = .reconnecting
             isStreamRecovering = true
+            recoveryRejoinSpent = false
             applyLinkChip()
             startRelayRecoveryHeartbeat()
             logConnection(

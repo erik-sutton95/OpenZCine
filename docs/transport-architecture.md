@@ -109,7 +109,13 @@ protocol CameraConnector {
 ```
 
 - `CameraAPConnector` — join machinery (NEHotspot/ASK), credential store, the DJI-style popup,
-  the scanner. Recovery may rejoin the AP. Owns the `NIKON_*` SSID vocabulary exclusively.
+  the scanner. Owns the `NIKON_*` SSID vocabulary exclusively. When iOS drifts the phone off the
+  camera's network under a live session, recovery rejoins it once per episode: it removes and
+  re-applies the configuration (re-applying an installed one does not re-associate), through the
+  best-effort re-apply that keeps its 30 s in-flight throttle and its decline latch, since every
+  apply is a system prompt; later attempts of the episode dial once the camera answers. An
+  explicit Disconnect removes the configuration after the CloseSession, so the phone returns to
+  its usual Wi-Fi (Android releases its network request the same way). OpenCine #481.
 - `InfrastructureConnector` — discovery on the current network (Bonjour + subnet probe), waits
   out drops, NEVER touches Wi-Fi configuration. Owns the "wrong network" hint.
   **Shipped 2026-08-08 as `InfrastructureCameraFinder` + core `InfrastructureDiscovery`:**
