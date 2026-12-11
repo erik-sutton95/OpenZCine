@@ -201,6 +201,7 @@ internal fun lutAutoCaption(
         is FeedLutSelection.Stored ->
             if (selection.value.category == StoredLutCategory.RED) "RED ${shortRedPresetName(selection.value.fileName)}"
             else storedName(selection.value) ?: selection.value.fileName.removeSuffix(".cube")
+        is FeedLutSelection.SharedByHost -> selection.name
     }
     return "Follows the recording: $look"
 }

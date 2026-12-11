@@ -12,6 +12,19 @@ private const val TAG = "ZCFeedEffects"
 private const val BUILT_IN_LUT_SIZE = 33
 
 /**
+ * The cube a relay host shares for [selection]: the same cube its live picture renders (a
+ * built-in baked at the live size, an imported look as the library packed it).
+ */
+internal fun sharedLookCube(selection: FeedLutSelection, lutLibrary: AndroidLutLibrary?): MonitorLUTCube? =
+    when (selection) {
+        is FeedLutSelection.BuiltIn ->
+            SwiftCore.bakeLut(selection.value.wireOrdinal, BUILT_IN_LUT_SIZE)?.let { MonitorLUTCube(BUILT_IN_LUT_SIZE, it) }
+        is FeedLutSelection.Stored ->
+            lutLibrary?.packedCube(selection.value)?.let { MonitorLUTCube(it.cubeSize, it.rgba) }
+        is FeedLutSelection.SharedByHost -> selection.cube
+    }
+
+/**
  * Immutable renderer input produced entirely from shared Swift policy.
  *
  * Android's AGSL and GLES adapters consume this same record. The byte arrays are owner-held,
@@ -238,6 +251,7 @@ internal class FeedEffectsRenderPlans(
                         val identity = System.identityHashCode(packed.rgba)
                         exposed(effects, configuration, "stored:${selection.value}:$identity") { stored }
                     }
+                selection is FeedLutSelection.SharedByHost -> selection.cube
                 else -> null
             }
         if (cube == null && (effects.falseColor != null || selection != null)) {

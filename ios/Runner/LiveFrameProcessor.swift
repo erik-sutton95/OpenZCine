@@ -269,11 +269,16 @@ extension NativeAppModel {
             photographyPreview: false)
     }
 
+    /// `live` is the monitored picture, where a watched feed follows the Look setting; playback
+    /// of this device's own media always uses this device's LUT.
     private func imageEffects(
         for visible: Set<MonitorAssistTool>, mapping: ExposureSignalMapping,
-        photographyPreview: Bool
+        photographyPreview: Bool, live: Bool = false
     ) -> LiveImageEffects {
-        let lut = LUTResolution.active(visibleTools: visible, selected: effectiveLUTSelection)
+        let lut =
+            live
+            ? liveLUTSelection(visibleTools: visible)
+            : LUTResolution.active(visibleTools: visible, selected: effectiveLUTSelection)
         return LiveImageEffects(
             lut: lut,
             lutExposure: lut == nil ? nil : lutInputExposure(mapping: mapping),
@@ -326,7 +331,7 @@ extension NativeAppModel {
         // toolbar. It comes back untouched on the flip to video.
         imageEffects(
             for: renderedLiveAssistTools, mapping: exposureSignalMapping,
-            photographyPreview: isPhotographyMode)
+            photographyPreview: isPhotographyMode, live: true)
     }
 
     /// Audition the selected tool without changing the live assist switches or its calibration.
@@ -335,7 +340,8 @@ extension NativeAppModel {
         if renderedLiveAssistTools.contains(.lut) || tool == .lut { visible.insert(.lut) }
         if [.falseColor, .peaking, .zebra].contains(tool) { visible.insert(tool) }
         return imageEffects(
-            for: visible, mapping: exposureSignalMapping, photographyPreview: isPhotographyMode)
+            for: visible, mapping: exposureSignalMapping, photographyPreview: isPhotographyMode,
+            live: true)
     }
 
     /// Inspector demand uses the existing tap without enabling an assist on the monitor.
@@ -405,13 +411,19 @@ extension NativeAppModel {
     func armedLUT(visibleTools: Set<MonitorAssistTool>, playback: Bool) -> (
         key: String, cube: CubeLUT
     )? {
-        guard
-            let selection = LUTResolution.active(
-                visibleTools: visibleTools, selected: effectiveLUTSelection)
-        else { return nil }
-        let exposure = lutInputExposure(
-            mapping: playback ? playbackExposureSignalMapping : exposureSignalMapping)
-        guard
+        armedLUT(
+            selection: LUTResolution.active(
+                visibleTools: visibleTools, selected: effectiveLUTSelection),
+            exposure: lutInputExposure(
+                mapping: playback ? playbackExposureSignalMapping : exposureSignalMapping))
+    }
+
+    /// `selection`'s cube with `exposure` (Match Exposure) before it, keyed by its stored
+    /// revision and the pull; nil `exposure` is the look itself.
+    func armedLUT(selection: LUTSelection?, exposure: LUTInputExposure?) -> (
+        key: String, cube: CubeLUT
+    )? {
+        guard let selection,
             let cube = LUTCubeCache.cube(
                 for: selection, exposure: exposure,
                 {
@@ -419,6 +431,8 @@ extension NativeAppModel {
                     case .builtIn(let look): return look.cube()
                     case .stored(let category, let fileName):
                         return self.lutFileStore.cube(category: category, fileName: fileName)
+                    case .sharedByHost(_, let generation):
+                        return HostSharedLUTStore.shared.cube(generation: generation)
                     }
                 })
         else { return nil }
@@ -579,6 +593,8 @@ final class LiveFrameProcessor {
         case .builtIn(let look): return look.cube()
         case .stored(let category, let fileName):
             return fileStore.cube(category: category, fileName: fileName)
+        case .sharedByHost(_, let generation):
+            return HostSharedLUTStore.shared.cube(generation: generation)
         }
     }
 }
