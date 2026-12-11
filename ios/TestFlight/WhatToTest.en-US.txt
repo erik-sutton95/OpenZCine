@@ -4,7 +4,7 @@ New and changed
 - Camera presets in Settings > Controls save and recall exposure and white balance. GUIDES add Action safe and Title safe, and the monitor lock also holds the screen rotation.
 - When the camera refuses a setting or a take, the monitor says why: busy, not allowed in this mode, locked, set on the camera dial, no card, card full or write-protected, zoomed in, or a slow card. Settings show in amber, record problems in red; tap a grey tile to see why. On a Zf or Z fc, Remote Mode lets the app set dial values until you disconnect.
 - The Mode tile shows in every codec and the video strip starts with the exposure program, except in R3D NE. Mode locks during a take. A new EV chip after IRIS sets exposure compensation in photo and video in the body's own steps; it greys in M with manual ISO.
-- Exposure tools: the LUT preview is on from a fresh install, and Exposure under the LUT comparison pulls or pushes the picture before the LUT (-3 to +3 stops; the recording is unchanged). False colour and zebra take turns, the midtone zebra can stripe the recording's 18% grey (Mid grey), and LIGHTS can show the lamps, the posts or both.
+- Exposure tools: the LUT preview is on from a fresh install, and Exposure under the LUT comparison pulls or pushes the picture before the LUT (-3 to +3 stops; the recording is unchanged). False colour and zebra take turns, the midtone zebra can stripe the recording's 18% grey (Mid grey), and LIGHTS can show the lamps, the posts or both. The histogram shades safe crush, mid grey and safe clip, every scope menu has Opacity (100% to 35%), and scopes resize by pinch and reset on a double-tap.
 
 Fixes
 
