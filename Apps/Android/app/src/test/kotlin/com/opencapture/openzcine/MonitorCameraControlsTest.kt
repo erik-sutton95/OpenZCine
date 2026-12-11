@@ -23,6 +23,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import com.opencapture.opencine.nikon.IsoPickerPolicy
+import com.opencapture.opencine.nikon.NikonMovieAutofocus
+import com.opencapture.opencine.nikon.TouchFocusStyle
 import com.opencapture.opencine.nikon.WbPickerPolicy
 import com.opencapture.opencine.runtime.nativeFeedContentRect
 
@@ -42,6 +44,59 @@ class MonitorCameraControlsTest {
             LadderWrite(sheet.tabs[0].key, "Sunny")))
         assertEquals(CameraControl.WHITE_BALANCE to "Sunny", request.control to value)
         assertEquals("Preset", picker.modes[1].label)
+    }
+
+    @Test
+    fun `focus popup ends with AF speed and tracking centred on the body readback`() {
+        val picker = assertNotNull(
+            monitorCaptureSettings(
+                dashboard(cameraSnapshot()), strings,
+                movieAutofocus = MovieAutofocusTabs(speed = "+2", trackingSensitivity = null, recording = false),
+            ).first { it.kind == MonitorPickerKind.FOCUS }.picker,
+        )
+        val (speed, tracking) = picker.modes.takeLast(2)
+        assertEquals("AF Speed" to "Tracking", speed.label to tracking.label)
+        assertEquals(CameraControl.MOVIE_AF_SPEED, speed.request.control)
+        assertEquals("+2", speed.request.currentValue)
+        assertEquals(NikonMovieAutofocus.speedOptions, speed.request.options)
+        // No readback yet: the drum opens on the spec default rather than an empty value.
+        assertEquals(CameraControl.MOVIE_AF_TRACKING_SENSITIVITY, tracking.request.control)
+        assertEquals("4", tracking.request.currentValue)
+        assertFalse(speed.disabled || tracking.disabled)
+    }
+
+    @Test
+    fun `AF speed and tracking gray out during a take because the body refuses them`() {
+        val picker = assertNotNull(
+            monitorCaptureSettings(
+                dashboard(cameraSnapshot()), strings,
+                movieAutofocus = MovieAutofocusTabs(speed = "0", trackingSensitivity = "4", recording = true),
+            ).first { it.kind == MonitorPickerKind.FOCUS }.picker,
+        )
+        assertTrue(picker.modes.takeLast(2).all { it.disabled })
+        assertFalse(picker.modes.first().disabled)
+    }
+
+    @Test
+    fun `focus popup keeps its own tabs when the host passes no movie AF state`() {
+        val picker = assertNotNull(monitorCaptureSettings(dashboard(cameraSnapshot()), strings)
+            .first { it.kind == MonitorPickerKind.FOCUS }.picker)
+        assertTrue(picker.modes.none { it.request.control == CameraControl.MOVIE_AF_SPEED })
+    }
+
+    @Test
+    fun `REC only row writes the AF speed when-to-apply property`() {
+        val request = movieAfSpeedApplyRequest(null)
+        assertEquals(CameraControl.MOVIE_AF_SPEED_APPLY, request.control)
+        assertEquals("Always", request.currentValue)
+        assertEquals(listOf("Always", "REC only"), request.options)
+        assertEquals("REC only", movieAfSpeedApplyRequest("REC only").currentValue)
+    }
+
+    @Test
+    fun `each touch focus style explains itself`() {
+        val help = TouchFocusStyle.entries.map(::touchFocusStyleHelp)
+        assertEquals(help.size, help.toSet().size)
     }
 
     @Test
@@ -78,6 +133,65 @@ class MonitorCameraControlsTest {
         assertEquals(SettingKey.WHITE_BALANCE, CameraControl.WHITE_BALANCE.commonPickerKind?.commonSettingKey)
         assertNull(CameraControl.FOCUS_MODE.commonPickerKind)
         assertNull(CameraControl.ISO_AUTO.commonPickerKind)
+    }
+
+    /** OpenCine #434: EV follows IRIS once the body reports it, greyed in M with manual ISO. */
+    @Test
+    fun `the video strip shows EV after IRIS once the body reports it`() {
+        val reported =
+            cameraSnapshot().copy(
+                movieExposureBias = "+0.3",
+                controlCapabilities =
+                    cameraSnapshot().controlCapabilities.copy(exposureCompensations = listOf("\u22120.3", "0.0", "+0.3")),
+            )
+        val inA = monitorCaptureSettings(dashboard(reported.copy(exposureMode = "A")), strings)
+        assertEquals(
+            listOf(
+                MonitorPickerKind.ISO, MonitorPickerKind.SHUTTER, MonitorPickerKind.IRIS, MonitorPickerKind.EV,
+                MonitorPickerKind.WHITE_BALANCE, MonitorPickerKind.FOCUS,
+            ),
+            inA.map { it.kind },
+        )
+        val ev = inA.single { it.kind == MonitorPickerKind.EV }
+        assertEquals("+0.3", ev.value)
+        val request = assertNotNull(ev.picker?.modes?.single()?.request)
+        assertEquals(CameraControl.EXPOSURE_COMPENSATION, request.control)
+        assertEquals(listOf("\u22120.3", "0.0", "+0.3"), request.options)
+
+        // R3D NE in M has no Auto ISO, so EV changes nothing there.
+        val inM =
+            monitorCaptureSettings(dashboard(reported.copy(exposureMode = "M", isoAuto = false)), strings)
+                .single { it.kind == MonitorPickerKind.EV }
+        assertTrue(inM.dimmed)
+        assertTrue(inM.unavailableReason.orEmpty().endsWith(": No effect in the camera's current mode."))
+
+        assertFalse(
+            monitorCaptureSettings(dashboard(cameraSnapshot()), strings).any { it.kind == MonitorPickerKind.EV },
+        )
+    }
+
+    /** OpenCine #428: the video strip leads with the program, except in R3D NE. */
+    @Test
+    fun `the video strip leads with Mode except in R3D NE`() {
+        val h265 =
+            cameraSnapshot().copy(
+                codec = "H.265 10-bit",
+                codecSelection = "H.265 10-bit",
+                exposureMode = "A",
+                controlCapabilities =
+                    cameraSnapshot().controlCapabilities.copy(exposureModes = listOf("P", "A", "S", "M", "Auto")),
+            )
+        val settings = monitorCaptureSettings(dashboard(h265), strings)
+        val mode = settings.first()
+        assertEquals(MonitorPickerKind.MODE, mode.kind)
+        assertEquals("A", mode.value)
+        val request = assertNotNull(mode.picker?.modes?.single()?.request)
+        assertEquals(CameraControl.EXPOSURE_MODE, request.control)
+        assertEquals(listOf("P", "A", "S", "M", "Auto"), request.options)
+
+        assertFalse(
+            monitorCaptureSettings(dashboard(cameraSnapshot()), strings).any { it.kind == MonitorPickerKind.MODE },
+        )
     }
 
     @Test
@@ -191,6 +305,45 @@ class MonitorCameraControlsTest {
                 requireNotNull(settings[4].picker).modes[1].request,
             ),
         )
+    }
+
+    @Test
+    fun `the Punch tab follows the body's ladder and stays out of a take`() {
+        val dashboard = dashboard(cameraSnapshot())
+        val ladder = listOf("Off", "50%", "100%", "200%", "400%")
+        fun focus(options: List<String>, live: String?, recording: Boolean) =
+            monitorCaptureSettings(
+                dashboard, strings, focusPunchOptions = options, focusPunch = live, recording = recording,
+            ).first { it.kind == MonitorPickerKind.FOCUS }.picker!!
+
+        // No ladder (a body without the property): FOCUS keeps its three tabs.
+        assertEquals(listOf("AF Mode", "Area", "Subject"), focus(emptyList(), null, false).modes.map { it.label })
+
+        // iOS `focusPunchModes`: last, so the earlier tabs keep their indices.
+        val standby = focus(ladder, "200%", recording = false)
+        assertEquals(listOf("AF Mode", "Area", "Subject", FOCUS_PUNCH_TAB), standby.modes.map { it.label })
+        val punch = standby.modes.last()
+        assertEquals(CameraControl.FOCUS_PUNCH, punch.request.control)
+        assertEquals(ladder, punch.request.options)
+        assertEquals("200%", punch.request.currentValue)
+        assertFalse(punch.disabled)
+        // A readback off the ladder (an unknown width reads "On") centres on Off.
+        assertEquals("Off", focus(ladder, "On", false).modes.last().request.currentValue)
+
+        // During a take the body does not magnify the picture it sends.
+        val rolling = focus(ladder, "200%", recording = true)
+        assertTrue(rolling.modes.last().disabled)
+        assertFalse(rolling.modes.first().disabled)
+    }
+
+    @Test
+    fun `the PUNCH badge shows the camera magnifier only where it can be cleared`() {
+        assertEquals("PUNCH 200%", focusPunchBadge("200%", recording = false, watcher = false))
+        assertEquals("PUNCH On", focusPunchBadge("On", recording = false, watcher = false))
+        assertNull(focusPunchBadge("Off", recording = false, watcher = false))
+        assertNull(focusPunchBadge(null, recording = false, watcher = false))
+        assertNull(focusPunchBadge("200%", recording = true, watcher = false))
+        assertNull(focusPunchBadge("200%", recording = false, watcher = true))
     }
 
     @Test
@@ -484,6 +637,55 @@ class MonitorCameraControlsTest {
         assertEquals(1, aperture.picker?.modes?.size)
         assertEquals("Auto On", aperture.picker?.modes?.single()?.label)
         assertEquals(true, aperture.picker?.drumInteractionLocked)
+    }
+
+    /** OpenCine #433: the drum is the body's own list, and only a ZR marks its native bases. */
+    @Test
+    fun `the ISO drum is the body's list and only a ZR marks native bases`() {
+        val dashboard =
+            dashboard(
+                cameraSnapshot().copy(
+                    codec = "H.265",
+                    codecSelection = "H.265",
+                    exposureMode = "M",
+                    isoAuto = false,
+                ),
+            )
+        val listed = listOf("64", "800", "102400")
+        fun iso(cameraName: String?) =
+            monitorCaptureSettings(
+                    dashboard,
+                    strings,
+                    isoAuto = false,
+                    exposureMode = "M",
+                    isoOptions = listed,
+                    cameraName = cameraName,
+                )
+                .first { it.kind == MonitorPickerKind.ISO }
+                .picker!!
+        val z9 = iso("Z 9")
+        assertEquals(listed, z9.modes[1].request.options)
+        assertTrue(z9.modes.all { it.markedValues.isEmpty() })
+        assertEquals(listed, videoLadderPresentation(z9).tabs[1].ladder.values)
+        assertTrue(videoLadderPresentation(z9).tabs.all { it.ladder.marked.isEmpty() })
+        val zr = iso("ZR")
+        assertEquals(setOf("800", "6400"), zr.modes[1].markedValues)
+        assertEquals(setOf("800", "6400"), videoLadderPresentation(zr).tabs[1].ladder.marked)
+    }
+
+    /** OpenCine #433: in R3D NE the active circuit's list fills its own tab only. */
+    @Test
+    fun `an R3D NE circuit list fills its own tab only`() {
+        val dashboard =
+            dashboard(cameraSnapshot().copy(codec = "R3D NE", codecSelection = "R3D NE", iso = 6400))
+        val high = listOf("1600", "1800", "2000", "6400", "25600")
+        val iso =
+            monitorCaptureSettings(dashboard, strings, isoOptions = high, cameraName = "ZR")
+                .first { it.kind == MonitorPickerKind.ISO }
+                .picker!!
+        assertEquals(IsoPickerPolicy.lowBaseOptions, iso.modes[0].request.options)
+        assertEquals(high, iso.modes[1].request.options)
+        assertEquals(high, videoLadderPresentation(iso).tabs[1].ladder.values)
     }
 
     @Test

@@ -89,7 +89,7 @@ extension NativeAppModel {
         value.referenceClipByte = mapping.clipByte
         var tools = assist.playbackTools
         if forceLook { tools.insert(.lut) }
-        if let armed = armedLUT(visibleTools: tools) {
+        if let armed = armedLUT(visibleTools: tools, playback: true) {
             let packed = Self.packedForRenderer(armed)
             value.lutDimension = packed.size
             value.lutRGBA = packed.rgba
@@ -103,7 +103,9 @@ extension NativeAppModel {
 
     /// The armed look's identity, so a re-imported cube with the same name refreshes previews.
     var nikonPlaybackLookIdentity: AnyHashable? {
-        armedLUT(visibleTools: assist.playbackTools.union([.lut])).map { AnyHashable($0.key) }
+        armedLUT(visibleTools: assist.playbackTools.union([.lut]), playback: true).map {
+            AnyHashable($0.key)
+        }
     }
 }
 
@@ -158,7 +160,7 @@ struct NikonPlaybackInspectorPreview: View {
             source: MonitorInspectorImageSource(
                 renderer: host.inspectorRenderer, samples: host.frameSamples),
             readCustomName: { [weak model] in
-                guard case .stored(_, let name)? = model?.assistConfiguration.selectedLUT else {
+                guard case .stored(_, let name)? = model?.effectiveLUTSelection else {
                     return nil
                 }
                 return name

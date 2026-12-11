@@ -32,9 +32,11 @@ import os
         store = model.mediaClipStore
         cube = model.currentLUTCube()
         camera = model.connectedIdentity
-        switch model.assistConfiguration.selectedLUT {
+        switch model.effectiveLUTSelection {
+        case nil: lutLabel = nil
         case .builtIn(let look): lutLabel = look.rawValue
         case .stored(_, let name): lutLabel = (name as NSString).deletingPathExtension
+        case .sharedByHost(let name, _): lutLabel = name
         }
         account = model.frameioAccount.capture()
         frameioConfiguration = model.frameioConfiguration
