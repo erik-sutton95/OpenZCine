@@ -1367,6 +1367,25 @@ final class NativeAppModel {
     /// internet-capable route. Root ownership keeps this visible after the monitor and Settings
     /// panel collapse with the camera session.
     private(set) var internetDestinationPreparationTitle: String?
+    var isTeleprompterPresented = false
+
+    func closeOperatorSettings() {
+        settingsAccount.retire()
+        settingsSupport.retire()
+        dismissMediaLibrary()
+    }
+
+    @ObservationIgnored lazy var teleprompter: MonitorTeleprompterModel = {
+        let storage = DemoHarness.teleprompterStorage
+        return MonitorTeleprompterModel(
+            defaults: storage.defaults, keyPrefix: "teleprompter.", scriptFile: storage.file,
+            requiresInternetConsent: { [weak self] in self?.isOnCameraAccessPoint == true },
+            loadLink: { [weak self] url in
+                guard let self else { throw CancellationError() }
+                return try await MonitorTeleprompterLoader.remote(
+                    url, hop: self.internetHop, route: self.hopRoute())
+            })
+    }()
     /// The one display owner (Core): the DISP modes this source offers and the current one, each
     /// mode's chrome, the chrome editor, the interface lock and the connect-tap arming. Layouts
     /// saved before it seed once from the video side of the retired per-capture layouts.
@@ -17098,11 +17117,25 @@ struct NativeAppRoot: View {
         )
         .environment(model)
         .environment(model.delivery)
-        .observeMonitorWindowGeometry()
         // Root-level (not inside the LUT picker) so the cover survives the monitor collapsing
         // when the RED internet hop tears the camera session down mid-download. The clip player
         // mounts its own (`MediaPlayerView`).
         .redDownloadCover(model, host: .root)
+        .fullScreenCover(
+            isPresented: Bindable(model).isTeleprompterPresented,
+            onDismiss: model.teleprompter.cancelImport
+        ) {
+            MonitorTeleprompterScreen(
+                model: model.teleprompter, onClose: { model.isTeleprompterPresented = false },
+                onUseScript: model.isMonitorPresented
+                    ? {
+                        model.assist.teleprompterEnabled = true
+                        model.assist.persist()
+                        model.isTeleprompterPresented = false
+                        model.closeOperatorSettings()
+                    } : nil)
+        }
+        .observeMonitorWindowGeometry()
         .gyroFeature(
             model.gyroCapture,
             haptics: OperatorHaptics(isEnabled: { model.preferences.hapticsEnabled })
