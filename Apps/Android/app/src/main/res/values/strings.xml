@@ -69,6 +69,7 @@
     <string name="pairing_option_phone_hotspot">Best wireless quality</string>
     <string name="pairing_option_router">A set router or house Wi-Fi</string>
     <string name="pairing_option_usb_c">Full camera control</string>
+    <string name="pairing_option_usb_attached">Camera on the cable</string>
     <string name="pairing_prepare_router_1">Join this phone to the set\'s network, if it isn\'t already.</string>
     <string name="pairing_prepare_router_2">On the camera: Network menu → Connect to computer → Network settings.</string>
     <string name="pairing_prepare_router_3">Create Profile → Search for Wi-Fi network → join that same network.</string>
@@ -90,6 +91,7 @@
     <string name="pairing_prepare_usb_1">In the camera\'s setup menu, set USB to MTP/PTP.</string>
     <string name="pairing_prepare_usb_2">Connect the USB-C cable between the camera and your phone.</string>
     <string name="pairing_prepare_usb_3">Leave the camera switched on. No network profile is needed.</string>
+    <string name="pairing_prepare_usb_4">Turn off USB power delivery in the camera\'s setup menu, or your phone ends up powering the camera.</string>
     <string name="pairing_option_hdmi">Best picture, no control</string>
     <string name="pairing_path_hdmi">HDMI via capture cable</string>
     <string name="pairing_prepare_hdmi_1">Connect the capture cable\'s HDMI end to the camera\'s HDMI output.</string>
@@ -151,7 +153,15 @@
     <string name="conn_pairing_title">Pairing…</string>
     <string name="conn_pairing_detail">Confirm the pairing request on %1$s.</string>
     <string name="conn_confirm_title">Confirm on camera</string>
+    <!-- #445: Connect by IP when venue Wi-Fi hides the camera from the search. -->
+    <string name="pairing_enter_camera_address">Enter camera address</string>
+    <string name="pairing_camera_address_label">Camera address</string>
+    <string name="pairing_camera_address_hint">The IP address on the camera\'s network screen, for example 192.168.1.246.</string>
+    <string name="pairing_camera_address_invalid">That isn\'t an IP address. Enter the four numbers shown on the camera\'s network screen.</string>
+    <string name="pairing_connect_to_address">Connect to this address</string>
     <string name="conn_confirm_detail">Tap “Confirm” on %1$s. It will restart its Wi‑Fi, and we\'ll reconnect automatically.</string>
+    <!-- #444: the app accepts the pairing itself, so the body's Confirm is the real gate; the code lets the operator check the request is this phone's. -->
+    <string name="conn_confirm_code_detail">Check that %1$s shows code %2$s, then tap “Confirm” there. It will restart its Wi‑Fi, and we\'ll reconnect automatically.</string>
     <string name="conn_reconnecting_detail">Waiting for %1$s to come back online.</string>
     <string name="conn_connected_title">Connected</string>
     <string name="conn_connected_detail">%1$s is ready.</string>
@@ -159,6 +169,7 @@
     <string name="conn_failed_detail">Check your network and try again.</string>
     <!-- Saved-setup reconnect failures (SavedCameraConnector). -->
     <string name="conn_usb_not_ready">Connect your saved USB-C camera and approve Android access before reconnecting.</string>
+    <string name="conn_usb_power_delivery_tip">If USB power delivery is on in the camera\'s setup menu, turn it off: with it on, this phone powers the camera.</string>
     <string name="conn_wifi_off_detail">Joining the camera\'s Wi‑Fi needs Wi‑Fi turned on. Turn on Wi‑Fi, then try again.</string>
     <string name="conn_ap_ssid_missing">This camera needs its Wi‑Fi network name. Pair it again to refresh the profile.</string>
     <string name="conn_ap_key_missing">The Wi‑Fi key for %1$s is not available on this phone. Pair again to save it.</string>
@@ -243,11 +254,15 @@
     <string name="camera_mode_af">AF Mode</string>
     <string name="camera_mode_area">Area</string>
     <string name="camera_mode_subject">Subject</string>
+    <string name="camera_label_mode">MODE</string>
     <string name="camera_label_iso">ISO</string>
+    <string name="camera_label_ev">EV</string>
     <string name="camera_label_shutter">SHUTTER</string>
     <string name="camera_label_iris">IRIS</string>
     <string name="camera_label_focus">FOCUS</string>
     <string name="camera_label_wb">WB</string>
+    <string name="camera_subtitle_mode">Exposure program</string>
+    <string name="camera_subtitle_ev">Exposure compensation</string>
     <string name="camera_subtitle_iso">Sensitivity · dual base</string>
     <string name="camera_subtitle_shutter">Angle / speed</string>
     <string name="camera_subtitle_iris">Aperture</string>
@@ -266,13 +281,13 @@
     <string name="camera_mode_lock">Lock</string>
     <string name="camera_mode_kelvin_preset">Kelvin / preset</string>
     <string name="camera_mode_tint">Tint</string>
-    <string name="camera_wb_tint_steps_help">Steps of 0.5 (A–B) and 0.25 (G–M),\nlike the camera body.</string>
-    <string name="camera_wb_tint_double_tap_help">Double-tap the pad to reset.</string>
+    <string name="camera_wb_tint_steps_help">Six steps each way, of 0.5 (A-B)\nand 0.25 (G-M), like the camera body.</string>
     <string name="camera_state_applying">. Applying change.</string>
     <string name="camera_state_other_change">. Another camera change is in progress.</string>
     <string name="camera_state_read_only">Read-only on this camera.</string>
     <string name="camera_state_locked">. Camera controls are locked.</string>
     <string name="action_close">Close</string>
+    <string name="action_not_now">Not now</string>
     <string name="camera_controls_unavailable">Controls are unavailable until the camera is connected and unlocked.</string>
     <string name="camera_option_description">%1$s %2$s</string>
     <string name="camera_option_selected_suffix">, currently selected</string>
@@ -313,8 +328,10 @@
     <string name="command_title_tone">Tone</string>
     <string name="command_title_picture_profile">Picture Profile</string>
     <string name="command_title_evr">e-VR</string>
-    <string name="command_reason_picture_profile">Picture Profile is not available from the camera yet.</string>
+    <string name="command_reason_picture_profile">Set the Picture Control in the camera\'s video menu.</string>
+    <string name="command_reason_picture_profile_sdr">Picture Controls apply only to SDR recording.</string>
     <string name="command_reason_aperture">This camera did not provide apertures for the mounted lens.</string>
+    <string name="command_reason_aperture_camera_owned">The camera sets the aperture in this mode.</string>
     <string name="command_reason_white_balance">This camera did not provide white-balance choices.</string>
     <string name="command_reason_recording_modes">This camera did not advertise recording modes.</string>
     <string name="command_reason_codec_modes">This camera did not advertise codec modes.</string>
@@ -333,6 +350,9 @@
     <string name="command_reason_shutter_lock">This camera did not advertise its shutter lock control.</string>
     <string name="command_reason_wb_tint">Fine tune is unavailable for the active white-balance mode.</string>
     <string name="command_reason_grid_read_only">Camera Grid Display is read-only on Android.</string>
+    <string name="command_reason_slot_active">The camera records video to this card.</string>
+    <string name="command_reason_slot_recording">Switch card slots while the camera is not recording.</string>
+    <string name="command_reason_slot_unknown">The camera has not said which card it records to.</string>
     <string name="command_reason_tone">Tone follows the active recording codec.</string>
     <string name="command_reason_evr">Electronic VR is unavailable for this camera or active codec.</string>
     <string name="command_section_image">Image</string>
@@ -340,6 +360,14 @@
     <string name="command_section_focus">Focus</string>
     <string name="command_section_audio">Audio</string>
     <string name="command_section_monitor">Monitor</string>
+    <string name="command_section_timecode">Timecode</string>
+    <string name="command_title_rec_tc">Rec TC</string>
+    <string name="command_title_tc_run">Run</string>
+    <string name="command_title_drop_frame">Drop Frame</string>
+    <string name="command_title_tc_origin">Origin</string>
+    <string name="command_timecode_reset_title">Reset TC</string>
+    <string name="command_timecode_reset_help">Sets the count back to 00:00:00:00.</string>
+    <string name="command_timecode_reset_action">Reset</string>
     <string name="command_not_connected">Connect to a camera to read this control.</string>
     <string name="command_wait_readback">Waiting for camera property readback.</string>
     <string name="command_limited_readback">Camera property readback is limited: %1$s.</string>
@@ -475,6 +503,9 @@
     <string name="settings_current_transport">Current Transport</string>
     <string name="settings_stream_preset">Stream Preset</string>
     <string name="settings_quality_bias">Quality Bias</string>
+    <string name="settings_auto_usb_connect">Auto USB Connect</string>
+    <string name="settings_auto_usb_connect_off">Off</string>
+    <string name="settings_auto_usb_connect_on">On</string>
     <string name="preview_preset_fast">Fast</string>
     <string name="preview_preset_balanced">Balanced</string>
     <string name="preview_preset_quality">Quality</string>
@@ -758,8 +789,20 @@
     <string name="help_link_saved_cameras">Saved setups on this phone. Pair, rename or forget a camera from Your cameras.</string>
     <string name="help_link_transport">Transport is selected on the connection screen; USB-C and Wi-Fi are exclusive for the current session.</string>
     <string name="help_link_held_by">Which device the camera is currently taking commands from.</string>
+    <string name="relay_look">Look</string>
+    <string name="relay_look_follow_host">Follow Host</string>
+    <string name="relay_look_off">Off</string>
+    <string name="relay_look_this_device">This Device</string>
+    <string name="help_relay_look">What this device grades the shared picture with. Follow Host shows the broadcaster\'s monitoring LUT as it changes, or no LUT when the broadcaster has it off. Off shows the ungraded picture. This Device uses this device\'s own LUT tool and look. A broadcaster on an older OpenZCine cannot share its look, so Follow Host falls back to this device\'s own LUT there.</string>
+    <string name="relay_host_look">Broadcaster\'s Look</string>
+    <string name="help_relay_host_look">The monitoring look the broadcasting device has on right now, as it shares it.</string>
+    <string name="relay_host_look_older">Not shared (older OpenZCine)</string>
+    <string name="relay_host_look_waiting">Waiting</string>
+    <string name="relay_host_look_off">Off</string>
+    <string name="relay_host_look_unusable">%1$s (can\'t show here)</string>
     <string name="help_link_stream_preset">Combines Nikon live-view stream size and compression grade into three operator-facing choices.</string>
     <string name="help_link_quality_bias">Steers the selected stream preset toward smaller frames or more image detail.</string>
+    <string name="help_link_auto_usb_connect">When a saved USB-C camera is plugged in and it is the only one, the app connects to it while it is waiting on the cameras page. Off, a plugged-in camera is listed and you tap to connect.</string>
     <string name="help_controls_auto_rotate_feed">Turns the monitoring image upright when the camera is held on its side or upside down. Off keeps the picture in the camera\'s native orientation. Display only: the recording is never affected.</string>
     <string name="help_link_feed_upscaler">How the live-view frame is enlarged to fill the panel. The camera sends far fewer pixels than the panel has, so something always does this; Android runs the plain sample today and the hardware-assisted paths are not built yet.</string>
     <string name="help_link_feed_noise_reduction">Averages the live view against the frames either side of it to reduce sensor noise. Not built on Android yet; the recording is never affected either way.</string>

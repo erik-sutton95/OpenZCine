@@ -57,6 +57,7 @@ import com.opencapture.openzcine.feedEffects
 import com.opencapture.openzcine.feedEffectsConfiguration
 import com.opencapture.openzcine.framing
 import com.opencapture.openzcine.lut.AndroidLutLibrary
+import com.opencapture.openzcine.rememberAndroidPowerSave
 import com.opencapture.openzcine.rememberAndroidThermalTier
 import com.opencapture.openzcine.rememberNikonPlaybackScopeConfiguration
 import com.opencapture.openzcine.scopesShown
@@ -168,6 +169,9 @@ internal fun rememberNikonPlaybackPicture(
     var bufferedFraction by remember(entry) { mutableFloatStateOf(0f) }
     var playbackState by remember(entry) { mutableIntStateOf(Player.STATE_BUFFERING) }
     var playbackError by remember(entry) { mutableStateOf<PlaybackException?>(null) }
+    // The container parsed but no video track can decode here (ProRes on most phones): say so
+    // instead of leaving a black player with sound.
+    var videoUndecodable by remember(entry) { mutableStateOf(false) }
     var videoSize by remember(entry) { mutableStateOf(VideoSize.UNKNOWN) }
     var videoColorMode by
         remember(entry, player) {
@@ -200,6 +204,7 @@ internal fun rememberNikonPlaybackPicture(
                 }
 
                 override fun onTracksChanged(tracks: Tracks) {
+                    videoUndecodable = !tracks.isEmpty && !tracks.isTypeSupported(C.TRACK_TYPE_VIDEO)
                     videoColorMode = selectedPlaybackVideoColorMode(tracks)
                     // The container's nominal rate is all a proxy MP4 carries. `NO_VALUE` means
                     // the demuxer never established one, which the policy treats as unknown and
@@ -211,6 +216,7 @@ internal fun rememberNikonPlaybackPicture(
                             width = videoSize.width.takeIf { it > 0 }?.let { max(1, (it * videoSize.pixelWidthHeightRatio).roundToInt()).toDouble() },
                             height = videoSize.height.takeIf { it > 0 }?.toDouble(),
                             conform = com.opencapture.opencine.media.MonitorConformPreview.Source(captureRate = rate?.toDouble()),
+                            codec = playbackCodec(player),
                         ),
                     ))
                 }
@@ -236,6 +242,7 @@ internal fun rememberNikonPlaybackPicture(
                     height = videoSize.height.takeIf { it > 0 }?.toDouble(),
                     conform = com.opencapture.opencine.media.MonitorConformPreview.Source(
                         captureRate = selectedPlaybackVideoFrameRate(player.currentTracks)?.toDouble()),
+                    codec = playbackCodec(player),
                 ),
             ))
             val through = native.updateBuffer(attachment)
@@ -379,8 +386,9 @@ internal fun rememberNikonPlaybackPicture(
     }
 
     val thermalTier = rememberAndroidThermalTier()
+    val powerSave = rememberAndroidPowerSave()
     val scopeConfiguration = rememberNikonPlaybackScopeConfiguration(playbackScopes, assists.shared,
-        cameraInput, thermalTier)
+        cameraInput, thermalTier, powerSave)
     val scopeSession = remember(entry, itemToken, scopeConfiguration?.cadenceMilliseconds) {
         MonitorPlaybackScopeSession<NikonPlaybackScopeConfiguration>(scope,
             cadenceMilliseconds = scopeConfiguration?.cadenceMilliseconds ?: 84,
@@ -412,8 +420,8 @@ internal fun rememberNikonPlaybackPicture(
             })
     }
     DisposableEffect(scopeSession) { onDispose { scopeSession.close() } }
-    val error = if (playbackError != null || entry.state == MediaCacheState.FAILED)
-        playbackFailureMessage(playbackError, entry.state == MediaCacheState.FAILED) else null
+    val error = playbackFailureMessage(playbackError?.errorCode, entry.state == MediaCacheState.FAILED,
+        videoUndecodable)
     LaunchedEffect(error, attachment) {
         if (error != null) native.publish(attachment, MonitorPlaybackEvent.Failed(error))
     }
@@ -503,14 +511,38 @@ private fun TextureView.observeReferenceUpdates(updated: AtomicBoolean): () -> U
     }
 }
 
-private fun playbackFailureMessage(
-    error: PlaybackException?,
+/**
+ * What the player says instead of a black frame (#440). A clip whose video no decoder on this
+ * phone handles, ProRes above all, gets one clear notice, whether Media3 reports a decoder error
+ * or parses the file without a playable video track. Null while playback is fine.
+ */
+internal fun playbackFailureMessage(
+    errorCode: Int?,
     cacheFailed: Boolean,
-): String =
+    videoUndecodable: Boolean = false,
+): String? =
     when {
         cacheFailed -> "Camera media transfer failed. The partial cache remains private and cannot be shared."
-        error?.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
-            error?.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ->
-            "This camera proxy uses a codec this Android device cannot decode. It remains private and can be shared after its cache completes."
-        else -> "Couldn't play this camera proxy. It remains private and is shareable only after a complete cache artifact is verified."
+        videoUndecodable || errorCode in UNDECODABLE_VIDEO_ERRORS -> UNDECODABLE_VIDEO_NOTICE
+        errorCode != null ->
+            "Couldn't play this camera proxy. It remains private and is shareable only after a complete cache artifact is verified."
+        else -> null
     }
+
+internal const val UNDECODABLE_VIDEO_NOTICE =
+    "This phone cannot decode this clip's video. ProRes needs a decoder most Android phones lack, so record H.264 or H.265 proxies to play takes here. The clip stays on the camera card and can be shared once its cache completes."
+
+private val UNDECODABLE_VIDEO_ERRORS = setOf(
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+)
+
+/** The selected video track's codec for the clip details: `H.265 10-bit`, `H.264`. */
+private fun playbackCodec(player: Player): String? = player.videoFormatOrNull()?.let {
+    com.opencapture.opencine.media.MonitorVideoCodec.trackLabel(
+        it.sampleMimeType, it.codecs, it.colorInfo?.lumaBitdepth?.takeIf { bits -> bits > 0 })
+}
+
+private fun Player.videoFormatOrNull(): androidx.media3.common.Format? =
+    (this as? androidx.media3.exoplayer.ExoPlayer)?.videoFormat

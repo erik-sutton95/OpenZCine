@@ -15,6 +15,7 @@ app support.
 | [Original Z 5, Z 6, Z 7 and Z 50](./gen-1/) | Untested (Z 7 USB-C live view confirmed) | The generation 1 connect sequence and live-view header |
 | Nikon Z9, Z5II | Working on the landing page | No dedicated reference yet. The repository records no model-specific survey. |
 | Nikon Z6II, Z7II, Zf, Z8 | Untested | No dedicated reference. Generation rules below apply. |
+| Nikon Z5IIC | Untested | A Z5II with film-grain controls: model `Z5_2C`, USB product ID `0x045B`. It has its own model token, so diagnostics name it. |
 
 Status follows the landing page's camera list. "Working" means the owner or
 testers have connected and monitored that body. It does not mean every control
@@ -31,7 +32,7 @@ vendor surfaces, recorded in
 | --- | --- | --- | --- | --- | --- |
 | 1 | Z 5, Z 6, Z 7, Z 50 | Write `1` to `ApplicationMode` (`0xD1F0`) | `GetVendorPropCodes` (`0x90CA`) | No | No; joining the camera network is the trust boundary |
 | 2 | Z 6II, Z 7II, Z fc, Z 30 | `ChangeApplicationMode` (`0x9435`) | `GetVendorPropCodes` (`0x90CA`) | No | Advertised per body |
-| 3 | Z 8, Z 9, Z 6III, Z f, Z 5II, Z 50II, ZR | `ChangeApplicationMode` (`0x9435`) | `GetVendorCodes` (`0x9439`) | `0x943A` to `0x943C` for 4-byte codes | `GetPairingInfo` / `ConfirmPairing` |
+| 3 | Z 8, Z 9, Z 6III, Z f, Z 5II, Z 5IIC, Z 50II, ZR | `ChangeApplicationMode` (`0x9435`) | `GetVendorCodes` (`0x9439`) | `0x943A` to `0x943C` for 4-byte codes | `GetPairingInfo` / `ConfirmPairing` |
 
 `GetLiveViewImageEx` (`0x9428`), `GetEventEx` (`0x941C`), `DeviceReady`
 (`0x90C8`), `ChangeCameraMode` (`0x90C2`) and `InitiateCaptureRecInMedia`

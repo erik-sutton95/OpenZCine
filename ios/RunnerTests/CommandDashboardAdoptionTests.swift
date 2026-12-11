@@ -3,6 +3,7 @@ import MonitorPresentation
 import Observation
 import OpenCineAppKit
 import OpenCineCameraControls
+import OpenCineMedia
 import OpenCineNikon
 import OpenZCineCore
 import Testing
@@ -223,6 +224,121 @@ import Testing
                 ])
     }
 
+    /// OpenCine #428: the Mode tile shows in every codec, not only R3D NE.
+    @Test func theModeTileShowsInEveryCodec() {
+        let model = NativeAppModel()
+        #expect(model.visibleCommandGridOrder == model.commandGridOrder)
+        #expect(model.commandDashboardTiles.contains { $0.kind == .mode })
+    }
+
+    /// OpenCine #428: a take locks the program, and R3D NE in Auto (also a U bank running Auto)
+    /// leaves no ISO to set.
+    @Test func aTakeLocksModeAndR3DNEInAutoLeavesNoISO() {
+        func reason(
+            _ kind: CommandTileKind, _ codec: String, _ mode: String?, bank: String? = nil,
+            recording: Bool = false
+        ) -> String? {
+            NativeAppModel.commandTileUnavailableReason(
+                kind, title: NativeAppModel.commandTitle(kind), codec: codec, exposureMode: mode,
+                userModeProgram: bank, isRecording: recording)
+        }
+        #expect(reason(.mode, "H.265", "M", recording: true) == "Mode: Locked while recording.")
+        #expect(reason(.mode, "R3D NE", "M") == nil)
+        #expect(reason(.iso, "R3D NE", "Auto") == "ISO: Read-only in the camera's current mode.")
+        #expect(reason(.iso, "R3D NE", "U2", bank: "Auto") == reason(.iso, "R3D NE", "Auto"))
+        #expect(reason(.iso, "R3D NE", "M") == nil)
+        #expect(reason(.iso, "H.265", "Auto") == nil)
+        #expect(reason(.shutter, "R3D NE", "Auto", recording: true) == nil)
+    }
+
+    /// OpenCine #428: the video strip leads with the program, except in R3D NE.
+    @Test func theVideoStripLeadsWithModeExceptInR3DNE() {
+        let values = [CameraValue(label: "ISO", value: "800")]
+        let shown = NativeAppModel.videoStripValues(values, codec: "H.265", exposureMode: "A")
+        #expect(shown.map(\.label) == ["MODE", "ISO"])
+        #expect(shown.first?.value == "A")
+        #expect(CameraPicker.forValueLabel("MODE") == .mode)
+        #expect(
+            NativeAppModel.videoStripValues(values, codec: "R3D NE", exposureMode: "A").map(\.label)
+                == ["ISO"])
+        #expect(
+            NativeAppModel.videoStripValues(values, codec: "H.265", exposureMode: nil).first?.value
+                == CameraDisplayState.unavailableValue)
+    }
+
+    /// OpenCine #434: EV follows IRIS once the body reports it, in every codec.
+    @Test func theVideoStripShowsEVAfterIrisOnceTheBodyReportsIt() {
+        let values = ["ISO", "SHUTTER", "IRIS", "WB", "FOCUS"].map {
+            CameraValue(label: $0, value: "x")
+        }
+        let r3d = NativeAppModel.videoStripValues(
+            values, codec: "R3D NE", exposureMode: "M", exposureCompensation: "+0.3")
+        #expect(r3d.map(\.label) == ["ISO", "SHUTTER", "IRIS", "EV", "WB", "FOCUS"])
+        #expect(r3d.first { $0.label == "EV" }?.value == "+0.3")
+        #expect(
+            NativeAppModel.videoStripValues(
+                values, codec: "H.265", exposureMode: "A", exposureCompensation: "0.0"
+            ).map(\.label) == ["MODE", "ISO", "SHUTTER", "IRIS", "EV", "WB", "FOCUS"])
+        #expect(
+            !NativeAppModel.videoStripValues(values, codec: "H.265", exposureMode: "A")
+                .contains { $0.label == "EV" })
+    }
+
+    /// The EV chip opens its own picker on each side and writes that side's property.
+    @Test func theEVChipOpensEachSidesPicker() {
+        #expect(CameraPicker.forValueLabel("EV") == .ev)
+        #expect(CameraPicker.forValueLabel("EV", photography: true) == .stillEV)
+        #expect(CameraPicker.ev.nikonControlSetting == .exposureCompensation)
+        #expect(CameraPicker(.exposureCompensation) == .ev)
+        #expect(CameraPicker.ev.cameraControl == .exposureCompensation)
+        #expect(CameraPicker.stillEV.cameraControl == .stillExposureCompensation)
+        #expect(CameraPicker.ev.optionProperty(forMode: 0) == .movieExposureBiasCompensation)
+        #expect(CameraPicker.stillEV.optionProperty(forMode: 0) == .exposureBiasCompensation)
+        let photo = PTPCameraPropertySnapshot(exposureBias: "\u{2212}0.7")
+            .photographyCaptureValues.map(\.label)
+        #expect(photo.firstIndex(of: "EV") == photo.firstIndex(of: "IRIS").map { $0 + 1 })
+    }
+
+    /// EV greys only in M with manual ISO, where it changes nothing; with Auto ISO the body
+    /// applies it in M too.
+    @Test func evGreysOnlyInMWithManualISO() {
+        #expect(
+            NativeAppModel.evUnavailableReason(
+                mode: "M", userModeProgram: nil, isoAutoActive: false)
+                == "EV: No effect in the camera's current mode.")
+        #expect(
+            NativeAppModel.evUnavailableReason(mode: "M", userModeProgram: nil, isoAutoActive: true)
+                == nil)
+        #expect(
+            NativeAppModel.evUnavailableReason(
+                mode: "A", userModeProgram: nil, isoAutoActive: false)
+                == nil)
+        #expect(
+            NativeAppModel.evUnavailableReason(
+                mode: "U1", userModeProgram: "M", isoAutoActive: false)
+                != nil)
+    }
+
+    /// OpenCine #433: each ISO drum is the body's own list, the movie one from the property that
+    /// lists the active codec's values, and an unknown body marks no native bases.
+    @Test func theISOPickersOfferTheBodysOwnList() {
+        let model = NativeAppModel()
+        #expect(model.advertisedProperty(.iso, index: 0) == .movieExposureIndex)
+        #expect(CameraPicker.stillISO.optionProperty(forMode: 1) == .exposureIndexEx)
+        let listed = ["64", "800", "102400"]
+        model.cameraControlOptions[.movieExposureIndex] = listed
+        let movie = model.capturePopupState(
+            for: .iso, initialMode: nil, lensApertures: [], codecRows: []
+        ).presentation
+        #expect(movie.tabs.allSatisfy { $0.ladder.values == listed })
+        #expect(movie.tabs.allSatisfy { $0.ladder.marked.isEmpty })
+        model.cameraControlOptions[.exposureIndexEx] = ["50", "800", "204800"]
+        let photo = model.capturePopupState(
+            for: .stillISO, initialMode: nil, lensApertures: [], codecRows: []
+        ).presentation
+        #expect(photo.tabs.last?.ladder.values == ["50", "800", "204800"])
+    }
+
     @Test func videoTilesFollowTheVisibleOrderAndOpenTheirPickers() throws {
         let model = NativeAppModel()
         let tiles = model.commandDashboardTiles
@@ -238,6 +354,45 @@ import Testing
         }
         #expect(tiles.first { $0.kind == .ibis }?.title == "VR / e-VR")
         #expect(tiles.first { $0.kind == .resolutionFramerate }?.title == "Resolution Framerate")
+    }
+
+    @Test func aDialBodyKeepsItsDialValuesUntilRemoteModeHolds() {
+        for property in [
+            PTPPropertyCode.exposureProgramMode, .movieExposureIndex, .movieShutterSpeed,
+        ] {
+            #expect(
+                NativeAppModel.isSetOnCameraDial(property, cameraName: "Z f", remoteModeHeld: false)
+            )
+            #expect(
+                !NativeAppModel.isSetOnCameraDial(property, cameraName: "Z f", remoteModeHeld: true)
+            )
+            #expect(
+                !NativeAppModel.isSetOnCameraDial(property, cameraName: "ZR", remoteModeHeld: false)
+            )
+        }
+        #expect(
+            NativeAppModel.isSetOnCameraDial(
+                .exposureProgramMode, cameraName: "Z6_3", remoteModeHeld: false))
+        #expect(
+            !NativeAppModel.isSetOnCameraDial(
+                .movieExposureIndex, cameraName: "Z6_3", remoteModeHeld: false))
+    }
+
+    @Test func onlyADialReasonOffersRemoteMode() throws {
+        let model = NativeAppModel()
+        model.explainCommandTile("ISO: Set on the camera dial.")
+        let offer = try #require(model.remoteModeOffer)
+        #expect(offer.setting == "ISO" && offer.title == "ISO: Set on the camera dial.")
+        model.remoteModeOffer = nil
+        model.explainCommandTile("ISO: Locked while recording.")
+        #expect(model.remoteModeOffer == nil)
+    }
+
+    @Test func aRatingRefusalNamesAccessDeniedAndAMissingCardApart() {
+        let denied = NativeAppModel.ratingRefusalMessage(.accessDenied, rawCode: 0x200F)
+        #expect(denied.contains("Access Denied") && denied.contains("0x200F"))
+        let noCard = NativeAppModel.ratingRefusalMessage(.storeNotAvailable, rawCode: 0x2013)
+        #expect(noCard.contains("card not available") && !noCard.contains("Access Denied"))
     }
 
     @Test func theSideColumnKeepsItsSectionsCellsAndTabs() {
@@ -257,6 +412,115 @@ import Testing
         #expect(sections[0].cells.allSatisfy { $0.request == nil })
         #expect(sections[0].cells[1].muted)
         #expect(sections[3].cells[0].request == nil)
+    }
+
+    /// Wind and attenuator are two-value settings: a tap writes the other value once the camera
+    /// has reported one; before that it opens the picker.
+    @Test func windAndAttenuatorTilesToggleOnceTheirValueIsKnown() {
+        let model = NativeAppModel()
+        func audio(_ title: String) -> NikonCommandRequest? {
+            model.commandDashboardSections[2].cells.first { $0.title == title }?.request
+        }
+        #expect(audio("Wind")?.toggle == nil)
+        #expect(audio("Atten")?.toggle == nil)
+        model.applyCameraRead(.movWindNoiseReduction, Data([0]))
+        model.applyCameraRead(.movieAttenuator, Data([1]))
+        #expect(audio("Wind") == NikonCommandRequest(picker: .audio, mode: 2, toggle: "ON"))
+        #expect(audio("Atten") == NikonCommandRequest(picker: .audio, mode: 3, toggle: "OFF"))
+        #expect(audio("Input")?.toggle == nil)
+    }
+
+    /// Outside A and M the body refuses a movie aperture write, so the Iris tile is read-only
+    /// with the reason; in M, or while the program is unread, it opens its picker.
+    @Test func theIrisTileIsReadOnlyWhereTheCameraSetsTheAperture() {
+        let model = NativeAppModel()
+        func iris() -> NikonCommandTile? { model.commandDashboardTiles.first { $0.kind == .iris } }
+        #expect(iris()?.request == NikonCommandRequest(picker: .iris))
+        model.applyCameraRead(.exposureProgramMode, Data([0x02, 0x00]))  // P
+        #expect(iris()?.request == nil)
+        #expect(iris()?.unavailableReason == NikonMovieAperture.cameraOwnedReason)
+        #expect(model.readoutCue(for: .iris).dimmed)
+        model.applyCameraRead(.exposureProgramMode, Data([0x01, 0x00]))  // M
+        #expect(iris()?.request == NikonCommandRequest(picker: .iris))
+    }
+
+    @Test func theMonitorSectionShowsEachCardAndSwitchesTheVideoSlot() {
+        let model = NativeAppModel()
+        model.applyBootstrapObservation(.property(.liveViewSelector, Data([1])))
+        model.cameraSlotCards = [
+            NikonCardSlots.Card(slot: 1, freeBytes: 64_000_000_000),
+            NikonCardSlots.Card(slot: 2, freeBytes: 111_000_000_000),
+        ]
+        func monitor() -> [NikonCommandTile] { model.commandDashboardSections[3].cells }
+
+        // The body has not said which card it records to: both cards show, neither switches.
+        #expect(monitor().map(\.title) == ["Grid", "Slot 1", "Slot 2"])
+        #expect(monitor().dropFirst().allSatisfy { $0.request == nil && !$0.amber })
+
+        model.applyBootstrapObservation(.property(.movieRecordDestination, Data([1])))
+        let cells = monitor()
+        #expect(cells[1].value == StorageReadoutCycle.freeSpace(bytes: 64_000_000_000))
+        #expect(cells[2].value == StorageReadoutCycle.freeSpace(bytes: 111_000_000_000))
+        #expect(cells[1].amber && cells[1].request == nil)
+        #expect(cells[1].unavailableReason == "The camera records video to this card.")
+        #expect(!cells[2].amber)
+        #expect(cells[2].request == NikonCommandRequest(picker: .resolution, recordSlot: 2))
+
+        // While rolling the body refuses the slot, so no cell offers it.
+        model.isRecording = true
+        #expect(monitor().dropFirst().allSatisfy { $0.request == nil })
+        #expect(
+            monitor()[2].unavailableReason
+                == "Switch card slots while the camera is not recording.")
+        model.isRecording = false
+
+        // One card: nothing to switch to. Photo: the slot cells leave (stills use their own slot).
+        model.cameraSlotCards = [NikonCardSlots.Card(slot: 1, freeBytes: 64_000_000_000)]
+        #expect(monitor().map(\.title) == ["Grid", "Slot 1"])
+        #expect(monitor()[1].request == nil)
+        model.applyBootstrapObservation(.property(.liveViewSelector, Data([0])))
+        #expect(monitor().map(\.title) == ["Grid"])
+    }
+
+    @Test func profileShowsCustomPictureControlsByNameAndWritesTheirSlot() {
+        let model = NativeAppModel()
+        model.applyBootstrapObservation(.property(.activePicCtrlItem, Data([203, 0])))
+        #expect(model.cameraValue(for: .stillPicture) == "Custom 3")
+        model.pictureControlNames = NikonPictureControlNames(names: [203: "MY LOOK"])
+        #expect(model.cameraValue(for: .stillPicture) == "MY LOOK")
+        model.applyBootstrapObservation(.property(.liveViewSelector, Data([0])))
+        #expect(model.commandDashboardTiles.contains { $0.value == "MY LOOK" })
+
+        model.applyBootstrapObservation(.property(.activePicCtrlItem, Data([1, 0])))
+        #expect(model.queuePickerWrites("MY LOOK", for: .stillPicture) == 1)
+        // The optimistic readback is the slot the write encoded.
+        #expect(model.cameraPropertySnapshot.pictureControl == "Custom 3")
+        #expect(model.cameraValue(for: .stillPicture) == "MY LOOK")
+    }
+
+    @Test func thePictureProfileCellReadsTheVideoPictureControlInSDROnly() {
+        let model = NativeAppModel()
+        func cell() -> NikonCommandTile { model.commandDashboardSections[0].cells[1] }
+        #expect(cell().title == "Picture Profile")
+        #expect(cell().value == "\u{2014}" && cell().muted)
+
+        model.applyBootstrapObservation(.property(.movieActivePicCtrlItem, Data([203, 0])))
+        #expect(cell().value == "Custom 3" && !cell().muted)
+        model.moviePictureControlNames = NikonPictureControlNames(names: [203: "FILM"])
+        #expect(cell().value == "FILM")
+        #expect(cell().request == nil)
+        #expect(cell().unavailableReason == "Set the Picture Control in the camera's video menu.")
+        model.applyBootstrapObservation(.property(.movieActivePicCtrlItem, Data([100, 0])))
+        #expect(cell().value == "Same as photo")
+
+        // N-Log records without a Picture Control; ZR refuses the read there.
+        model.cameraFileTypeModes = PTPCameraPropertyDecoders.fileTypeModes(fromEnum: [0x0002_0C02])
+        model.cameraMovieTones[.movieNRawToneMode] = [.nLog]
+        model.applyDemoProperty(
+            .movieFileType, data: PTPCameraPropertyWrite.fileType(raw: 0x0002_0C02).data)
+        model.applyDemoProperty(.movieNRawToneMode, data: Data([1]))
+        #expect(cell().value == "\u{2014}" && cell().muted)
+        #expect(cell().unavailableReason == "Picture Controls apply only to SDR recording.")
     }
 
     @Test func theHealthStripReadsTheCameraState() {

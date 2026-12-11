@@ -105,10 +105,12 @@ internal fun MediaPlaybackScreen(
     var deliveryPopup by remember(actualLibrary, initial.id) { mutableStateOf<NikonDeliverySelection?>(null) }
     fun share(record: MonitorMediaRecord<NikonLibraryClip>) {
         if (coordinator.isActive) return
-        val lut = assists.lut
+        val lut = assists.effectiveLut
         val label = when (lut) {
+            null -> null
             is FeedLutSelection.BuiltIn -> lut.value.label
             is FeedLutSelection.Stored -> lutLibrary?.displayName(lut.value)
+            is FeedLutSelection.SharedByHost -> null
         }
         deliveryPopup = mediaDelivery.selection(listOf(record), actualLibrary, initial, connectionOwner, capture.source,
             capture.record, selectedLut = lut.takeIf { label != null }, lutLabel = label)

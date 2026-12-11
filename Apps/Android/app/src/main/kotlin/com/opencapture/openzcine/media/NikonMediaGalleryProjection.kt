@@ -17,11 +17,17 @@ internal class NikonAppGalleryProjection(
     today: LocalDate = LocalDate.now(),
     libraryKey: (NikonMediaClipRecord) -> String = { it.libraryKey(cameraID) },
     private val ownerOf: (NikonMediaClipRecord) -> String = { cameraID },
+    /** The tether session scope's lower bound (#439); null lists every capture. */
+    capturedSince: String? = null,
+    /** Camera star ratings the app has read or written, by library key (#461). */
+    ratings: Map<String, Int> = emptyMap(),
+    /** EXIF orientation learned from each file, by library key, for the upright SHAPE. */
+    orientation: (String) -> Int? = { null },
 ) {
     private val input = clips.map { clip ->
         val key = libraryKey(clip)
         NikonGallerySourceItem(actualIDs[key] ?: NikonMediaLibraryAssets.asset(ownerOf(clip), key, clip).id,
-            key, ownerOf(clip), clip, key in favoriteIDs)
+            key, ownerOf(clip), clip, key in favoriteIDs, rating = ratings[key], exifOrientation = orientation(key))
     }
     private val byID = input.associate { it.id to it.clip }
     private val IDsByLegacy = input.associate { it.legacyID to it.id }
@@ -32,15 +38,23 @@ internal class NikonAppGalleryProjection(
             formats = filters.formats.mapTo(linkedSetOf()) { it.title },
             resolutions = filters.resolutions.mapTo(linkedSetOf()) { it.title },
             photoSizes = filters.photoSizes.mapTo(linkedSetOf()) { it.title },
-            dateWindow = filters.dateWindow?.title, storage = filters.storageId?.toString(),
-            requireLocal = false, selectionScope = MonitorMediaProjectionSelectionScope.ALL_SURVIVORS), policy)
+            dateWindow = filters.captureDay, storage = filters.storageId?.toString(),
+            requireLocal = false, selectionScope = MonitorMediaProjectionSelectionScope.ALL_SURVIVORS,
+            capturedSince = capturedSince, shapes = filters.shapes.mapTo(linkedSetOf()) { it.id },
+            minimumRating = filters.minimumRating), policy)
     val displayedClips get() = result.displayIDs.mapNotNull(byID::get)
     val gridClips get() = result.gridIDs.mapNotNull(byID::get)
+    /** The whole listing as Follow Latest reads it, in this pass's identities. */
+    val followListing get() = input.map { MonitorMediaFollowLatest.Entry(it.id, MonitorMediaCaptureStamp.normalized(it.clip.captureDate)) }
+    /** The library key of one of this pass's identities. */
+    fun libraryKey(id: MediaAssetID): String? = keysByID[id]
     val filterOptions get() = MediaFilterOptions(
         formats = result.offered.formats.mapNotNull { key -> MediaFormatFilter.entries.firstOrNull { it.title == key } },
         resolutions = result.offered.resolutions.mapNotNull { key -> MediaResolutionFilter.entries.firstOrNull { it.title == key } },
         photoSizes = result.offered.photoSizes.mapNotNull { key -> MediaPhotoSizeFilter.entries.firstOrNull { it.title == key } },
-        dateWindows = result.offered.dateWindows.mapNotNull { key -> MediaDateWindowFilter.entries.firstOrNull { it.title == key } })
+        captureDays = result.offered.dateWindows,
+        shapes = result.offered.shapes.mapNotNull { key -> MonitorMediaShape.entries.firstOrNull { it.id == key } },
+        ratings = result.offered.ratings)
     val legacyGroups get() = result.groups.map { group -> BurstSeries(group.members.mapNotNull(keysByID::get)) }
     fun members(clip: NikonMediaClipRecord, key: (NikonMediaClipRecord) -> String): List<NikonMediaClipRecord> =
         IDsByLegacy[key(clip)]?.let(result::group)?.members?.mapNotNull(byID::get).orEmpty()

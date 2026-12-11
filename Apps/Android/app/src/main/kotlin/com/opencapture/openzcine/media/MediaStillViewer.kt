@@ -10,6 +10,7 @@ import com.opencapture.opencine.appkitnative.MonitorBitmapStillLook
 import com.opencapture.opencine.cameracontrols.AssistHost
 import com.opencapture.opencine.cameracontrols.MonitorOperatorAssistSource
 import com.opencapture.opencine.appkit.*
+import com.opencapture.opencine.media.MonitorStillExif
 import com.opencapture.opencine.cameracontrols.MonitorOperatorPhotoScreen
 import com.opencapture.opencine.nikon.NikonMediaClipRecord
 import com.opencapture.opencine.nikon.NikonNative
@@ -54,6 +55,9 @@ internal fun MediaStillViewer(
     onDeletedReturning: ((MonitorMediaLibraryActionToken) -> Unit)? = null,
     /** Opens the shared delivery popup for the still, the same entry as clips (A4-18). */
     onShare: ((MonitorMediaRecord<NikonLibraryClip>) -> Unit)? = null,
+    /** The gallery's order a sideways swipe pages through, and where it hands the next item. */
+    swipeList: List<MonitorMediaRecord<NikonLibraryClip>> = emptyList(),
+    swipeTo: ((MonitorMediaRecord<NikonLibraryClip>) -> Unit)? = null,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -107,7 +111,7 @@ internal fun MediaStillViewer(
                         }
                     }
                     is RatingWriteResult.Refused -> {
-                        onRatingDiagnostic(if (outcome.code == 0x2013) AndroidDiagnosticEvent.RATING_WRITE_REFUSED_ACCESS_DENIED
+                        onRatingDiagnostic(if (outcome.code == PTP_ACCESS_DENIED) AndroidDiagnosticEvent.RATING_WRITE_REFUSED_ACCESS_DENIED
                             else AndroidDiagnosticEvent.RATING_WRITE_REFUSED)
                         MonitorMediaPictureRatingResult.Refused(ratingRefusalMessage(outcome.code))
                     }
@@ -129,7 +133,8 @@ internal fun MediaStillViewer(
             context.getSharedPreferences("assist", Context.MODE_PRIVATE), "assistToolUsage.v1") },
         assists = remember { MonitorOperatorAssistSource(
             AssistHost(SettingsPalette.peaking, SettingsPalette.highlight, SettingsPalette.midtone), null, {}, null) },
-        stillLook = remember { MonitorBitmapStillLook() })
+        stillLook = remember { MonitorBitmapStillLook() },
+        swipeList = swipeList, swipeTo = swipeTo, exif = io::shootingData)
 }
 
 /** Only SDK transfer and native bitmap/EXIF facts live here; the shared owner schedules and joins. */
@@ -141,6 +146,23 @@ private class NikonStillPictureIO(
 ) {
     private val thumbnails = mutableMapOf<com.opencapture.opencine.media.MediaAssetID, Bitmap?>()
     private val complete = mutableMapOf<com.opencapture.opencine.media.MediaAssetID, MediaCacheEntry>()
+    /** The shot's shooting data, read once the whole file is in the cache; while it still streams
+     * from the card the read waits for it. */
+    suspend fun shootingData(request: MonitorMediaPictureRequest<NikonLibraryClip>): MonitorStillExif? {
+        val value = request.record.payload
+        while (currentCoroutineContext().isActive && request.isCurrent()) {
+            val entry = complete[request.record.asset.id] ?: withContext(Dispatchers.IO) {
+                cache.completedEntryOrNull(value.bucket, MediaCacheObjectIdentity(value.clip), value.clip.sizeBytes)
+            }
+            if (entry != null) {
+                val exif = withContext(Dispatchers.IO) { MonitorStillExifReader.read(entry.finalPath.toFile()) }
+                return exif.takeIf { request.isCurrent() }
+            }
+            if (!cameraTransferAvailable) return null
+            delay(600)
+        }
+        return null
+    }
     fun completed(request: MonitorMediaPictureRequest<NikonLibraryClip>): MediaCacheEntry? =
         complete[request.record.asset.id]?.takeIf { request.isCurrent() && it.state == MediaCacheState.COMPLETE }
     suspend fun preview(request: MonitorMediaPictureRequest<NikonLibraryClip>): Bitmap? {
@@ -255,11 +277,15 @@ private fun StillPreviewUiState.pictureStatus(): MonitorMediaPictureStatus = whe
     StillPreviewUiState.FullPreview, StillPreviewUiState.Closed -> MonitorMediaPictureStatus()
 }
 
-/** Decoding thresholds, EXIF interpretation and SDK file choice remain source facts. */
+/** Decoding thresholds, EXIF interpretation and SDK file choice remain source facts. A finished
+ * still decodes as large as the page allows, so 8x zoom shows its own pixels; a partial one
+ * refreshes at page size. */
 private fun decodeCacheBitmap(entry: MediaCacheEntry): Bitmap? =
-    decodeBitmap(if (entry.state == MediaCacheState.COMPLETE) entry.finalPath else entry.partialPath)
+    if (entry.state == MediaCacheState.COMPLETE) decodeBitmap(entry.finalPath, full = true)
+    else decodeBitmap(entry.partialPath, full = false)
 
-private fun decodeBitmap(path: Path): Bitmap? {
+private fun decodeBitmap(path: Path, full: Boolean): Bitmap? {
     if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) return null
-    return MonitorBitmapDecoder.decode(path.toFile(), MonitorBitmapDecoder.PAGE_EDGE)
+    return if (full) MonitorBitmapDecoder.decodeFull(path.toFile())
+    else MonitorBitmapDecoder.decode(path.toFile(), MonitorBitmapDecoder.PAGE_EDGE)
 }

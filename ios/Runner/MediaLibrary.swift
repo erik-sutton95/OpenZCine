@@ -202,13 +202,17 @@ struct MediaClip: Codable, Equatable, Identifiable, Sendable {
     var sourcePixelHeight: UInt32? = nil
     /// On-card R3D filename paired with this proxy by stem (nil when unlinked).
     var linkedR3DFilename: String? = nil
+    /// The local heart, the Favorites tab's one signal. A phone-side flag, as on Android, Pocket
+    /// and Insta: toggling it never writes the camera rating. A confirmed star write sets it
+    /// (`stars >= 1`), so shots starred during a shoot land under Favorites; the RAW+JPEG pair is
+    /// one card, so the flag lives on the JPEG row the grid renders.
     var isFavorite: Bool = false
     /// EXIF orientation (1–8) of the full still, learned from the full file's header. Camera
     /// thumbnails arrive tagged with it already; grid/filmstrip decodes use this as the fallback
     /// for a thumbnail that carries none. Additive/Codable — nil until resolved.
     var exifOrientation: Int? = nil
-    /// Cached camera star rating (0–5), mirrored from the body on every rating write so the
-    /// Favorites filter agrees with the shots starred during a shoot. Additive/Codable —
+    /// Cached camera star rating (0 to 5), mirrored from the body on every rating read and write.
+    /// Only the star control changes it; the heart leaves it alone. Additive/Codable:
     /// decodes nil on index rows written before this field existed. Camera is source of truth.
     var starRating: Int? = nil
     var frameioStatus: FrameioStatus = .notUploaded
@@ -314,13 +318,6 @@ extension MediaClip {
         MediaClipFilename.formatChip(for: filename) == .nef
     }
 
-    /// Favorited for the Media page: the local heart OR any camera star (≥1). Rating writes
-    /// (viewer + instant playback) mirror the body's star into `starRating`, so a shot starred
-    /// during the shoot lands under the Favorites tab without a per-cell camera round-trip.
-    var isFavorited: Bool {
-        isFavorite || (starRating ?? 0) >= 1
-    }
-
     /// Width over height as the grid shows it: the listed pixel size, turned for a still whose
     /// orientation the row has learned (from its tagged thumbnail or its full file).
     var uprightAspectRatio: Double? {
@@ -371,11 +368,11 @@ enum MediaBrowserFilterMetrics {
         formatFilters: Set<MediaFormatChip>,
         resolutionFilters: Set<NikonMediaResolutionBucket>,
         photoSizeFilters: Set<NikonMediaPhotoSizeClass>,
-        dateWindow: NikonMediaDateWindow?,
+        captureDay: String?,
         storageSlotFilter: UInt32?
     ) -> Int {
         formatFilters.count + resolutionFilters.count + photoSizeFilters.count
-            + (dateWindow != nil ? 1 : 0) + (storageSlotFilter != nil ? 1 : 0)
+            + (captureDay != nil ? 1 : 0) + (storageSlotFilter != nil ? 1 : 0)
     }
 }
 
@@ -792,6 +789,59 @@ struct MediaClipStore: @unchecked Sendable {
         return result.removedBytes
     }
 
+    /// Camera-bucket clip and photo files as the cache limit sees them, keyed by clip id
+    /// (`bucket/filename`). Local recordings, thumbnails, indexes and links never count.
+    func cacheEvictionEntries(protecting protected: Set<String>) throws
+        -> [MediaCacheEvictionEntry<String>]
+    {
+        var entries: [MediaCacheEvictionEntry<String>] = []
+        let keys: Set<URLResourceKey> = [
+            .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey,
+        ]
+        for bucket in try cacheBucketIDs() {
+            let dir = directory(for: bucket)
+            let names = (try? fileManager.contentsOfDirectory(atPath: dir.path)) ?? []
+            for name in names.sorted() where Self.isBrowsableMediaFile(name) {
+                guard
+                    let values = try? dir.appendingPathComponent(name).resourceValues(
+                        forKeys: keys),
+                    values.isRegularFile == true, values.isSymbolicLink != true
+                else { continue }
+                let id = bucket + "/" + name
+                let used = values.contentModificationDate ?? .distantPast
+                entries.append(
+                    .init(
+                        key: id, bytes: UInt64(max(0, values.fileSize ?? 0)),
+                        lastUsedMillis: Int64(used.timeIntervalSince1970 * 1000),
+                        isProtected: protected.contains(id)))
+            }
+        }
+        return entries
+    }
+
+    /// Removes camera clips, least recently used first, until the cached clip files fit
+    /// `limitBytes` (#441). Thumbnails and index rows stay. Returns the removed clip ids.
+    func evictCameraClips(limitBytes: UInt64, protecting protected: Set<String>) throws
+        -> [String]
+    {
+        let victims = MediaCacheEviction.victims(
+            try cacheEvictionEntries(protecting: protected), limitBytes: limitBytes)
+        var removed: [String] = []
+        for id in victims {
+            let parts = id.split(separator: "/", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { continue }
+            do {
+                try removeLocalFile(cameraID: parts[0], filename: parts[1])
+                removed.append(id)
+            } catch {
+                mediaLibraryLogger.error(
+                    "cache limit could not remove a clip: \(error.localizedDescription, privacy: .private(mask: .hash))"
+                )
+            }
+        }
+        return removed
+    }
+
     /// Only real camera buckets are cache. Local recordings and symbolic links are never selected.
     func cacheBucketIDs() throws -> [String] {
         let names: [String]
@@ -1106,7 +1156,7 @@ struct MediaClipStore: @unchecked Sendable {
             throw PTPObjectTransferError.unresolvedObjectSize(reportedBytes: totalBytes)
         }
         // Keep one Wi-Fi transaction below the live-view deadline; USB keeps the original 4 MiB.
-        let chunk: UInt64 = session.transportKind == .usb ? 4 << 20 : 1 << 20
+        let chunk = PTPObjectTransferCursor.chunkSize(overUSB: session.transportKind == .usb)
         let supportsExtended = session.operationPolicy.supports(.getPartialObjectEx)
         // Refuse unsupported large objects before creating or opening any cache file.
         _ = try PTPObjectTransferCursor(
@@ -1131,6 +1181,41 @@ struct MediaClipStore: @unchecked Sendable {
             onProgress(cursor.offset)
         }
         return cursor.offset
+    }
+}
+
+/// Test Link Speed (#464): reads the start of one camera object, keeps nothing, and times the
+/// reads. The shared `MediaLinkSpeedTest` sets how much it reads and for how long; `elapsed` is
+/// the time since the test began, so tests never wait on a real clock.
+@MainActor enum NikonLinkSpeedProbe {
+    struct Reading: Equatable {
+        let bytes: UInt64
+        let seconds: Double
+    }
+
+    static func measure(
+        handle: UInt32, objectBytes: UInt64, overUSB: Bool,
+        read: (PTPPartialObjectRequest) async throws -> Data,
+        elapsed: () -> Duration
+    ) async throws -> Reading {
+        let length = MediaLinkSpeedTest.readLength(objectBytes: objectBytes, overUSB: overUSB)
+        // The same request size as a download over this transport.
+        var cursor = try PTPObjectTransferCursor(
+            objectHandle: handle, totalBytes: length, chunkSize: overUSB ? 4 << 20 : 1 << 20,
+            supportsExtendedReads: false)
+        while elapsed() < MediaLinkSpeedTest.timeLimit, let request = try cursor.nextRequest() {
+            try Task.checkCancellation()
+            let data = try await read(request)
+            try cursor.advance(by: UInt64(data.count))
+        }
+        return Reading(bytes: cursor.offset, seconds: elapsed().linkSpeedSeconds)
+    }
+}
+
+extension Duration {
+    /// Seconds as a Double, for `MediaReadSpeedLog.record`.
+    var linkSpeedSeconds: Double {
+        Double(components.seconds) + Double(components.attoseconds) / 1e18
     }
 }
 

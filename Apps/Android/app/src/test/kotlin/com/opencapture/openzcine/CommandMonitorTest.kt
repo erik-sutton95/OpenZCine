@@ -3,14 +3,19 @@ package com.opencapture.openzcine
 import com.opencapture.opencine.nikon.WhiteBalanceTint
 import com.opencapture.opencine.nikon.CameraControl
 import com.opencapture.opencine.nikon.CameraControlCapabilities
+import com.opencapture.opencine.nikon.CameraControlException
 import com.opencapture.opencine.nikon.CameraIdentity
 import com.opencapture.opencine.nikon.CameraPropertyRefreshFailure
 import com.opencapture.opencine.nikon.CameraPropertyRefreshStatus
 import com.opencapture.opencine.nikon.CameraPropertySnapshot
 import com.opencapture.opencine.nikon.CameraSessionState
 import com.opencapture.opencine.nikon.CameraShutterMode
+import com.opencapture.opencine.nikon.CameraStorageSlotStatus
 import com.opencapture.opencine.nikon.CameraStorageStatus
+import com.opencapture.opencine.nikon.NikonCardSlots
 import com.opencapture.opencine.nikon.CameraTemperatureStatus
+import com.opencapture.opencine.vocabulary.ControlRefusal
+import com.opencapture.opencine.vocabulary.ControlUnavailability
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -20,6 +25,215 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CommandMonitorTest {
+    @Test
+    fun `a Zf in PC camera mode greys its dial tiles and offers Remote Mode`() {
+        fun presentation(remoteModeHeld: Boolean) =
+            commandDashboardPresentation(
+                snapshot =
+                    CameraPropertySnapshot(
+                        iso = 800,
+                        exposureMode = "M",
+                        shutterMode = CameraShutterMode.SPEED,
+                        shutterLocked = false,
+                        shutterSpeed = "1/50",
+                        codec = "H.265 10-bit",
+                        codecSelection = "H.265 10-bit",
+                    ),
+                refreshStatus = CameraPropertyRefreshStatus.Ready,
+                sessionState =
+                    CameraSessionState.Connected(
+                        CameraIdentity(name = "Nikon Z f", model = "Z f", serialNumber = "ZF-01"),
+                    ),
+                tileOrder = CommandTileKind.entries.toList(),
+                remoteModeHeld = remoteModeHeld,
+            )
+        val dialKinds = listOf(CommandTileKind.MODE, CommandTileKind.ISO, CommandTileKind.SHUTTER)
+
+        val pcMode = presentation(remoteModeHeld = false)
+        val titles = pcMode.tiles.map { it.title }
+        for (kind in dialKinds) {
+            val tile = pcMode.tiles.first { it.kind == kind }
+            assertNull(tile.request, "$kind is set on the dial")
+            val reason = assertNotNull(tile.unavailableReason)
+            assertEquals(ControlUnavailability.SET_ON_CAMERA_DIAL.notice(tile.title), reason)
+            assertEquals(tile.title, commandTileExplanation(reason, titles).remoteModeSetting)
+        }
+        // Remote Mode hands them to the app until disconnect.
+        val remote = presentation(remoteModeHeld = true)
+        for (kind in dialKinds) assertNotNull(remote.tiles.first { it.kind == kind }.request, "$kind")
+        // Any other greyed reason explains itself without the offer.
+        assertNull(commandTileExplanation("ISO: Locked while recording.", titles).remoteModeSetting)
+    }
+
+    @Test
+    fun `only a dial refusal offers Remote Mode`() {
+        val dial = assertNotNull(
+            commandDialRefusalExplanation("ISO", CameraControlException.Refused(ControlRefusal.SET_ON_CAMERA_DIAL)))
+        assertEquals("ISO: Set on the camera dial.", dial.message)
+        assertEquals("ISO", dial.remoteModeSetting)
+        assertNull(commandDialRefusalExplanation("ISO", CameraControlException.Refused(ControlRefusal.CAMERA_BUSY)))
+        assertNull(commandDialRefusalExplanation("ISO", IllegalStateException("x")))
+    }
+
+    @Test
+    fun `timecode section appears with the body's settings and locks where the body refuses`() {
+        val connected =
+            CameraSessionState.Connected(CameraIdentity(name = "ZR", model = "ZR", serialNumber = "ZR-01"))
+        fun timecode(snapshot: CameraPropertySnapshot, recording: Boolean = false) =
+            commandDashboardPresentation(
+                snapshot = snapshot,
+                refreshStatus = CameraPropertyRefreshStatus.Ready,
+                sessionState = connected,
+                tileOrder = CommandTileKind.entries.toList(),
+                recording = recording,
+            ).sideSections.firstOrNull { it.kind == CommandSideSectionKind.TIMECODE }
+
+        // A body that never reports Rec TC (the Z50) shows no section.
+        assertNull(timecode(CameraPropertySnapshot()))
+
+        val on =
+            CameraPropertySnapshot(
+                recordTimecode = "On",
+                timecodeCountUp = "Free Run",
+                timecodeDropFrame = "On",
+                timecodeOrigin = "02:30:00:05",
+            )
+        val section = assertNotNull(timecode(on))
+        assertEquals("Timecode", section.title)
+        assertEquals(listOf("Rec TC", "Run", "Drop Frame", "Origin"), section.cells.map { it.title })
+        assertEquals(listOf("On", "Free Run", "On", "02:30:00:05"), section.cells.map { it.value })
+        assertEquals(
+            listOf(
+                CameraControl.RECORD_TIMECODE,
+                CameraControl.TIMECODE_COUNT_UP,
+                CameraControl.TIMECODE_DROP_FRAME,
+                CameraControl.TIMECODE_ORIGIN,
+            ),
+            section.cells.map { assertNotNull(it.request).control },
+        )
+        // The origin drum keeps the body's manual value beside the presets.
+        assertContains(assertNotNull(section.cells[3].request).options, "02:30:00:05")
+
+        // Rec TC off: only Rec TC stays writable.
+        val off = assertNotNull(timecode(on.copy(recordTimecode = "Off")))
+        assertNotNull(off.cells[0].request)
+        assertTrue(off.cells.drop(1).all { it.request == null && it.unavailableReason != null })
+
+        // A take locks every tab.
+        val rolling = assertNotNull(timecode(on, recording = true))
+        assertTrue(rolling.cells.all { it.request == null && it.unavailableReason != null })
+    }
+
+    @Test
+    fun `an origin write is always sent while the other timecode settings confirm by readback`() {
+        val snapshot = CameraPropertySnapshot(recordTimecode = "On", timecodeOrigin = "00:00:00:00")
+        assertTrue(cameraPropertyConfirmsSelection(snapshot, CameraControl.RECORD_TIMECODE, "On"))
+        assertFalse(cameraPropertyConfirmsSelection(snapshot, CameraControl.RECORD_TIMECODE, "Off"))
+        // A reset when the origin already reads 00:00:00:00 still restarts the count.
+        assertFalse(cameraPropertyConfirmsSelection(snapshot, CameraControl.TIMECODE_ORIGIN, "00:00:00:00"))
+    }
+
+    @Test
+    fun `the monitor section shows each card and switches the video slot`() {
+        val connected =
+            CameraSessionState.Connected(
+                CameraIdentity(name = "ZR", model = "ZR", serialNumber = "ZR-01"),
+            )
+        val cards =
+            listOf(
+                CameraStorageSlotStatus(0x0001_0001, 1, 128_000_000_000, 64_000_000_000),
+                CameraStorageSlotStatus(0x0002_0001, 2, 512_000_000_000, 111_000_000_000),
+            )
+        fun monitor(
+            slot: String? = "Slot 1",
+            slots: List<CameraStorageSlotStatus> = cards,
+            selector: String = "video",
+            recording: Boolean = false,
+            settable: List<String> = listOf("Slot 1", "Slot 2"),
+        ) =
+            commandDashboardPresentation(
+                    snapshot =
+                        CameraPropertySnapshot(
+                            captureSelector = selector,
+                            movieRecordSlot = slot,
+                            storageSlots = slots,
+                            controlCapabilities =
+                                CameraControlCapabilities(movieRecordSlots = settable),
+                        ),
+                    refreshStatus = CameraPropertyRefreshStatus.Ready,
+                    sessionState = connected,
+                    tileOrder = CommandTileKind.entries.toList(),
+                    recording = recording,
+                )
+                .sideSections
+                .single { it.kind == CommandSideSectionKind.MONITOR }
+                .cells
+
+        val cells = monitor()
+        assertEquals(listOf("Grid", "Slot 1", "Slot 2"), cells.map { it.title })
+        val free = NikonCardSlots(cards.map { NikonCardSlots.Card(it.slotNumber, it.freeSpaceBytes) }, 1)
+        assertEquals(free.entries.map { it.free }, cells.drop(1).map { it.value })
+        assertTrue(cells[1].amber)
+        assertNull(cells[1].request)
+        assertEquals("The camera records video to this card.", cells[1].unavailableReason)
+        assertFalse(cells[2].amber)
+        assertEquals(
+            CommandControlRequest("Slot 2", CameraControl.MOVIE_RECORD_SLOT, "Slot 1", listOf("Slot 2")),
+            cells[2].request,
+        )
+        assertTrue(cameraPropertyConfirmsSelection(
+            CameraPropertySnapshot(movieRecordSlot = "Slot 2"), CameraControl.MOVIE_RECORD_SLOT, "Slot 2"))
+
+        // The body has not said which card it records to: both cards show, neither switches.
+        assertTrue(monitor(slot = null).drop(1).all { it.request == null && !it.amber })
+        // While rolling the body refuses the slot, so no cell offers it.
+        val rolling = monitor(recording = true)
+        assertTrue(rolling.drop(1).all { it.request == null })
+        assertEquals(
+            "Switch card slots while the camera is not recording.",
+            rolling[2].unavailableReason,
+        )
+        // No descriptor (Z fc has no MovieRecordDestination): read-only.
+        assertNull(monitor(settable = emptyList())[2].request)
+        // One card: nothing to switch to. Photo: the slot cells leave.
+        assertEquals(listOf("Grid", "Slot 1"), monitor(slots = cards.take(1)).map { it.title })
+        assertNull(monitor(slots = cards.take(1))[1].request)
+        assertEquals(listOf("Grid"), monitor(selector = "photo").map { it.title })
+    }
+
+    @Test
+    fun `the picture profile cell reads the video picture control in SDR only`() {
+        fun cell(snapshot: CameraPropertySnapshot) = pictureProfileCell(snapshot, testPhoneStrings)
+
+        val unknown = cell(CameraPropertySnapshot())
+        assertEquals("Picture Profile", unknown.title)
+        assertEquals("\u2014", unknown.value)
+        assertTrue(unknown.muted)
+
+        // Swift already names custom slots ("FILM" is Custom 5) before the wire.
+        val named = cell(CameraPropertySnapshot(moviePictureControl = "FILM"))
+        assertEquals("FILM", named.value)
+        assertFalse(named.muted)
+        assertNull(named.request)
+        assertEquals("Set the Picture Control in the camera's video menu.", named.unavailableReason)
+        assertEquals(
+            "FILM",
+            cell(CameraPropertySnapshot(moviePictureControl = "FILM", movieTone = "SDR")).value,
+        )
+
+        // N-Log, HLG and R3D record without one; a value read before the tone change is stale.
+        for (snapshot in listOf(
+            CameraPropertySnapshot(moviePictureControl = "FILM", movieTone = "N-Log"),
+            CameraPropertySnapshot(moviePictureControl = "FILM", movieTone = "HLG"),
+            CameraPropertySnapshot(moviePictureControl = "FILM", tone = "Log3G10"),
+        )) {
+            val hidden = cell(snapshot)
+            assertEquals("\u2014", hidden.value)
+            assertTrue(hidden.muted)
+            assertEquals("Picture Controls apply only to SDR recording.", hidden.unavailableReason)
+        }
+    }
+
     @Test
     fun `dashboard preserves raw frame size image area labels`() {
         val presentation =
@@ -370,6 +584,23 @@ class CommandMonitorTest {
     }
 
     @Test
+    fun `movie AF writes confirm against their own readback`() {
+        val snapshot =
+            CameraPropertySnapshot(
+                movieAfSpeed = "-2",
+                movieAfSpeedApply = "REC only",
+                movieAfTrackingSensitivity = "6",
+            )
+        assertTrue(cameraPropertyConfirmsSelection(snapshot, CameraControl.MOVIE_AF_SPEED, "-2"))
+        assertFalse(cameraPropertyConfirmsSelection(snapshot, CameraControl.MOVIE_AF_SPEED, "+2"))
+        assertTrue(cameraPropertyConfirmsSelection(snapshot, CameraControl.MOVIE_AF_SPEED_APPLY, "REC only"))
+        assertTrue(cameraPropertyConfirmsSelection(snapshot, CameraControl.MOVIE_AF_TRACKING_SENSITIVITY, "6"))
+        assertFalse(
+            cameraPropertyConfirmsSelection(CameraPropertySnapshot(), CameraControl.MOVIE_AF_SPEED, "0"),
+        )
+    }
+
+    @Test
     fun `white balance mode outranks retained Kelvin readback`() {
         val snapshot =
             CameraPropertySnapshot(
@@ -416,6 +647,44 @@ class CommandMonitorTest {
         assertEquals("800", iso.value)
         assertEquals(null, iso.request)
         assertContains(iso.unavailableReason.orEmpty(), "R3D NE")
+    }
+
+    /** OpenCine #428: a take locks the program, and R3D NE in Auto leaves no ISO to set. */
+    @Test
+    fun `a take locks Mode and R3D NE in Auto leaves no ISO`() {
+        fun tiles(codec: String, mode: String, bank: String? = null, recording: Boolean = false) =
+            commandDashboardPresentation(
+                snapshot =
+                    CameraPropertySnapshot(
+                        iso = 800,
+                        codec = codec,
+                        exposureMode = mode,
+                        userModeProgram = bank,
+                        controlCapabilities =
+                            CameraControlCapabilities(
+                                isoValues = listOf("800", "1600"),
+                                exposureModes = listOf("P", "A", "S", "M", "Auto"),
+                            ),
+                    ),
+                refreshStatus = CameraPropertyRefreshStatus.Ready,
+                sessionState =
+                    CameraSessionState.Connected(
+                        CameraIdentity(name = "ZR", model = "ZR", serialNumber = "ZR-01"),
+                    ),
+                tileOrder = CommandTileKind.entries.toList(),
+                recording = recording,
+            ).tiles.associateBy { it.kind }
+
+        val takeMode = tiles("H.265", "M", recording = true).getValue(CommandTileKind.MODE)
+        assertEquals(null, takeMode.request)
+        assertContains(takeMode.unavailableReason.orEmpty(), ": Locked while recording.")
+        assertEquals(CameraControl.EXPOSURE_MODE, tiles("R3D NE", "M").getValue(CommandTileKind.MODE).request?.control)
+
+        val r3dAuto = tiles("R3D NE", "Auto").getValue(CommandTileKind.ISO)
+        assertEquals(null, r3dAuto.request)
+        assertContains(r3dAuto.unavailableReason.orEmpty(), ": Read-only in the camera's current mode.")
+        assertEquals(null, tiles("R3D NE", "U2", bank = "Auto").getValue(CommandTileKind.ISO).request)
+        assertEquals(CameraControl.ISO, tiles("R3D NE", "M").getValue(CommandTileKind.ISO).request?.control)
     }
 
     @Test
@@ -569,6 +838,55 @@ class CommandMonitorTest {
                 presentation.sideSections.first { it.title == "Audio" }.cells[2].request,
             ).options,
         )
+    }
+
+    @Test
+    fun `wind and attenuator toggle once their value is known and the iris follows the mode`() {
+        fun presentation(exposureMode: String, windFilter: String?, userModeProgram: String? = null) =
+            commandDashboardPresentation(
+                snapshot =
+                    CameraPropertySnapshot(
+                        exposureMode = exposureMode,
+                        userModeProgram = userModeProgram,
+                        iris = "f/2.8",
+                        windFilter = windFilter,
+                        inputAttenuator = "ON",
+                        controlCapabilities =
+                            CameraControlCapabilities(
+                                irisValues = listOf("f/2.8", "f/4"),
+                                windFilters = listOf("OFF", "ON"),
+                                attenuators = listOf("OFF", "ON"),
+                            ),
+                    ),
+                refreshStatus = CameraPropertyRefreshStatus.Ready,
+                sessionState =
+                    CameraSessionState.Connected(
+                        CameraIdentity(name = "ZR", model = "ZR", serialNumber = "ZR-01"),
+                    ),
+                tileOrder = CommandTileKind.entries.toList(),
+            )
+
+        // Audio order is Sens, 32-bit, Input, Wind, Atten.
+        fun CommandDashboardPresentation.audio(index: Int) =
+            assertNotNull(sideSections.firstOrNull { it.title == "Audio" }, "audio section").cells[index]
+        fun CommandDashboardPresentation.iris() =
+            assertNotNull(tiles.firstOrNull { it.kind == CommandTileKind.IRIS }, "iris tile")
+
+        val manual = presentation("M", windFilter = "OFF")
+        // A tap writes the other value; the readback, not the tap, moves the tile.
+        assertEquals("ON", assertNotNull(manual.audio(3).request, "wind").toggle)
+        assertEquals("OFF", assertNotNull(manual.audio(4).request, "atten").toggle)
+        // An unknown value opens the picker instead of guessing.
+        assertNull(presentation("M", windFilter = null).audio(3).request?.toggle)
+        // The movie aperture is writable in A and M only; elsewhere the body sets it.
+        assertNotNull(manual.iris().request, "iris in M")
+        val program = presentation("P", windFilter = "OFF").iris()
+        assertNull(program.request)
+        assertEquals("f/2.8", program.value)
+        assertEquals("The camera sets the aperture in this mode.", program.unavailableReason)
+        // A user bank follows the program it stores.
+        assertNotNull(presentation("U1", "OFF", userModeProgram = "A").iris().request, "U1 as A")
+        assertNull(presentation("U2", "OFF", userModeProgram = "S").iris().request)
     }
 
     @Test

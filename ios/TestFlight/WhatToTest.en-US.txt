@@ -1,20 +1,27 @@
 New and changed
 
-- Live stream the monitor picture to YouTube, Twitch, Facebook, Instagram or your own server: Settings > Sharing > Live stream, then Go live under the timecode. Not yet tested on a real stream.
-- Multiview: watch, set and record up to four Z bodies on one screen. Tap the grid icon in Your cameras. Not yet tested on camera hardware.
-- Camera presets in Settings > Controls save and recall exposure and white balance. GUIDES add Action safe and Title safe, and the monitor lock also holds the screen rotation.
-- Playback conform: 100p and 120p clips can also play at 48, 50, 59.94 and 60 fps. Desqueeze adds a 1.25x preset.
+- Live stream to YouTube, Twitch, Facebook, Instagram or your own server (Settings > Sharing > Live stream), and Multiview for up to four Z bodies (grid icon in Your cameras); watchers of a shared feed follow its LUT. iPad: the HDMI pill picks a USB HDMI capture device. Untested on real hardware.
+- Camera presets (Settings > Controls) recall exposure and white balance, Mode leads the video strip (not in R3D NE) and an EV chip after IRIS sets exposure compensation in the body's own steps. Tint has a Reset button, formats tell DCI 4K from UHD 4K and name slow motion (×4, ×5), Wind and Atten switch with one tap, Aperture greys out where the camera sets it and PROFILE lists custom Picture Controls by name.
+- Refused settings and takes say why: settings in amber, record problems in red; tap a grey tile to see why. A Zf or Z fc offers Remote Mode for dial values.
+- The LUT preview is on from a fresh install, and Exposure pulls the picture before the LUT. False colour and zebra take turns, zebra can stripe 18% grey (Mid grey), LIGHTS shows lamps, posts or both, the histogram shades crush, mid grey and clip, and scopes get Opacity, pinch to resize and double-tap to reset.
+- The red recording border is back (Settings > Display > Panel), and GUIDES add Action and Title safe. The tool tray adds AF, ROT and TURN; playback ROT turns vertical clips; the LUT split divider drags. A link lost mid-take says the camera is still rolling.
+- Media adds a session filter, Follow Latest to open each new shot, a Date choice per shoot day, and Shape and Rating filters (stars set in the app). Photos swipe, zoom to 8x and show shooting data (info button); clip details show codec and bit rate. 100p and 120p clips also play at 48 to 60 fps, and Desqueeze adds 1.25x. Untested on camera hardware.
 
 Fixes
 
-- In N-Log the highlight zebra can go above 234, for example 245 to match the camera.
-- VoiceOver no longer reads the monitor's header readouts twice.
-- Z 5, Z 6, Z 7 and Z 50: the record button no longer falls back to standby during a take, so the next press stops it.
+- SDR and HLG get their own false colour, zebra, scopes and middle grey (an unknown tone reads as N-Log), and in N-Log the highlight zebra can go above 234.
+- The LUT starts on the look the recording needs (none for SDR or HLG); Auto in the LUT list returns to it.
+- VoiceOver reads the monitor's header readouts once.
+- Z 5, Z 6, Z 7 and Z 50: the record button no longer falls back to standby during a take.
 - Opening Media on a large card, or after swapping cards, no longer freezes the app.
+- Z 9, Z 8, Z 6III, Z 5II and Zf: ISO offers the body's own range, low and Hi values included.
+- Leaving the app while recording no longer stops the camera's own live view.
+- While rolling, the record time left comes from the camera (1h25m past an hour), and DISP 3 shows each card's free space and switches the video card slot with a tap.
 
 What to test
 
-- Save a stream key, then Go live over USB-C, a shared Wi-Fi network or the phone's hotspot. Check the stream plays and Stop ends it. On the camera's own Wi-Fi, Go live should say why it is off.
-- Join two or more bodies to the phone's network, open Multiview, add them and record. Use Share Diagnostics if a tile drops.
-- On a Z 5, Z 6, Z 7 or Z 50, start and stop recording from the phone and from the camera: the record button should follow every time.
-- Save a camera preset, change those values on the camera, then recall it. Lock the monitor upside down and level the phone: the picture should stay put.
+- Go live over USB-C, a shared Wi-Fi network or the phone's hotspot, and record in Multiview with two or more bodies. A watcher should follow the broadcaster's LUT. iPad: replug a USB HDMI capture device: the picture should return.
+- Z 5, Z 6, Z 7 or Z 50: the record button should follow the camera, and a full card should dim it with a reason in red. Audio meters, timecode, level and photo AF area should show; a Z 6II, Z 7II, Z 30 or Z fc should name its people and animal AF areas. Z 9, Z 8, Z 6III, Z 5II or Zf: ISO should reach the lowest and Hi values. Zf or Z fc: ISO or shutter should offer Remote Mode. ZR: switch Mode in H.265 and R3D NE, and change EV in A.
+- Recall a preset after changing those values on the camera. With FALSE on, a grey card should read middle grey in SDR, HLG and N-Log. Bright N-Log with a matching Exposure pull should look normal. On a zoom the lens line should read like "24-70mm f/2.8 · 35mm" and follow the zoom ring.
+- A red frame should surround the monitor during a take. Leave the app mid-take: the camera should keep rolling and the monitor reconnect after it. Try the tray's AF, ROT and TURN chips and drag the LUT split divider.
+- Open a photo from Media, swipe through shots and a burst, zoom to 8x and open the info panel. Check a clip's Codec and Bit rate.
