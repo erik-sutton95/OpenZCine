@@ -19,7 +19,7 @@ struct NikonAppGalleryProjection {
         resolutions: Set<NikonMediaResolutionBucket>,
         photoSizes: Set<NikonMediaPhotoSizeClass>, dateWindow: NikonMediaDateWindow?,
         storage: UInt32?,
-        requireLocal: Bool, downloaded: (MediaClip) -> Bool,
+        requireLocal: Bool, downloaded: (MediaClip) -> Bool, showsRawVideo: Bool = false,
         now: Date = Date(), calendar: Calendar = .current
     ) {
         MediaPerformanceProbe.count(.projectionPass)
@@ -28,7 +28,7 @@ struct NikonAppGalleryProjection {
                 $0, actualID: actualIDs[$0.id],
                 localEligible: requireLocal ? downloaded($0) : nil)
         }
-        policy = .init(items: input, now: now, calendar: calendar)
+        policy = .init(items: input, now: now, calendar: calendar, showsRawVideo: showsRawVideo)
         rowsByID = Dictionary(zip(input.map(\.id), clips), uniquingKeysWith: { first, _ in first })
         idsByLegacy = Dictionary(
             input.map { ($0.legacyID, $0.id) }, uniquingKeysWith: { first, _ in first })
@@ -185,7 +185,7 @@ extension NativeAppModel {
             sort: mediaSortOrder, formats: mediaFormatFilters, resolutions: mediaResolutionFilters,
             photoSizes: mediaPhotoSizeFilters, dateWindow: mediaDateWindow,
             storage: mediaStorageSlotFilter,
-            requireLocal: !isConnected, downloaded: isClipDownloaded)
+            requireLocal: !isConnected, downloaded: isClipDownloaded, showsRawVideo: showRawVideo)
     }
 
     /// Supplies current source metadata to the shared gallery and its typed filter form.
