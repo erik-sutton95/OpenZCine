@@ -17,3 +17,4 @@ What to test
 - Join two or more bodies to the phone's network, open Multiview, add them and record. Use Share Diagnostics if a tile drops.
 - On a Z 5, Z 6, Z 7 or Z 50, start and stop recording from the phone and from the camera: the record button should follow every time.
 - Save a camera preset, change those values on the camera, then recall it. Lock the monitor upside down and level the phone: the picture should stay put.
+- On a zoom, the lens line should show where the lens is set, for example "24-70mm f/2.8 · 35mm", and follow the zoom ring. With a non-CPU lens it should say No CPU lens.
