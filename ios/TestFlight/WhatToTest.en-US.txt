@@ -5,7 +5,7 @@ New and changed
 - Refused settings and takes say why: settings in amber, record problems in red; tap a grey tile to see why. A Zf or Z fc offers Remote Mode for dial values.
 - The LUT preview is on from a fresh install, and Exposure pulls the picture before the LUT. False colour and zebra take turns, zebra can stripe 18% grey (Mid grey), LIGHTS shows lamps, posts or both, the histogram shades crush, mid grey and clip, and scopes get Opacity, pinch to resize and double-tap to reset.
 - The red recording border is back (Settings > Display > Panel), and GUIDES add Action and Title safe. The tool tray adds AF, ROT and TURN; playback ROT turns vertical clips; the LUT split divider drags. A link lost mid-take says the camera is still rolling.
-- Media adds a session filter, Follow Latest to open each new shot, a Date choice per shoot day, and Shape and Rating filters (stars set in the app). Photos swipe, zoom to 8x and show shooting data (info button); clip details show codec and bit rate. Untested on camera hardware.
+- Media adds a session filter, Follow Latest to open each new shot, a Date choice per shoot day, and Shape and Rating filters (stars set in the app). Photos swipe, zoom to 8x and show shooting data (info button); clip details show codec and bit rate. 100p and 120p clips also play at 48 to 60 fps, and Desqueeze adds 1.25x. Untested on camera hardware.
 
 Fixes
 

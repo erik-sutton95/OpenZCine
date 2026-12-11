@@ -21,7 +21,10 @@ struct ConformPreviewTests {
         #expect(MonitorConformPreview.speed(captureRate: 120, targetRate: 24) == 0.2)
         let availability = MonitorConformPreview.availability(
             for: MonitorConformPreview.Source(captureRate: 120))
-        #expect(availability.targets == MonitorConformPreview.targetRates)
+        // A 100p or 120p clip also offers the 50p and 60p timeline rates.
+        #expect(
+            availability.targets
+                == MonitorConformPreview.targetRates + MonitorConformPreview.highFrameRateTargets)
     }
 
     /// A 30 fps clip must not be offered "conform to 30" — the control would do nothing — nor
@@ -140,7 +143,8 @@ struct ConformPreviewTests {
                 == "29.97 fps · 59.9%")
         #expect(MonitorConformPreview.menuHeader(captureRate: 50) == "Conform 50 fps to")
         // Every row stays short enough not to wrap in a menu.
-        for target in MonitorConformPreview.targetRates {
+        let targets = MonitorConformPreview.targetRates + MonitorConformPreview.highFrameRateTargets
+        for target in targets {
             #expect(
                 MonitorConformPreview.targetLabel(captureRate: 120, targetRate: target).count <= 18)
         }
