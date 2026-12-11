@@ -91,6 +91,20 @@ All notable changes to this project are documented here. The format is based on
 - Docs: the Nikon MTP specifications are now a named reference for protocol facts, cited as
   `Nikon MTP spec (<body>)`. Nothing from them is committed; see `docs/nikon-sdk.md`.
 
+### Changed: sharper USB-C picture and smoother Android router Wi-Fi
+
+- A USB-C setup you have not tuned starts at the Quality bias (the camera's Fine live-view grade)
+  instead of the app-wide default, because the cable has bandwidth to spare. The frame size stays
+  the same on every path. A camera access point still starts at Fast, and a choice you made for a
+  setup is kept (OpenCine #479).
+- A Z50 accepts only the size-priority live-view grades, so when it refuses the Balanced or
+  Quality byte the app asks for the same grade at size priority instead of leaving the camera on
+  its previous grade (OpenCine #479).
+- Android: the between-frames check for body-side shots and setting changes now spaces itself by
+  what it costs on the current link, like the iOS app. On a slow router path it runs less often
+  so the picture does not hitch every few frames; over a cable it runs more often (OpenCine #479).
+- Untested on hardware: the Fine grade over USB-C and the Z50 fallback.
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of
