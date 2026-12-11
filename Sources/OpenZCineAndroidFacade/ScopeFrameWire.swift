@@ -19,12 +19,14 @@ public enum ScopeFrameWire {
 
     /// `ExposureToneCurve` for a wire ordinal, mirroring `FeedEffectsWire.curve`:
     /// 0 = RED Log3G10 (the ZR live-view default and the iOS fallback),
-    /// 1 = Nikon N-Log, 2 = sRGB and 3 = HLG (the stills previews).
+    /// 1 = Nikon N-Log, 2 = sRGB, 3 = HLG (stills previews and HLG movies) and 4 = Rec.709
+    /// (SDR movies).
     static func curve(ordinal: Int) -> ExposureToneCurve {
         switch ordinal {
         case 1: .nikonNLog
         case 2: .srgb
         case 3: .hlg
+        case 4: .rec709
         default: .redLog3G10
         }
     }

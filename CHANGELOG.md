@@ -6,6 +6,105 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added: focus pull between AF points
+
+- A Focus pull switch in the FOCUS popup puts a Focus Panel on the picture in place of the focus
+  dial, on iOS and Android. Place up to six numbered marks with Add points, drag them, and give
+  each a hold. PULL moves to the next mark on each Next; SEQ runs through every mark with its hold.
+  Video AF-C and AF-F rack at the camera's AF speed; video AF-S switches to AF-F for the pull and
+  back after; photo mode focuses at each mark. Not yet tested on camera hardware (OpenCine #437).
+
+### Added: movie AF speed, tracking and tap focus style
+
+- The FOCUS popup gains AF Speed (-5 slow to +5 fast, with a REC only switch) and Tracking (1 high
+  to 7 low) tabs on iOS and Android. Both gray out during a take, where the camera refuses them.
+- The AF Mode tab adds a Tap focus row: Auto follows the AF mode, Instant focuses at once on every
+  tap, Cinematic lets AF-C and AF-F rack to the point at the camera's AF speed. Not yet tested on
+  camera hardware (OpenCine #436).
+
+### Added: Focus Punch with the camera's magnifier
+
+- iOS and Android: FOCUS has a Punch tab that drives the camera's own live view magnifier (50 to
+  400% on the ZR). It shows only the steps the body lists. A PUNCH badge on the picture shows the
+  step, and one tap returns to the whole picture. AF boxes and tap to focus follow the enlarged
+  picture. Punch is unavailable during a take, and REC first returns the camera to the whole
+  picture (OpenCine #435). Not yet verified on hardware.
+
+### Added: Power zoom and Hi-Res Zoom
+
+- iOS and Android: with a power zoom lens on the camera, a W / T rocker beside REC drives the zoom
+  while held, at the body menu's speeds (-5 to +5). The release reads the focal length back. A
+  HI-RES switch turns the camera's Hi-Res Zoom on and off in standby, and a refused AF-area or
+  electronic VR change says when Hi-Res Zoom is the reason. Hardware untested.
+
+### Fixed: removing a favourite keeps the star rating
+
+- iOS: removing a favourite no longer erases a clip's star rating on the camera card. The heart is
+  now a flag on the phone, as on Android: only the star control writes the rating, and a shot you
+  star still shows under Favorites. A RAW+JPEG pair stays one card with one heart (OpenCine #430).
+
+### Changed: the delete confirmation counts captures and files
+
+- iOS and Android: the confirmation before deleting from the camera card states the exact number of
+  captures and files, for example "Delete 12 captures (19 files) from the camera card?". A RAW+JPEG
+  pair is one capture and two files; a proxy's hidden camera master and a backup copy on the other
+  card count as files too. A single item names its file count when it removes more than one
+  (OpenCine #442).
+
+### Added: a size limit for the playback cache
+
+- Settings > Storage > Cache Limit caps the clips and photos cached on the phone at 20, 30, 40 or
+  50 GB (40 by default). When a download would pass it, the clips used longest ago are removed from
+  the phone first; their thumbnails stay and they reopen from the camera. Clips playing, downloading
+  or being exported are kept, the on-device library is never touched and the camera card is never
+  changed. A lower limit applies at once (OpenCine #441).
+- iOS: Clear Cache now says how much space it freed, as Android already did.
+- Android: Wi-Fi media reads use 1 MiB requests, as on iOS, so live view keeps its deadline while a
+  clip downloads.
+
+### Added: N-RAW and R3D masters in the gallery
+
+- A card shot in N-RAW without proxies is no longer empty: N-RAW and R3D masters list in All and
+  Videos as cards. The phone cannot play them, and opening one says so (OpenCine #440).
+- iOS: Settings > Storage > Show RAW Video (off by default) also lists masters whose proxy is on
+  the card. Off, the proxy stands in for its master, as before.
+- Android: a clip in a format the phone cannot decode, such as ProRes, now says so instead of
+  showing a generic playback error.
+
+### Added: card read speed and Test Link Speed
+
+- Settings > Link > Link Speed shows how fast this link reads the camera card: the latest read,
+  its class (USB 3, USB 2, or fast, typical or constrained Wi-Fi) and the session peak, for example
+  "40 MB/s · USB 2 · peak 61 MB/s". Finished downloads update it; Test reads the start of the
+  largest listed clip without keeping it. A USB 2 cable or weak Wi-Fi now shows by name
+  (OpenCine #464).
+
+### Changed: live view starts the way the Nikon MTP spec documents
+
+- iOS and Android: the app no longer asks the camera for live view while the camera reports a
+  reason it cannot start one. A capture still being processed is waited out for about 2 s; a flat
+  battery, an overheated body or a lens or mount adapter problem ends the attempt with that
+  reason, and the existing retry and reconnect follow as before. A readiness refusal ends the
+  attempt at once instead of after 2 s of polling, and the record prohibition is read once live
+  view runs, when the camera fixes it (iOS writes both to the connect trace). Untested on
+  hardware (OpenCine #446).
+- Docs: the Nikon MTP specifications are now a named reference for protocol facts, cited as
+  `Nikon MTP spec (<body>)`. Nothing from them is committed; see `docs/nikon-sdk.md`.
+
+### Changed: sharper USB-C picture and smoother Android router Wi-Fi
+
+- A USB-C setup you have not tuned starts at the Quality bias (the camera's Fine live-view grade)
+  instead of the app-wide default, because the cable has bandwidth to spare. The frame size stays
+  the same on every path. A camera access point still starts at Fast, and a choice you made for a
+  setup is kept (OpenCine #479).
+- A Z50 accepts only the size-priority live-view grades, so when it refuses the Balanced or
+  Quality byte the app asks for the same grade at size priority instead of leaving the camera on
+  its previous grade (OpenCine #479).
+- Android: the between-frames check for body-side shots and setting changes now spaces itself by
+  what it costs on the current link, like the iOS app. On a slow router path it runs less often
+  so the picture does not hitch every few frames; over a cable it runs more often (OpenCine #479).
+- Untested on hardware: the Fine grade over USB-C and the Z50 fallback.
+
 ### Added: failed-connect reports, a camera capability scan and the Multiview log
 
 - With Automatic error reports on (off by default), a connect attempt that fails now sends a short

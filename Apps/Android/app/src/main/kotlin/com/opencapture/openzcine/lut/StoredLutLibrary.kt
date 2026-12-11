@@ -67,10 +67,11 @@ internal fun reconciledLutSelectionAfterDeletion(
     current: FeedLutSelection,
     deleted: StoredLutSelection,
     preparedReplacement: StoredLutSelection?,
-): FeedLutSelection {
+): FeedLutSelection? {
     if (current != FeedLutSelection.Stored(deleted)) return current
+    // With no replacement the LUT follows the recording again (#426), not a Log3G10 look that
+    // only fits R3D NE.
     return preparedReplacement?.let(FeedLutSelection::Stored)
-        ?: FeedLutSelection.BuiltIn(FeedLut.LOG3G10_709)
 }
 
 /** The shared `RedLUTDownloadPolicy` record for the RED download gate; null when Swift is unavailable. */

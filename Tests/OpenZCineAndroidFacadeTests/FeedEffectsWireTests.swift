@@ -91,7 +91,8 @@ struct FeedEffectsWireTests {
 
     @Test("Camera mapping and renderer record follow the shared N-Log low-ISO policy")
     func cameraAwareRendererRecordUsesCoreMapping() throws {
-        let mapping = ExposureSignalMapping.camera(codec: "N-Log", iso: 200, baseISO: nil)
+        let mapping = ExposureSignalMapping.camera(
+            codec: "N-Log", movieTone: .nLog, iso: 200, baseISO: nil)
         let payload = FeedEffectsWire.cameraMappingPayload(codec: "N-Log", iso: 200, baseISO: nil)
         #expect(
             payload == [
@@ -154,7 +155,8 @@ struct FeedEffectsWireTests {
                 highlightEnabled: true, highlightIRE: Double(percent), highlightColorOrdinal: 0,
                 midtoneEnabled: true, midtoneIRE: 130, midtoneColorOrdinal: 0))
         #expect(abs(render[13] * 255 - 245) < 0.01)
-        let mapping = ExposureSignalMapping.camera(codec: "N-Log", iso: 800, baseISO: nil)
+        let mapping = ExposureSignalMapping.camera(
+            codec: "N-Log", movieTone: .nLog, iso: 800, baseISO: nil)
         #expect(render[18] == Float(mapping.signalNative(monitorPercent: 100) / 255))
     }
 
@@ -252,6 +254,36 @@ struct FeedEffectsWireTests {
                 != nil)
     }
 
+    @Test("Android resolves the movie curve from the reported tone, like iOS (#425)")
+    func movieToneSelectsTheCurve() {
+        // The active codec's reported tone wins over the codec label: 4 = Rec.709, 3 = HLG.
+        for (tone, ordinal) in [("SDR", Float(4)), ("HLG", 3), ("N-Log", 1), ("Log3G10", 0)] {
+            let payload = FeedEffectsWire.cameraMappingPayload(
+                codec: "H.265 10-bit", movieTone: tone, iso: 800, baseISO: nil)
+            #expect(payload[0] == ordinal, "\(tone)")
+        }
+        let sdr = ExposureSignalMapping.camera(
+            codec: "H.265 10-bit", movieTone: .sdr, iso: 800, baseISO: nil)
+        #expect(
+            FeedEffectsWire.cameraMappingPayload(
+                codec: "H.265 10-bit", movieTone: "SDR", iso: 800, baseISO: nil)
+                == [4, Float(sdr.blackNative), Float(sdr.middleGrayNative), Float(sdr.clipNative)])
+        // No codec and no tone: the same N-Log fallback iOS uses (Android used Log3G10).
+        for codec in [nil, "", "  "] as [String?] {
+            #expect(
+                FeedEffectsWire.cameraMappingPayload(codec: codec, iso: -1, baseISO: nil)[0] == 1)
+        }
+        // A Rec.709 renderer record and false-colour cubes resolve for the new ordinal.
+        #expect(
+            FeedEffectsWire.renderConfiguration(
+                codec: "H.265 10-bit", movieTone: "SDR", iso: 800, baseISO: nil,
+                peakingSensitivityOrdinal: 1, peakingColorOrdinal: 0,
+                highlightEnabled: true, highlightIRE: 100, highlightColorOrdinal: 0,
+                midtoneEnabled: false, midtoneIRE: 55, midtoneColorOrdinal: 0)?.first == 4)
+        #expect(FeedEffectsWire.bakedMonitorFalseColor(scaleOrdinal: 0, curveOrdinal: 4) != nil)
+        #expect(ScopeFrameWire.curve(ordinal: 4) == .rec709)
+    }
+
     @Test("709 ordinal projection reaches cubes, Limits masks and reference clip geometry")
     func readProjection() throws {
         let log = try #require(
@@ -266,7 +298,7 @@ struct FeedEffectsWireTests {
                 curveOrdinal: 1, clipNative: 200))
         let rec709Mask = try #require(
             FeedEffectsWire.bakedFalseColorLimitsWeight(
-                curveOrdinal: 5, clipNative: 200))
+                curveOrdinal: 1 + FeedEffectsWire.readThroughLookOffset, clipNative: 200))
         #expect(logMask != rec709Mask)
         let logReference = try #require(
             FeedEffectsWire.falseColorReference(
@@ -277,8 +309,12 @@ struct FeedEffectsWireTests {
         #expect(logReference[1] == 1 && rec709Reference[1] == 1)
         #expect(logReference != rec709Reference)
         #expect(FeedEffectsWire.bakedFalseColor(scaleOrdinal: 8, curveOrdinal: 1) == nil)
-        #expect(
-            FeedEffectsWire.bakedFalseColorLimitsWeight(curveOrdinal: 8, clipNative: 200) == nil)
+        // Past the last curve, with or without the 709 offset.
+        for ordinal in [5, 7, 2 * FeedEffectsWire.readThroughLookOffset] {
+            #expect(
+                FeedEffectsWire.bakedFalseColorLimitsWeight(curveOrdinal: ordinal, clipNative: 200)
+                    == nil)
+        }
     }
 
     @Test("Unknown ordinals and unsupported sizes are rejected")
