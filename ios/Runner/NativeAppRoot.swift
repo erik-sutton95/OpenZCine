@@ -10859,7 +10859,8 @@ final class NativeAppModel {
             advertisedExposureOptions.removeValue(forKey: .movieShutterAngle)
             advertisedExposureOptions.removeValue(forKey: .movieShutterSpeed)
         }
-        if previous.lens != reportedPropertySnapshot.lens {
+        // A swap between two lenses with the same marking is caught by the lens ID (#457).
+        if previous.lensDiffers(from: reportedPropertySnapshot) {
             advertisedExposureOptions.removeValue(forKey: .fNumber)
             advertisedExposureOptions.removeValue(forKey: .movieFNumber)
         }
