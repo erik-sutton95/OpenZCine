@@ -3347,6 +3347,60 @@ extension RunnerTests {
         XCTAssertEqual(NativeAppModel().touchFocusStyle, .cinematic)
     }
 
+    /// Focus pull (#437): off by default, its switch puts the Focus Panel on the live surface,
+    /// and switching it off disarms Add points and closes setup.
+    @MainActor func testFocusPullSwitchOwnsTheFocusPanel() {
+        let key = "focusPullEnabled"
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        UserDefaults.standard.removeObject(forKey: key)
+        let model = NativeAppModel()
+        XCTAssertFalse(model.focusPullEnabled)
+        XCTAssertNil(model.focusPullAccessory)
+        XCTAssertFalse(model.monitorAvailableSections.contains(.focusAccessory))
+        model.focusPullEnabled = true
+        XCTAssertNotNil(model.focusPullAccessory)
+        XCTAssertTrue(model.monitorAvailableSections.contains(.focusAccessory))
+        model.focusPullAddingPoints = true
+        model.focusPullExpanded = true
+        model.focusPullEnabled = false
+        XCTAssertFalse(model.focusPullAddingPoints)
+        XCTAssertFalse(model.focusPullExpanded)
+        XCTAssertTrue(NativeAppModel().focusPullEnabled == false)
+    }
+
+    /// Marks keep the newest six with the NEW HOLD, a drag maps back through the presented
+    /// picture, and with no camera the panel says why Run is off.
+    @MainActor func testFocusPullMarksMapThroughThePictureAndRunNeedsACamera() {
+        let model = NativeAppModel()
+        model.focusPullActions.setNewHold("5 s")
+        for index in 0..<7 { model.addFocusPullMark(x: Double(index) / 10, y: 0.5) }
+        let state = model.focusPullPanelState
+        XCTAssertEqual(state.marks.count, 6)
+        XCTAssertEqual(state.marks.map(\.hold), Array(repeating: "5 s", count: 6))
+        XCTAssertFalse(state.canRun)
+        XCTAssertEqual(state.unavailable, "Focus pull needs a connected camera.")
+
+        let size = CGSize(width: 400, height: 225)
+        let first = model.focusPullPlan.points[0]
+        let drawn = model.focusPullScreenPoint(first, in: size)
+        XCTAssertEqual(drawn.x, first.x * 400, accuracy: 0.001)
+        model.moveFocusPullMark(first.id, to: CGPoint(x: drawn.x + 40, y: drawn.y), in: size)
+        XCTAssertEqual(model.focusPullPlan.points[0].x, first.x + 0.1, accuracy: 0.001)
+    }
+
+    @MainActor func testFocusPullStatusLineNamesTheMarkAndWhatComesNext() {
+        XCTAssertEqual(
+            NativeAppModel.focusPullStatusLine(nil, marks: 0, mode: .sequence),
+            "Add points, then tap the picture to place marks.")
+        XCTAssertEqual(
+            NativeAppModel.focusPullStatusLine(.holding(1), marks: 3, mode: .sequence),
+            "Holding mark 2 of 3. Next skips the hold.")
+        XCTAssertEqual(
+            NativeAppModel.focusPullStatusLine(.waitingForNext(0), marks: 2, mode: .pull),
+            "On mark 1 of 2. Next pulls on.")
+    }
+
     // MARK: - Controls that must be able to act
 
     /// The photography strip's WB tile reads the STILLS white balance. `WhiteBalance` (0x5005) and

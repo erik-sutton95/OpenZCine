@@ -1,6 +1,6 @@
 ---
 title: ZR focus drive and capture controls
-description: AF area moves, tap focus styles, movie AF speed, AF and MF drives, the focus dial, tracking release, stabilization and still release on the Nikon ZR.
+description: AF area moves, tap focus styles, movie AF speed, AF and MF drives, the focus dial, focus pull between AF points, tracking release, stabilization and still release on the Nikon ZR.
 ---
 
 Part of the [Nikon ZR reference](../).
@@ -94,6 +94,40 @@ to `ChangeAfArea` until a half-press. The app now sends `AfDriveCancel` when the
 poll ceiling is reached, so tap-to-focus is not wedged. The still release that
 follows a dial pull uses the no-AF form so the pull is kept (see
 [still release](#still-release)).
+
+## Focus pull between AF points
+
+The FOCUS popup's **Focus pull** switch puts the Focus Panel on the picture in
+place of the focus dial. It is off by default. **Add points** turns taps on the
+picture into numbered marks (up to six; a seventh drops the oldest), and a mark
+can be dragged to a new spot. Each mark has a hold (0.5 to 8 s), and **NEW HOLD**
+sets the hold a new mark takes. While a pull runs, taps do not move the AF
+point and the marks cannot be edited.
+
+| Mode | Run |
+| --- | --- |
+| PULL | Pulls to mark 1; each **Next** pulls to the next mark |
+| SEQ | Pulls through every mark, holding each for its hold; **Next** cuts a hold short |
+
+The last mark has no hold: the pull ends when focus lands there. **Stop** waits
+for the command already sent, then ends the pull.
+
+How a mark lands depends on the body's focus mode when Run is pressed:
+
+| Focus mode | How each mark lands |
+| --- | --- |
+| Not read yet, or MF | Run is off; the panel says why |
+| Video AF-C, AF-F | `ChangeAfArea` without a drive; the body racks at its movie AF speed |
+| Video AF-S | Switches to AF-F for the pull, then puts AF-S back unless the mode was changed meanwhile |
+| Photo, any AF mode | `ChangeAfArea`, then `AfDrive` |
+
+A mark counts as landed when the live view header's focus driving byte (byte 41)
+reads not driving after it read driving, or after 0.4 s with no drive reported.
+A lens that never settles moves the pull on after 4 s. In photo mode on iOS an
+`Out_of_Focus` answer to the readiness poll marks the mark as missed and the pull
+continues; Android cannot report a miss yet. Movie AF speed (above) sets how
+fast a continuous pull racks. Not yet tested on camera hardware
+([OpenCine #437](https://github.com/erik-sutton95/OpenCine/issues/437)).
 
 ## Tracking release
 

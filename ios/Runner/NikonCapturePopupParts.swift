@@ -69,6 +69,14 @@ struct NikonLadderFooter: View {
                 isOn: Binding(
                     get: { model.mfDriveScrubEnabled }, set: { model.mfDriveScrubEnabled = $0 })
             )
+            MonitorCaptureToggle(
+                "Focus pull",
+                help:
+                    "Pulls focus between up to six AF points you place on the picture. Replaces the "
+                    + "focus dial while on.",
+                isOn: Binding(get: { model.focusPullEnabled }, set: { model.focusPullEnabled = $0 })
+            )
+            .accessibilityIdentifier("focusPull.enabled")
         }
         if picker == .codec { NikonCodecColorFooter() }
         if picker == .stillDrive, case .value(let mode) = tab, mode == 1 || mode == 2 {

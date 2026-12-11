@@ -149,6 +149,8 @@ import com.opencapture.opencine.nikon.CameraSessionEvent
 import com.opencapture.openzcine.diagnostics.AndroidDiagnosticEvent
 import com.opencapture.opencine.nikon.CameraFocusException
 import com.opencapture.opencine.nikon.CameraFocusPoint
+import com.opencapture.opencine.nikon.NikonFocusPullDriver
+import com.opencapture.opencine.nikon.NikonFocusPullRoute
 import com.opencapture.opencine.nikon.CameraPropertyRefreshFailure
 import com.opencapture.opencine.nikon.CameraPropertyRefreshStatus
 import com.opencapture.opencine.nikon.CameraRecordingException
@@ -369,6 +371,14 @@ internal fun MonitorScreen(
     val instantReviewState by instantReview.review.collectAsState()
     // MF focus-by-wire drive (on-feed vertical strip beside the system rail).
     val mfDrive = remember(session) { MFDriveController(session) }
+    // Focus pull between AF points (#437): marks, the Focus Panel and the pull, for this session.
+    val focusPull = remember(session) { FocusPullHost() }
+    val focusPullDriver = remember(session) {
+        NikonFocusPullDriver.forSession(session) { android.os.SystemClock.elapsedRealtime() / 1000.0 }
+    }
+    DisposableEffect(focusPull) { onDispose { focusPull.stop() } }
+    val focusPullEnabled = operatorSettings.focusPullEnabled.value
+    LaunchedEffect(focusPull, focusPullEnabled) { if (!focusPullEnabled) focusPull.disable() }
     val mfDriveAtEnd by mfDrive.atEnd.collectAsState()
     val mfDriveNetPulses by mfDrive.netPulses.collectAsState()
     val mfDriveDialFraction by mfDrive.dialFraction.collectAsState()
@@ -1289,7 +1299,8 @@ internal fun MonitorScreen(
         // Chrome the operator switched on still hides when nothing can fill it (iOS `sectionHasASource`).
         val codecColor = cameraProperties.codecColorChoices()
         val available = availability.monitorSections(cameraReportsTimecode, isPhotographyMode,
-            reportsColor = codecColor.showsColor, controls = commonSession.controlCapabilities(codecColor))
+            reportsColor = codecColor.showsColor, controls = commonSession.controlCapabilities(codecColor),
+            focusPull = focusPullEnabled)
         val mounted: (MonitorDisplaySection) -> Boolean = { it in available && operatorSession.mounts(it) }
         val statusBarVisible = mounted(MonitorDisplaySection.STATUS_BAR)
         val assistToolbarVisible = mounted(MonitorDisplaySection.TOOL_BAR)
@@ -1803,6 +1814,21 @@ internal fun MonitorScreen(
                     if (!focusGestureContext.canSetFocusPoint) {
                         return@handleFocusFeedAction
                     }
+                    // Focus pull (#437): Add points turns taps into marks, and a running pull owns
+                    // the AF point until it ends (iOS `setFocusPoint`).
+                    if (focusPullEnabled && focusPull.running) {
+                        commonControl.onNote("Stop the focus pull to move the AF point.")
+                        return@handleFocusFeedAction
+                    }
+                    if (focusPullEnabled && focusPull.addingPoints) {
+                        val width = feedGestureGeometry?.coordinateWidth
+                        val height = feedGestureGeometry?.coordinateHeight
+                        if (width != null && height != null) {
+                            focusPull.add(action.coordinate.x.toDouble() / width,
+                                action.coordinate.y.toDouble() / height)
+                        }
+                        return@handleFocusFeedAction
+                    }
                     // The operator chose to AF at a point — subsequent releases resume normal
                     // AF focus (iOS clears the same flag before changeAfArea).
                     mfDrive.clearManualFocus()
@@ -1985,6 +2011,14 @@ internal fun MonitorScreen(
                     else assists.instantReview = !assists.instantReview }, hasOptions = tool?.nikonHasOptions == true,
                 glyph = if (tool == null) ({ tint, decoration -> MonitorIcon(MonitorIcon.IMAGE, null, decoration, tint) }) else null)
         }
+        // How the body would land focus pull marks now, and why Run is off (iOS `focusPullRoute`).
+        val focusPullRoute = NikonFocusPullRoute.resolve(
+            cameraProperties.activeFocusMode(photography = isPhotographyMode), isPhotographyMode)
+        val focusPullBlocked = focusPullUnavailable(
+            relayed = relayedState != null,
+            connectedCamera = sessionState is CameraSessionState.Connected && !isDemoSession && frameSource == null,
+            route = focusPullRoute,
+        )
         val reset = if (focusResetVisible) MonitorOperatorFocusReset(
             stringResource(when { focusResetPending -> R.string.focus_resetting
                 focusMoveRequestsInFlight > 0 -> R.string.focus_reset_moving; else -> R.string.focus_reset }),
@@ -2252,7 +2286,26 @@ internal fun MonitorScreen(
                             dialFraction = mfDriveDialFraction,
                         )
                     } else null,
-                    resetFocus = reset, comparison = comparison),
+                    resetFocus = reset, comparison = comparison,
+                    focusAccessory = if (focusPullEnabled) {
+                        focusPull.accessory(unavailable = focusPullBlocked) {
+                            if (focusPullBlocked != null) return@accessory
+                            // The pull owns the command channel next, not a retrying focus drive.
+                            mfDrive.cancel()
+                            focusPull.start(
+                                scope = recordScope,
+                                driver = focusPullDriver,
+                                route = focusPullRoute,
+                                focusMode = { session.cameraProperties.value.focusMode },
+                                coordinateSpace = {
+                                    liveFeedPresentation.focus
+                                        ?.takeIf { it.coordinateWidth > 0 && it.coordinateHeight > 0 }
+                                        ?.let { it.coordinateWidth to it.coordinateHeight }
+                                },
+                                onFailed = { reason -> commonControl.onNote(reason) },
+                            )
+                        }
+                    } else null),
                 modifier = Modifier.fillMaxSize(),
                 portraitAspect = portraitAspect,
                 setPortraitAspect = { operatorSettings.portraitFeedAspect = it },
@@ -2296,6 +2349,9 @@ internal fun MonitorScreen(
                         aspectFill = portraitRasterFill,
                         splitComparison = renderedEffects.activeSplitComparison,
                     )
+                    if (focusPullEnabled) {
+                        FocusPullMarksOverlay(focusPull, liveFeedPresentation, renderedFraming, portraitRasterFill)
+                    }
                     LiveFrameMetadataOverlay(
                         presentationState = liveFeedPresentation,
                         configuration = renderedFraming,
@@ -2387,6 +2443,8 @@ internal fun MonitorScreen(
                                 // TC is owned by the stream collector above; present
                                 // path only drives FPS + wear (decode can lag a take).
                                 presentedFrames.presented(android.os.SystemClock.elapsedRealtime())
+                                // A running focus pull lands each mark when AF stops driving.
+                                focusPull.onFrame(frame.focus)
                                 hasPresentedFrame = true
                                 recoveryPictures.notePresented()
                                 inspectorPreview.accept(pictureFrameSource, bitmap)
@@ -2500,6 +2558,8 @@ internal fun MonitorScreen(
                                     CameraControl.STILL_RAW_COMPRESSION),
                             mfScrubEnabled = operatorSettings.mfDriveScrubEnabled.value,
                             onToggleMfScrub = { operatorSettings.mfDriveScrubEnabled.toggle() },
+                            focusPullEnabled = operatorSettings.focusPullEnabled.value,
+                            onToggleFocusPull = { operatorSettings.focusPullEnabled.toggle() },
                             afSpeedApply = cameraProperties.movieAfSpeedApply,
                             touchFocusStyle = operatorSettings.touchFocusStyle,
                             onTouchFocusStyle = { operatorSettings.touchFocusStyle = it },
@@ -2687,6 +2747,8 @@ internal fun MonitorDataAvailability.monitorSections(
     controls: com.opencapture.opencine.vocabulary.ControlCapabilities =
         com.opencapture.opencine.vocabulary.ControlCapabilities.beforeConnection(
             com.opencapture.opencine.nikon.NIKON_CAPTURE_PROFILE),
+    /** The operator switched focus pull on (#437): the Focus Panel is the on-picture accessory. */
+    focusPull: Boolean = false,
 ): Set<MonitorDisplaySection> =
     MonitorDisplaySection.entries.filter { section ->
         when (section) {
@@ -2708,8 +2770,8 @@ internal fun MonitorDataAvailability.monitorSections(
             MonitorDisplaySection.COLOR -> cameraControls && !isPhotographyMode && reportsColor
             MonitorDisplaySection.ZOOM_CHIP -> controls.zoom.isOffered
             MonitorDisplaySection.GIMBAL_STICK -> controls.gimbal.isOffered
-            // The app composes no on-picture focus accessory, so its Focus Panel row stays hidden.
-            MonitorDisplaySection.FOCUS_ACCESSORY -> false
+            // The Focus Panel holds focus pull (#437), the app's one on-picture focus accessory.
+            MonitorDisplaySection.FOCUS_ACCESSORY -> focusPull
         }
     }.toSet()
 

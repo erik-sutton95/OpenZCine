@@ -229,6 +229,13 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
      */
     public val mfDriveScrubEnabled: Toggle = Toggle("controls.mfDriveScrub", default = false)
 
+    /**
+     * Focus pull between AF points (#437): the Focus Panel on the live surface. Off by default; on,
+     * it takes the focus dial's place (the shared surface shows one focus accessory). Twin of iOS
+     * `PreferencesStore.loadFocusPullEnabled`.
+     */
+    public val focusPullEnabled: Toggle = Toggle("controls.focusPull", default = false)
+
     private val levelStyleState = mutableStateOf(loadLevelStyle())
     private val streamPresetState = mutableStateOf(loadStreamPreset())
     private val qualityBiasState = mutableStateOf(loadQualityBias())
@@ -332,6 +339,7 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
             keepScreenAwake,
             autoRotateFeedEnabled,
             mfDriveScrubEnabled,
+            focusPullEnabled,
         )
 
     private fun loadLevelStyle(): MonitorLevelStyle =
