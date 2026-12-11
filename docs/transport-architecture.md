@@ -109,15 +109,22 @@ protocol CameraConnector {
 ```
 
 - `CameraAPConnector` — join machinery (NEHotspot/ASK), credential store, the DJI-style popup,
-  the scanner. Recovery may rejoin the AP. Owns the `NIKON_*` SSID vocabulary exclusively.
+  the scanner. Owns the `NIKON_*` SSID vocabulary exclusively. When iOS drifts the phone off the
+  camera's network under a live session, recovery rejoins it once per episode: it removes and
+  re-applies the configuration (re-applying an installed one does not re-associate), through the
+  best-effort re-apply that keeps its 30 s in-flight throttle and its decline latch, since every
+  apply is a system prompt; later attempts of the episode dial once the camera answers. An
+  explicit Disconnect removes the configuration after the CloseSession, so the phone returns to
+  its usual Wi-Fi (Android releases its network request the same way). OpenCine #481.
 - `InfrastructureConnector` — discovery on the current network (Bonjour + subnet probe), waits
   out drops, NEVER touches Wi-Fi configuration. Owns the "wrong network" hint.
   **Shipped 2026-08-08 as `InfrastructureCameraFinder` + core `InfrastructureDiscovery`:**
   continuous `_ptp._tcp` browse for the search lifetime, patient directed probes (3×2 s) on
   hosts already on the local subnet, occupancy-first local /24 mute sweep (1.5 s, width 48,
-  two passes), typed `InfrastructureMissReason` → operator copy, manual host entry after two
-  empty passes. Idle camera list still uses passive/liveness discovery so it never Inits a
-  body another device holds.
+  two passes), typed `InfrastructureMissReason` → operator copy, and "Enter camera address"
+  (manual host entry) offered from the first pass on both platforms, hidden on the camera's
+  access point and while Local Network is denied (OpenCine #445). Idle camera list still uses
+  passive/liveness discovery so it never Inits a body another device holds.
 - `HotspotConnector` — hosts nothing, joins nothing; waits for the camera to appear on the
   hotspot subnet; recovery waits for the camera to rejoin.
 - `USBConnector` — ImageCaptureCore attach lifecycle.

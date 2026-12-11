@@ -5,6 +5,8 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import androidx.core.net.toUri
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /** Stable support and public-project destinations shared by Settings and tests. */
 internal object AndroidSupportLinks {
@@ -31,11 +33,38 @@ internal interface SystemSettingsActions {
     fun shareDiagnostics(): Boolean
 }
 
+/**
+ * Shares the diagnostics report, first reading the monitor camera's read-only capability scan
+ * (#480) when [capabilityScan] offers one. With no camera it sends at once and returns whether it
+ * could. With one it reads the scan in [scope] (seconds over Wi-Fi), sends, and reports a send that
+ * then fails through [unavailable]. A second request while the scan reads is ignored. Main thread.
+ */
+internal class DiagnosticsShare(
+    private val scope: CoroutineScope,
+    private val capabilityScan: () -> (suspend () -> String?)?,
+    private val unavailable: () -> Unit,
+) {
+    private var reading = false
+
+    fun share(send: (capabilityScan: String?) -> Boolean): Boolean {
+        val scan = capabilityScan() ?: return send(null)
+        if (reading) return true
+        reading = true
+        scope.launch {
+            val text = try { scan() } finally { reading = false }
+            if (!send(text)) unavailable()
+        }
+        return true
+    }
+}
+
 /** Native intent launcher that returns false instead of throwing when no handler exists. */
 internal class AndroidSystemSettingsActions(
     private val context: Context,
     private val diagnostics: AndroidAppDiagnostics,
     private val intentLauncher: (Intent) -> Boolean = { intent -> safeLaunch(context, intent) },
+    /** Adds the monitor camera's capability scan to the shared report; null shares without one. */
+    private val diagnosticsShare: DiagnosticsShare? = null,
 ) : SystemSettingsActions {
     override fun openSupport(): Boolean = openUri(AndroidSupportLinks.SUPPORT)
 
@@ -48,8 +77,12 @@ internal class AndroidSystemSettingsActions(
     override fun openTerms(): Boolean = openUri(AndroidSupportLinks.TERMS)
 
     override fun shareDiagnostics(): Boolean {
-        val shareIntent = diagnostics.createShareIntent() ?: return false
-        return intentLauncher(Intent.createChooser(shareIntent, "Share OpenZCine diagnostics"))
+        val send = { capabilityScan: String? ->
+            val shareIntent = diagnostics.createShareIntent(capabilityScan)
+            shareIntent != null &&
+                intentLauncher(Intent.createChooser(shareIntent, "Share OpenZCine diagnostics"))
+        }
+        return diagnosticsShare?.share(send) ?: send(null)
     }
 
     private fun openUri(value: String): Boolean =

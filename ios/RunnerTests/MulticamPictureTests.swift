@@ -190,6 +190,19 @@ final class MulticamPictureTests: XCTestCase {
         XCTAssertLessThanOrEqual(try pixel(a.image).spread, 2)
     }
 
+    func testFalseColorPaintsTheTileWithItsLUTOffAndOffShowsTheCameraFrame() async throws {
+        let source = solid(250, 250, 250)
+        let p = picture(.nLogRec709)
+        p.accept(source)
+        XCTAssertTrue(p.image === source)
+        p.setFalseColor(FalseColorSettings(scale: .stops, curve: .nikonNLog))
+        try await waitUntil("false color bake") { p.publishedBakes == 1 }
+        XCTAssertFalse(p.image === source, "the frame is painted")
+        XCTAssertFalse(p.lutEnabled, "false color needs no LUT")
+        p.setFalseColor(nil)
+        XCTAssertTrue(p.image === source, "off returns the camera's own frame at once")
+    }
+
     func testTheNewestAcceptedFrameWins() async throws {
         let p = picture(.monochrome)
         p.setLUT(enabled: true)

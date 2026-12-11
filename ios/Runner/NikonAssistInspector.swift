@@ -56,11 +56,13 @@ struct NikonAssistOptions: View {
                 family: model.assist.binding(\.guideFamily),
                 selected: model.assist.selectedGuides,
                 mask: model.assist.binding(\.guideMask),
-                safeAreas: model.assist.binding(\.guideSafeAreas), feedback: selectionFeedback,
+                safeAreas: model.assist.binding(\.guideSafeAreas),
+                style: model.assist.binding(\.guideStyle), feedback: selectionFeedback,
                 onToggle: { model.assist.toggleGuide($0) })
         case .grid:
             MonitorGridMenu(
-                selected: model.assist.gridOptions, feedback: selectionFeedback,
+                selected: model.assist.gridOptions,
+                fourByFour: model.assist.binding(\.gridFourByFour), feedback: selectionFeedback,
                 onToggle: { model.assist.toggleGrid($0) })
         case .level:
             MonitorSegmentedControl(
