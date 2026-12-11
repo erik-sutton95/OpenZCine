@@ -31,7 +31,14 @@ Z 7 or Z 50, the app assumes this conservative operation set:
 ```text
 0x90CA 0x90C2 0x9201 0x9202 0x9203 0x9428 0x90C7 0x941C 0x90C8
 0x100E 0x9207 0x90C0 0x90CB 0x920C
+0x920A 0x920B 0x90C1 0x9204 0x9205 0x9206
 ```
+
+The last row is movie record start and end, AF drive, MF drive, `ChangeAfArea`
+and AF drive cancel. All four generation 1 specifications list them (Nikon MTP
+spec, Z 5, Z 6, Z 7, Z 50). Movie record over USB is allowed in movie live view
+only, and only after the host has set `LiveViewSelector` (`0xD1A6`) to movie.
+`[verify-on-HW]` on all four bodies.
 
 It is not a model table for a live body: advertised operations still win. It
 exists so a failed probe cannot fall through to the pairing and app-mode
@@ -42,10 +49,36 @@ operations these bodies never implemented.
 **Observed on a Z 7 over USB-C
 ([#368](https://github.com/erik-sutton95/OpenZCine/pull/368)):** the display-info
 header before the JPEG is 512 bytes, not the 1024 confirmed on the ZR. The
-fields the ZR carries past byte 512 (sound level at 824, record state at 828,
-rotation at 839, level angles) are generation 3 additions. The parser caps the
-header at 512 bytes when the JPEG start marker sits there, so those fields fall
-back to safe defaults instead of reading picture data.
+parser caps the header at 512 bytes when the JPEG start marker sits there, so
+no field is read from picture data.
+
+A 512-byte header that declares version 1.0 (`0x0001` at offset 0) carries the
+same monitor fields as the ZR, earlier in the header: it has 42 AF boxes instead
+of 96 and no elapsed time (Nikon MTP spec, Z 6, LiveViewObject with version).
+The Z 6II, Z 7II, Z 30 and Z fc send the same layout.
+
+| Field | Version 1.0 offset | ZR offset |
+| --- | --- | --- |
+| Remaining movie time (BE `UINT32` ms, while recording) | 384 | 816 |
+| Sound indicator, peak L/R then current L/R (0 to 14) | 388 to 391 | 824 to 827 |
+| Record state (0 live view, 1 recording) | 392 | 828 |
+| Timecode status, then hour, minute, second, frame | 395 to 399 | 831 to 835 |
+| Rotation | 403 | 839 |
+| Level roll, pitch, yaw (BE 16.16) | 404, 408, 412 | 840, 844, 848 |
+
+The Z 50 has no timecode: its bytes are fixed at zero, so the timecode reads off.
+A short header without a version keeps every one of these fields unknown, so
+the record button never falls back to standby during a take
+(OPENZCINE-IOS-1V). `[verify-on-HW]` for the version 1.0 offsets.
+
+### AF area
+
+The Z 5, Z 6, Z 7 and Z 50 keep the photo AF-area mode in the standard
+`FocusMeteringMode` (`0x501C`), not `0xD05D`. The app reads, lists and writes
+the photo AF area on whichever of the two the body reports. These bodies have one
+dynamic-area size, so `0x0002` reads Dynamic. The Z 6II, Z 7II, Z 30 and Z fc use
+`0xD05D` and add four values the app now names: Wide-L (people) `0x801A`,
+Wide-L (animal) `0x801B`, Auto (people) `0x8020` and Auto (animal) `0x8021`.
 
 ## Field reports
 
