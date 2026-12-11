@@ -1674,6 +1674,49 @@ final class RunnerTests: XCTestCase {
         XCTAssertTrue(model.deletionConfirmMessage(for: [backup]).contains("other card"))
     }
 
+    /// Deleting from the card cannot be undone, so the confirmation states the exact captures
+    /// and files: a RAW+JPEG pair is one capture and two files, a backup shot one file per card,
+    /// a proxy one file plus its hidden master.
+    @MainActor
+    func testDeletionConfirmationCountsCapturesAndFiles() {
+        let model = NativeAppModel()
+        func clip(_ filename: String, _ handle: UInt32, _ date: String) -> MediaClip {
+            MediaClip(
+                cameraID: "cam", filename: filename, handle: handle, storageID: 0x0001_0001,
+                sizeBytes: 1, captureDate: date)
+        }
+        let jpeg = clip("DSC_0001.JPG", 1, "20260724T120000")
+        let raw = clip("DSC_0001.NEF", 2, "20260724T120000")
+        var backup = clip("DSC_0002.JPG", 3, "20260724T120001")
+        backup.storageLocations = [
+            MediaObjectHandle(storageID: 0x0001_0001, handle: 3),
+            MediaObjectHandle(storageID: 0x0002_0001, handle: 33),
+        ]
+        let proxy = clip("A001_0001.MP4", 4, "20260724T120002")
+        let master = clip("A001_0001.R3D", 5, "20260724T120002")
+        let movie = clip("C0001.MOV", 6, "20260724T120003")
+        model.mediaClips = [jpeg, raw, backup, proxy, master, movie]
+
+        let plan = model.deletionPlan(for: [jpeg, backup, proxy])
+        XCTAssertEqual(plan.captureCount, 3)
+        XCTAssertEqual(plan.fileCount, 6)
+        XCTAssertTrue(
+            model.deletionConfirmMessage(for: [jpeg, backup, proxy])
+                .hasPrefix("Delete 3 captures (6 files) from the camera card?"))
+        // Selecting the RAW the plan already takes along adds no capture.
+        XCTAssertTrue(
+            model.deletionConfirmMessage(for: [jpeg, raw])
+                .hasPrefix("Delete 1 capture (2 files) from the camera card?"))
+        XCTAssertTrue(
+            model.deletionConfirmMessage(for: [jpeg])
+                .hasPrefix("Delete this photo (2 files) from the camera card?"))
+        XCTAssertTrue(
+            model.deletionConfirmMessage(for: [proxy])
+                .hasPrefix("Delete A001_0001.MP4 (2 files) from the camera card?"))
+        XCTAssertEqual(
+            model.deletionConfirmMessage(for: [movie]), "Delete C0001.MOV from the camera card?")
+    }
+
     @MainActor
     func testDemoStaticRendererAppliesLUTAndFalseColorWithoutMetal() async {
         let encodedSkinHighlight = ExposureToneCurve.redLog3G10.encode(linearLight: 0.18 * 2)

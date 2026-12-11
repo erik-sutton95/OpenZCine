@@ -20,9 +20,9 @@ import com.opencapture.monitorui.MonitorStarRating
  */
 
 /**
- * Destructive-confirmation copy naming only what this request actually removes: still wording
- * for stills, master wording for proxies with hidden masters, and the cross-card note only
- * when backup twins really exist (iOS `deletionConfirmMessage`).
+ * Destructive-confirmation copy naming only what this request actually removes: the exact
+ * captures and files, still wording for stills, master wording for proxies with hidden masters,
+ * and the cross-card note only when backup twins really exist (iOS `deletionConfirmMessage`).
  */
 internal fun deleteConfirmationMessage(
     catalog: List<NikonMediaClipRecord>,
@@ -33,16 +33,15 @@ internal fun deleteConfirmationMessage(
 }
 
 internal fun deleteConfirmationMessage(selection: List<NikonMediaClipRecord>, plan: NikonMediaDeletionPlan): String {
+    val files = if (plan.fileCount == 1) "1 file" else "${plan.fileCount} files"
     var message =
         if (selection.size == 1) {
             val only = selection.single()
-            if (only.contentKind == NikonMediaContentKind.STILL_PHOTO) {
-                "Delete this photo from the camera card?"
-            } else {
-                "Delete ${only.filename} from the camera card?"
-            }
+            val subject = if (only.contentKind == NikonMediaContentKind.STILL_PHOTO) "this photo" else only.filename
+            if (plan.fileCount > 1) "Delete $subject ($files) from the camera card?" else "Delete $subject from the camera card?"
         } else {
-            "Delete ${selection.size} items from the camera card?"
+            val captures = if (plan.captureCount == 1) "1 capture" else "${plan.captureCount} captures"
+            "Delete $captures ($files) from the camera card?"
         }
     if (plan.pairCount > 0) message += " Both the RAW and JPEG files of a pair are removed."
     if (plan.masterCount > 0) message += " The camera master file is removed with its proxy."
