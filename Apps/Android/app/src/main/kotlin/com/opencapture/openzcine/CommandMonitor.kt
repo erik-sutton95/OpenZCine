@@ -19,11 +19,38 @@ import com.opencapture.opencine.cameracontrols.LadderSheet
 import com.opencapture.opencine.cameracontrols.IndependentSettingRow
 import com.opencapture.opencine.cameracontrols.MonitorIndependentSettingsPanel
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.opencapture.opencine.cameracontrols.chromeClickable
+import com.opencapture.opencine.nikon.NikonTimecodeSettings
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.opencapture.opencine.nikon.NikonRemoteModeText
 import com.opencapture.opencine.vocabulary.LadderSheetPresentation
 import com.opencapture.opencine.vocabulary.LadderTab
 import com.opencapture.opencine.nikon.CameraControl
+import com.opencapture.opencine.nikon.CameraControlException
+import com.opencapture.opencine.nikon.NikonMovieAperture
+import com.opencapture.opencine.nikon.NikonCardSlots
 import com.opencapture.opencine.nikon.MonitorTextFormat
+import com.opencapture.opencine.nikon.NikonExposureCompensation
+import com.opencapture.opencine.nikon.NikonExposureProgram
+import com.opencapture.opencine.nikon.NikonPcCameraMode
+import com.opencapture.opencine.vocabulary.ControlRefusal
+import com.opencapture.opencine.vocabulary.ControlUnavailability
 import com.opencapture.opencine.vocabulary.CaptureLadder
 import com.opencapture.opencine.vocabulary.CaptureTint
 import com.opencapture.opencine.nikon.CameraPropertyRefreshFailure
@@ -101,13 +128,45 @@ internal data class CommandControlRequest(
     val bitDepths: List<CodecBitDepthOption> = emptyList(),
     /** Caption of the depth the body is recording at, so the pair can fill the active side. */
     val bitDepthSelection: String? = null,
+    /**
+     * The value a tap writes straight away on a two-value tile (wind filter, attenuator); null
+     * opens the picker. The camera's readback decides what the tile then shows.
+     */
+    val toggle: String? = null,
 ) : CommandPanelRequest
+
+/** A two-value setting toggles on a tap (iOS `NikonCommandRequest.toggle`). */
+internal fun CommandTilePresentation.togglingTwoValues(): CommandTilePresentation =
+    request?.let { request ->
+        CaptureLadder(request.currentValue, request.options).toggledValue
+            ?.let { copy(request = request.copy(toggle = it)) }
+    } ?: this
 
 /** The user-visible outcome of an accepted or rejected control write. */
 internal data class CommandControlFeedback(
     val message: String,
     val isError: Boolean,
 )
+
+/**
+ * What a tapped greyed tile or a refused write tells the operator. [remoteModeSetting] names the
+ * setting a dial owns, which Remote Mode would hand to the app; null offers nothing.
+ */
+internal data class CommandExplanation(
+    val message: String,
+    val remoteModeSetting: String? = null,
+)
+
+/** A greyed tile's [reason], offering Remote Mode when it says one of [titles] is on a dial. */
+internal fun commandTileExplanation(reason: String, titles: List<String>): CommandExplanation =
+    CommandExplanation(reason,
+        titles.firstOrNull { ControlUnavailability.SET_ON_CAMERA_DIAL.notice(it) == reason })
+
+/** A write the camera refused because its dial owns [setting]; null for any other failure. */
+internal fun commandDialRefusalExplanation(setting: String, error: Throwable): CommandExplanation? =
+    (error as? CameraControlException.Refused)?.refusal
+        ?.takeIf { it == ControlRefusal.SET_ON_CAMERA_DIAL }
+        ?.let { CommandExplanation(it.notice(setting), setting) }
 
 /** One selectable row in the command-control dialog. */
 internal data class CommandControlOptionPresentation(
@@ -142,6 +201,9 @@ internal enum class CommandSideSectionKind {
     FOCUS,
     AUDIO,
     MONITOR,
+
+    /** The body's timecode settings; present once the body reports Rec TC (iOS `commandTimecodeSections`). */
+    TIMECODE,
 }
 
 internal data class CommandSideSectionPresentation(
@@ -203,8 +265,19 @@ internal fun commandDashboardPresentation(
     tileOrder: List<CommandTileKind>,
     strings: PhoneStringResolver,
     recording: Boolean = false,
+    remoteModeHeld: Boolean = false,
 ): CommandDashboardPresentation {
     val unavailable = commandPropertyUnavailableReason(sessionState, refreshStatus, strings)
+    // A dial body in PC camera mode keeps these on its dials and refuses the write; the tile says
+    // so and a tap offers Remote Mode, which the session then holds until disconnect.
+    val dialOwned =
+        if (remoteModeHeld) {
+            emptySet()
+        } else {
+            (sessionState as? CameraSessionState.Connected)?.identity
+                ?.let { NikonPcCameraMode.dialOwnedControls(it.model.ifBlank { it.name }) }
+                .orEmpty()
+        }
     val codec = snapshot.codecSelection.monitorValueOrNull() ?: snapshot.codec.monitorValueOrNull()
     val frameRate = validMonitorFrameRate(snapshot.frameRate)
     val shutter =
@@ -298,6 +371,9 @@ internal fun commandDashboardPresentation(
         val currentValue = value.monitorValueOrNull()
         return if (currentValue == null) {
             CommandTilePresentation(kind, title, "—", unavailableReason = unavailable)
+        } else if (control in dialOwned) {
+            CommandTilePresentation(kind, title, currentValue,
+                unavailableReason = ControlUnavailability.SET_ON_CAMERA_DIAL.notice(title))
         } else if (!writable) {
             CommandTilePresentation(kind, title, currentValue, unavailableReason = blockedReason)
         } else {
@@ -415,16 +491,23 @@ internal fun commandDashboardPresentation(
     val tilesByKind =
         mapOf(
             CommandTileKind.MODE to
-                editable(
-                    CommandTileKind.MODE,
-                    strings.resolve(R.string.command_title_mode),
-                    snapshot.exposureMode,
-                    CameraControl.EXPOSURE_MODE,
-                    // The body's own program enum, in its order; the ladder below is only a
-                    // fallback and deliberately holds no U banks (#274).
-                    capabilities.options(CameraControl.EXPOSURE_MODE)
-                        .ifEmpty { EXPOSURE_MODE_OPTIONS },
-                ),
+                run {
+                    val title = strings.resolve(R.string.command_title_mode)
+                    // No body changes its program during a take (OpenCine #428).
+                    val takeLock = NikonExposureProgram.modeUnavailability(recording)?.notice(title)
+                    editable(
+                        CommandTileKind.MODE,
+                        title,
+                        snapshot.exposureMode,
+                        CameraControl.EXPOSURE_MODE,
+                        // The body's own program enum, in its order; the ladder below is only a
+                        // fallback and deliberately holds no U banks (#274).
+                        capabilities.options(CameraControl.EXPOSURE_MODE)
+                            .ifEmpty { EXPOSURE_MODE_OPTIONS },
+                        writable = takeLock == null,
+                        blockedReason = takeLock.orEmpty(),
+                    )
+                },
             CommandTileKind.ISO to
                 run {
                     val isoValue = snapshot.iso?.takeIf { it > 0 }?.toString()
@@ -445,14 +528,22 @@ internal fun commandDashboardPresentation(
                                 isoValue?.let { "A$it" } ?: "Auto"
                             else -> isoValue
                         }
+                    val isoTitle = strings.resolve(R.string.command_title_iso)
+                    // R3D NE in Auto leaves no ISO to set (OpenCine #428).
+                    val programReason =
+                        NikonExposureProgram.isoUnavailability(
+                            codec.orEmpty(), snapshot.exposureMode, snapshot.userModeProgram,
+                        )?.notice(isoTitle)
                     editable(
                         kind = CommandTileKind.ISO,
-                        title = strings.resolve(R.string.command_title_iso),
+                        title = isoTitle,
                         value = displayValue,
                         control = CameraControl.ISO,
                         options = isoOptions,
-                        writable = !isoLockedDuringRecording && isoOptions.isNotEmpty(),
-                        blockedReason = isoCapabilityReason,
+                        writable =
+                            !isoLockedDuringRecording && isoOptions.isNotEmpty() && programReason == null,
+                        blockedReason =
+                            programReason?.takeUnless { isoLockedDuringRecording } ?: isoCapabilityReason,
                     )
                 },
             CommandTileKind.SHUTTER to
@@ -475,14 +566,20 @@ internal fun commandDashboardPresentation(
                     // The facade already substitutes the lens ladder where the body accepts it
                     // and fails closed otherwise, so an empty list stays read-only here.
                     val irisOptions = capabilities.options(CameraControl.IRIS)
+                    // Outside A and M the body refuses a movie aperture write and sets it itself.
+                    val cameraOwned =
+                        NikonMovieAperture.isCameraOwned(snapshot.exposureMode, snapshot.userModeProgram)
                     editable(
                         kind = CommandTileKind.IRIS,
                         title = strings.resolve(R.string.command_title_iris),
                         value = snapshot.iris,
                         control = CameraControl.IRIS,
                         options = irisOptions,
-                        writable = irisOptions.isNotEmpty(),
-                        blockedReason = strings.resolve(R.string.command_reason_aperture),
+                        writable = irisOptions.isNotEmpty() && !cameraOwned,
+                        blockedReason = strings.resolve(
+                            if (cameraOwned) R.string.command_reason_aperture_camera_owned
+                            else R.string.command_reason_aperture,
+                        ),
                     )
                 },
             CommandTileKind.WHITE_BALANCE to
@@ -633,14 +730,51 @@ internal fun commandDashboardPresentation(
                 value = snapshot.windFilter,
                 control = CameraControl.WIND_FILTER,
                 blockedReason = strings.resolve(R.string.command_reason_wind_filter),
-            ),
+            ).togglingTwoValues(),
             advertisedEditable(
                 title = strings.resolve(R.string.command_title_attenuator),
                 value = snapshot.inputAttenuator,
                 control = CameraControl.ATTENUATOR,
                 blockedReason = strings.resolve(R.string.command_reason_attenuator),
-            ).copy(amber = attenuatorOn),
+            ).copy(amber = attenuatorOn).togglingTwoValues(),
         )
+
+    // iOS commandTimecodeSections: Rec TC | Run ; Drop Frame | Origin, once the body reports Rec TC.
+    // A tab the body would refuse (a take; Rec TC off) shows its reason instead of a write.
+    fun timecodeCell(titleRes: Int, value: String?, control: CameraControl, options: List<String>) =
+        editable(
+            kind = null,
+            title = strings.resolve(titleRes),
+            value = value,
+            control = control,
+            options = options,
+            writable = NikonTimecodeSettings.isWritable(control, recording, snapshot.recordTimecode),
+            blockedReason =
+                NikonTimecodeSettings.lockedReason(control, recording, snapshot.recordTimecode).orEmpty(),
+        )
+    val timecodeCells =
+        if (snapshot.recordTimecode == null) {
+            emptyList()
+        } else {
+            listOf(
+                timecodeCell(
+                    R.string.command_title_rec_tc, snapshot.recordTimecode,
+                    CameraControl.RECORD_TIMECODE, NikonTimecodeSettings.recordingOptions,
+                ),
+                timecodeCell(
+                    R.string.command_title_tc_run, snapshot.timecodeCountUp,
+                    CameraControl.TIMECODE_COUNT_UP, NikonTimecodeSettings.countUpOptions,
+                ),
+                timecodeCell(
+                    R.string.command_title_drop_frame, snapshot.timecodeDropFrame,
+                    CameraControl.TIMECODE_DROP_FRAME, NikonTimecodeSettings.dropFrameOptions,
+                ),
+                timecodeCell(
+                    R.string.command_title_tc_origin, snapshot.timecodeOrigin,
+                    CameraControl.TIMECODE_ORIGIN, NikonTimecodeSettings.originOptions(snapshot.timecodeOrigin),
+                ),
+            )
+        }
 
     // Capture-bar only — iOS does not show these on the command side column.
     val captureExposureCells =
@@ -674,6 +808,26 @@ internal fun commandDashboardPresentation(
                 control = CameraControl.WHITE_BALANCE_TINT,
                 blockedReason = strings.resolve(R.string.command_reason_wb_tint),
             ),
+        ) + listOfNotNull(
+            // Video exposure compensation, once the body reports it (OpenCine #434): the body's
+            // list, greyed in M with manual ISO, where it changes nothing.
+            snapshot.movieExposureBias?.let { value ->
+                val title = strings.resolve(R.string.camera_label_ev)
+                val isoAutoActive = snapshot.isoAuto?.let { IsoPickerPolicy.isAutoISOActive(it, codec.orEmpty()) }
+                val reason =
+                    NikonExposureCompensation.unavailability(
+                        snapshot.exposureMode, snapshot.userModeProgram, isoAutoActive,
+                    )?.notice(title)
+                editable(
+                    kind = null,
+                    title = title,
+                    value = value,
+                    control = CameraControl.EXPOSURE_COMPENSATION,
+                    options = capabilities.options(CameraControl.EXPOSURE_COMPENSATION),
+                    writable = reason == null,
+                    blockedReason = reason.orEmpty(),
+                )
+            },
         )
 
     val camera =
@@ -718,14 +872,7 @@ internal fun commandDashboardPresentation(
                                 value = snapshot.tone,
                                 reason = strings.resolve(R.string.command_reason_tone),
                             ),
-                            // iOS Picture Profile placeholder (muted, no camera write path).
-                            CommandTilePresentation(
-                                title = strings.resolve(R.string.command_title_picture_profile),
-                                value = "—",
-                                unavailableReason =
-                                    strings.resolve(R.string.command_reason_picture_profile),
-                                muted = true,
-                            ),
+                            pictureProfileCell(snapshot, strings),
                         ),
                 ),
                 CommandSideSectionPresentation(
@@ -748,8 +895,16 @@ internal fun commandDashboardPresentation(
                                 value = snapshot.cameraGrid,
                                 reason = strings.resolve(R.string.command_reason_grid_read_only),
                             ),
-                        ),
+                        ) + cardSlotCells(snapshot, recording, strings),
                 ),
+            ) + listOfNotNull(
+                timecodeCells.takeIf { it.isNotEmpty() }?.let {
+                    CommandSideSectionPresentation(
+                        CommandSideSectionKind.TIMECODE,
+                        strings.resolve(R.string.command_section_timecode),
+                        it,
+                    )
+                },
             ),
         captureExposureCells = captureExposureCells,
         health =
@@ -764,6 +919,85 @@ internal fun commandDashboardPresentation(
         refreshSummary = commandRefreshSummary(refreshStatus, strings),
     )
 }
+
+/**
+ * One cell per inserted card in video (iOS `commandCardSlotTiles`): "Slot 1" with its free space,
+ * the card the body records video to (`MovieRecordDestination`) in amber. The other card carries
+ * a one-option request that writes that slot when the body allows a switch: not while recording,
+ * both slots present, the descriptor advertised. Otherwise the cell says why it is read-only.
+ */
+internal fun cardSlotCells(
+    snapshot: CameraPropertySnapshot,
+    recording: Boolean,
+    strings: PhoneStringResolver,
+): List<CommandTilePresentation> {
+    if (snapshot.captureSelector == "photo") return emptyList()
+    val control = CameraControl.MOVIE_RECORD_SLOT
+    val slots =
+        NikonCardSlots(
+            cards =
+                snapshot.storageSlots.map { NikonCardSlots.Card(it.slotNumber, it.freeSpaceBytes) },
+            activeSlot = snapshot.movieRecordSlot?.let { NikonCardSlots.movieRecordSlot(it) },
+        )
+    val target =
+        slots.switchTarget(
+            recording = recording,
+            settable = snapshot.controlCapabilities.options(control).isNotEmpty(),
+        )
+    return slots.entries.map { entry ->
+        val title = NikonCardSlots.label(entry.slot)
+        if (entry.slot == target) {
+            val current = snapshot.movieRecordSlot ?: title
+            CommandTilePresentation(
+                title = title,
+                value = entry.free,
+                request = CommandControlRequest(title, control, current, listOf(title)),
+            )
+        } else {
+            CommandTilePresentation(
+                title = title,
+                value = entry.free,
+                unavailableReason =
+                    strings.resolve(
+                        when {
+                            entry.isActive -> R.string.command_reason_slot_active
+                            recording -> R.string.command_reason_slot_recording
+                            else -> R.string.command_reason_slot_unknown
+                        },
+                    ),
+                amber = entry.isActive,
+            )
+        }
+    }
+}
+
+/**
+ * The video menu's Picture Control (`MovieActivePicCtrlItem`, iOS `commandPictureProfileLabel`),
+ * custom slots by the stored names Swift reads. Read-only; dashed and muted where none applies:
+ * N-Log, HLG and R3D record without one, and ZR refuses the read there.
+ */
+internal fun pictureProfileCell(
+    snapshot: CameraPropertySnapshot,
+    strings: PhoneStringResolver,
+): CommandTilePresentation {
+    val tone = snapshot.movieTone ?: snapshot.tone
+    val value = snapshot.moviePictureControl.takeIf { tone == null || tone == SDR_TONE }
+    return CommandTilePresentation(
+        title = strings.resolve(R.string.command_title_picture_profile),
+        value = value ?: "\u2014",
+        unavailableReason =
+            strings.resolve(
+                if (value == null && tone != null && tone != SDR_TONE) {
+                    R.string.command_reason_picture_profile_sdr
+                } else {
+                    R.string.command_reason_picture_profile
+                },
+            ),
+        muted = value == null,
+    )
+}
+
+private const val SDR_TONE = "SDR"
 
 private fun commandPropertyUnavailableReason(
     sessionState: CameraSessionState,
@@ -935,12 +1169,16 @@ internal fun cameraPropertyConfirmsSelection(
         CameraControl.FOCUS_MODE -> snapshot.focusMode == label
         CameraControl.FOCUS_AREA -> snapshot.focusArea == label
         CameraControl.FOCUS_SUBJECT -> snapshot.focusSubject == label
+        CameraControl.FOCUS_PUNCH -> snapshot.focusPunch == label
         CameraControl.EXPOSURE_MODE -> snapshot.exposureMode == label
+        CameraControl.EXPOSURE_COMPENSATION -> snapshot.movieExposureBias == label
+        CameraControl.STILL_EXPOSURE_COMPENSATION -> snapshot.exposureBias == label
         CameraControl.AUDIO_SENSITIVITY -> snapshot.audioSensitivity == label
         CameraControl.AUDIO_INPUT -> snapshot.audioInput == label
         CameraControl.WIND_FILTER -> snapshot.windFilter == label
         CameraControl.ATTENUATOR -> snapshot.inputAttenuator == label
         CameraControl.AUDIO_32_BIT_FLOAT -> snapshot.audio32BitFloat == label
+        CameraControl.MOVIE_RECORD_SLOT -> snapshot.movieRecordSlot == label
         CameraControl.BASE_ISO -> snapshot.baseIso == label
         CameraControl.SHUTTER_MODE ->
             when (snapshot.shutterMode) {
@@ -974,6 +1212,7 @@ internal fun cameraPropertyConfirmsSelection(
                 )
         CameraControl.VIBRATION_REDUCTION -> snapshot.vibrationReduction == label
         CameraControl.ELECTRONIC_VR -> snapshot.electronicVr == label
+        CameraControl.HI_RES_ZOOM -> snapshot.hiResZoom == label
         // Photo mode: the stills poll writes these properties into the same
         // snapshot readouts the photo strip renders.
         CameraControl.STILL_ISO -> snapshot.iso?.toString() == label
@@ -993,6 +1232,15 @@ internal fun cameraPropertyConfirmsSelection(
         CameraControl.STILL_USER_MODE_PROGRAM -> snapshot.userModeProgram == label
         CameraControl.STILL_PICTURE_CONTROL -> snapshot.pictureControl == label
         CameraControl.MOVIE_TONE -> snapshot.movieTone == label
+        CameraControl.MOVIE_AF_SPEED -> snapshot.movieAfSpeed == label
+        CameraControl.MOVIE_AF_SPEED_APPLY -> snapshot.movieAfSpeedApply == label
+        CameraControl.MOVIE_AF_TRACKING_SENSITIVITY -> snapshot.movieAfTrackingSensitivity == label
+        CameraControl.RECORD_TIMECODE -> snapshot.recordTimecode == label
+        CameraControl.TIMECODE_COUNT_UP -> snapshot.timecodeCountUp == label
+        CameraControl.TIMECODE_DROP_FRAME -> snapshot.timecodeDropFrame == label
+        // An origin write is an action: a reset or a jam restarts the count even when the stored
+        // origin already reads the same, so it is always sent.
+        CameraControl.TIMECODE_ORIGIN -> false
     }
 
 /* Every label below is accepted by `PTPCameraPropertyWrite` in the shared Swift core. */
@@ -1034,6 +1282,7 @@ internal fun CommandDashboard(
     liveFps: String,
     signalBars: Int,
     hero: MonitorStatusPresentation? = null,
+    onExplain: (String) -> Unit = {},
 ) {
     MonitorCommandDashboard(
         presentation.panelTiles, presentation.panelSections, presentation.health, portrait, controlsEnabled,
@@ -1045,10 +1294,38 @@ internal fun CommandDashboard(
         onOpenControl = onOpenControl,
         onMoveTile = onMoveTile,
         hero = hero,
+        onExplain = onExplain,
     ) {
         // The link gauge every app's status bar draws (tap toggles bars and fps).
         com.opencapture.monitorui.MonitorTelemetry(signalBars, liveFps, emptyList(), horizontal = true, showsPower = false)
     }
+}
+
+/**
+ * A greyed tile's reason or a refused write. When a dial owns the setting it offers Remote Mode,
+ * saying what it costs: the dials stop working until disconnect.
+ */
+@Composable
+internal fun CommandExplanationDialog(
+    explanation: CommandExplanation,
+    onUseRemoteMode: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val offersRemoteMode = explanation.remoteModeSetting != null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(explanation.message) },
+        text = if (offersRemoteMode) ({ Text(NikonRemoteModeText.OFFER) }) else null,
+        confirmButton = {
+            if (offersRemoteMode) {
+                TextButton(onClick = onUseRemoteMode) { Text(NikonRemoteModeText.ACTION) }
+            } else {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+            }
+        },
+        dismissButton =
+            if (offersRemoteMode) ({ TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_not_now)) } }) else null,
+    )
 }
 
 /** Actual shared row controls; the live composition supplies popup chrome and native dispatch. */
@@ -1126,7 +1403,58 @@ internal fun CommandControlDialog(
         error = feedback?.takeIf { it.isError }?.message,
         unavailable = if (interactive) null else stringResource(R.string.camera_controls_unavailable),
         tintLabel = { tint -> WhiteBalanceTint.label(tint.amberBlue ?: 0, tint.greenMagenta) },
-        tintHelp = stringResource(R.string.camera_wb_tint_steps_help) + "\n" +
-            stringResource(R.string.camera_wb_tint_double_tap_help),
+        tintHelp = stringResource(R.string.camera_wb_tint_steps_help),
+        footer = {
+            if (request.control == CameraControl.TIMECODE_ORIGIN) {
+                TimecodeResetRow(enabled = interactive, onReset = { onSelect(NikonTimecodeSettings.ORIGIN_RESET) })
+            }
+        },
     )
+}
+
+/**
+ * The Origin dialog's reset action (iOS `NikonTimecodeFooter`): writes the reset even when the
+ * origin already reads 00:00:00:00, because the count has moved on since. Styled like the timer
+ * SHOTS row.
+ */
+@Composable
+private fun TimecodeResetRow(enabled: Boolean, onReset: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(LiveDesign.background.copy(alpha = 0.28f), ChromeShape)
+            .border(1.dp, LiveDesign.hairline, ChromeShape)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .alpha(if (enabled) 1f else 0.35f),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.command_timecode_reset_title).uppercase(),
+                style = chromeStyle(12f, FontWeight.SemiBold).copy(letterSpacing = 1.sp),
+                color = LiveDesign.muted,
+            )
+            Text(
+                stringResource(R.string.command_timecode_reset_help),
+                style = chromeStyle(11f, FontWeight.Normal),
+                color = LiveDesign.faint,
+            )
+        }
+        Box(
+            Modifier
+                .background(LiveDesign.background.copy(alpha = 0.4f), ChromeShape)
+                .border(1.dp, LiveDesign.hairline, ChromeShape)
+                .chromeClickable(enabled = enabled, onClick = onReset)
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .testTag("timecode.reset"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                stringResource(R.string.command_timecode_reset_action),
+                style = chromeStyle(13f, FontWeight.Bold),
+                color = if (enabled) LiveDesign.accent else LiveDesign.faint,
+            )
+        }
+    }
 }

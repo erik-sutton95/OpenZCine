@@ -175,6 +175,49 @@ struct ExternalBetaDiagnosticsTests {
         #expect(details.contains("body=z6iii"))
     }
 
+    @Test("Multiview stage lines reach the report and the problem report's details (#480)")
+    func multiviewLinesReachBothReports() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+            UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = DiagnosticEventStore(rootDirectory: root)
+        store.recordMultiview("multiview: add failed stage=open error=NSPOSIXErrorDomain/61")
+        store.recordMultiview("multiview: two\nlines")
+        store.recordMultiview("multiview: owner alex@example.com")
+        store.recordMultiview("multiview: " + String(repeating: "x", count: 400))
+        store.recordMultiview("   ")
+
+        let lines = store.recentMultiviewLines()
+        #expect(lines.count == 4)
+        #expect(lines[1].hasSuffix(" multiview: two lines"))
+        #expect(!lines.joined().contains("alex"))
+        #expect(
+            lines[3].split(separator: " ", maxSplits: 1).last?.count
+                == DiagnosticEventStore.maximumMultiviewLineLength)
+
+        let url = try await store.makeReport(metadata: metadata)
+        let report = try String(contentsOf: url, encoding: .utf8)
+        #expect(report.contains("Multiview log"))
+        #expect(report.contains("multiview: add failed stage=open error=NSPOSIXErrorDomain/61"))
+        let details = store.manualReport(metadata: metadata)
+        #expect(details.contains("Multiview log"))
+        #expect(details.contains("stage=open"))
+    }
+
+    @Test("The camera capability scan is its own report section (#480)")
+    func capabilityScanSection() {
+        let scanned = DiagnosticEventStore.renderReport(
+            metadata: metadata, events: [],
+            capabilityScan: "OpenCine Nikon capability scan v1\nmodel: Z 6_3", payloads: [])
+        #expect(scanned.contains("Camera capability scan"))
+        #expect(scanned.contains("OpenCine Nikon capability scan v1\nmodel: Z 6_3"))
+        #expect(scanned.contains("never its serial number"))
+
+        let none = DiagnosticEventStore.renderReport(metadata: metadata, events: [], payloads: [])
+        #expect(none.contains("No camera was connected when this report was made."))
+        #expect(none.contains("No retained Multiview lines."))
+    }
+
     @Test("The report names the phone through the shared diagnostics device (Z8)")
     @MainActor
     func metadataUsesTheSharedDevice() {

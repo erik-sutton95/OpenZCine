@@ -415,8 +415,8 @@ private enum FrozenNikonPeakingDonor {
         kernel: CIKernel, over base: CIImage, source: CIImage, settings: PeakingSettings,
         extent: CGRect
     ) -> CIImage? {
-        let threshold = settings.sensitivity.ratioThreshold
-        let gate = settings.sensitivity.noiseGate * settings.gateScale
+        let threshold = settings.detectorSensitivity.ratioThreshold
+        let gate = settings.detectorSensitivity.noiseGate * settings.gateScale
         let aa = Peaking.antialiasWidth
         let ratioScale = Peaking.ratioScale
         let cropped = extent.insetBy(dx: Peaking.edgeInset, dy: Peaking.edgeInset)
@@ -541,8 +541,8 @@ private enum FrozenNikonPeakingDonor {
     static func applyPeakingFilterChain(
         over base: CIImage, source: CIImage, settings: PeakingSettings, extent: CGRect
     ) -> CIImage {
-        let threshold = settings.sensitivity.ratioThreshold
-        let gate = settings.sensitivity.noiseGate * settings.gateScale
+        let threshold = settings.detectorSensitivity.ratioThreshold
+        let gate = settings.detectorSensitivity.noiseGate * settings.gateScale
         let aa = Peaking.antialiasWidth
         let edgeInset = Peaking.edgeInset
 

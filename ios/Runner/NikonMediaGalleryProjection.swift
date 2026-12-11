@@ -19,7 +19,7 @@ struct NikonAppGalleryProjection {
         resolutions: Set<NikonMediaResolutionBucket>,
         photoSizes: Set<NikonMediaPhotoSizeClass>, captureDay: String?,
         storage: UInt32?,
-        requireLocal: Bool, downloaded: (MediaClip) -> Bool,
+        requireLocal: Bool, downloaded: (MediaClip) -> Bool, showsRawVideo: Bool = false,
         capturedSince: String? = nil, shapes: Set<MonitorMediaShape> = [],
         minimumRating: Int? = nil,
         now: Date = Date(), calendar: Calendar = .current
@@ -30,7 +30,7 @@ struct NikonAppGalleryProjection {
                 $0, actualID: actualIDs[$0.id],
                 localEligible: requireLocal ? downloaded($0) : nil)
         }
-        policy = .init(items: input, now: now, calendar: calendar)
+        policy = .init(items: input, now: now, calendar: calendar, showsRawVideo: showsRawVideo)
         rowsByID = Dictionary(zip(input.map(\.id), clips), uniquingKeysWith: { first, _ in first })
         idsByLegacy = Dictionary(
             input.map { ($0.legacyID, $0.id) }, uniquingKeysWith: { first, _ in first })
@@ -171,7 +171,7 @@ struct NikonAppGalleryProjection {
             filename: clip.filename, captureDate: clip.captureDate, pixelWidth: clip.pixelWidth,
             pixelHeight: clip.pixelHeight, sourcePixelWidth: clip.sourcePixelWidth,
             storageID: clip.storageID, storageMembership: memberships.isEmpty ? nil : memberships,
-            handle: clip.handle, favorite: clip.isFavorited, rating: clip.starRating,
+            handle: clip.handle, favorite: clip.isFavorite, rating: clip.starRating,
             localEligible: localEligible, exifOrientation: clip.exifOrientation)
     }
     static func sourceID(_ clip: MediaClip) -> MediaAssetID {
@@ -209,7 +209,7 @@ extension NativeAppModel {
             sort: mediaSortOrder, formats: mediaFormatFilters, resolutions: mediaResolutionFilters,
             photoSizes: mediaPhotoSizeFilters, captureDay: mediaCaptureDay,
             storage: mediaStorageSlotFilter,
-            requireLocal: !isConnected, downloaded: isClipDownloaded,
+            requireLocal: !isConnected, downloaded: isClipDownloaded, showsRawVideo: showRawVideo,
             capturedSince: mediaSessionCapturedSince, shapes: mediaShapeFilters,
             minimumRating: mediaMinimumRating)
     }
