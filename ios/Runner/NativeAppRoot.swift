@@ -15690,7 +15690,8 @@ extension NativeAppModel {
                 guard cameraSession === session else { return }
                 linkSpeedStatus = MediaLinkSpeedTest.readFailed
                 mediaLibraryLogger.error(
-                    "testLinkSpeed failed: \(error.localizedDescription, privacy: .private(mask: .hash))")
+                    "testLinkSpeed failed: \(error.localizedDescription, privacy: .private(mask: .hash))"
+                )
             }
         }
     }
