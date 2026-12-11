@@ -265,7 +265,12 @@ internal class AppNikonConnectPort(
                 NikonConnectionPhase.HANDSHAKING to copy.text(R.string.conn_handshaking_detail, phase.title)
             is SavedCameraPhase.Pairing -> NikonConnectionPhase.PAIRING to copy.text(R.string.conn_pairing_detail, phase.title)
             is SavedCameraPhase.ConfirmOnCamera ->
-                NikonConnectionPhase.CONFIRM_ON_CAMERA to copy.text(R.string.conn_confirm_detail, phase.title)
+                NikonConnectionPhase.CONFIRM_ON_CAMERA to
+                    (
+                        phase.pin?.trim()?.takeIf { it.isNotEmpty() }
+                            ?.let { copy.text(R.string.conn_confirm_code_detail, phase.title, it) }
+                            ?: copy.text(R.string.conn_confirm_detail, phase.title)
+                    )
             is SavedCameraPhase.Reconnecting ->
                 NikonConnectionPhase.HANDSHAKING to copy.text(R.string.conn_reconnecting_detail, phase.title)
         }
