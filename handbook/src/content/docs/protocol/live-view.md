@@ -60,12 +60,20 @@ Use the camera's headphone jack.
 ## Stream presets
 
 Two camera-side bytes shape the stream. Both are remembered per
-[setup](../wifi/), and the camera access point starts on Fast.
+[setup](../wifi/). A setup nobody has tuned starts from the app-wide default,
+except two paths: the camera access point starts on a Fast quality bias, and
+USB-C starts on Quality, because the cable has bandwidth to spare. The frame
+size is the same on every path.
 
 | Setting | Property | Fast | Balanced | Quality |
 | --- | --- | --- | --- | --- |
 | Stream Preset (frame size) | `LiveViewImageSize` `0xD1AC` | `1`, up to about 320×240 | `2`, up to about 640×480 | `3`, up to about 1024×768 |
 | Quality Bias (compression) | `LiveViewImageCompression` `0xD1BC` | `0` Basic, size priority | `3` Normal, quality priority | `5` Fine, quality priority [verify-on-HW] |
+
+Nikon MTP spec (Z50): the Z50's `LiveViewImageCompression` takes only `0`,
+`2` and `4`. When a body refuses `3` or `5`, the app writes the same grade at
+size priority (`2` or `4`) once. Both bytes lock while recording, so the app
+sets them at connect, before a take.
 
 The app asks for a smaller frame, never a larger one than the preset, while
 recording (capped to VGA), when the phone is thermally stressed, or when the
@@ -77,7 +85,10 @@ so they request the smallest size.
 Every property read and every `GetEventEx` is a round trip the next frame
 queues behind. `LiveViewPollPacing` scales the poll stride by the measured
 round trip, so a slow router path does not turn a fixed cadence into a
-periodic hitch. Body-announced changes (`DevicePropChanged`) keep a fast
+periodic hitch: one `GetEventEx` every 4 frames on a quick link, up to every
+20 when one poll costs two frame slots or more. iOS measures the session's
+command round trip; Android measures the poll itself against the gap between
+delivered frames. Body-announced changes (`DevicePropChanged`) keep a fast
 cadence; the background round-robin spreads out. During a take only battery,
 power and warning status are polled, storage every 15 s, and lens and mode
 descriptors every 60 s outside a take.
