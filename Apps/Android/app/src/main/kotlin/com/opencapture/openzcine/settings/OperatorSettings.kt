@@ -6,6 +6,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateOf
 import com.opencapture.monitorui.MonitorGuideAspect
 import com.opencapture.monitorui.MonitorGuideSafeAreas
+import com.opencapture.monitorui.MonitorGuideStyle
 import com.opencapture.monitorui.MonitorLevelStyle
 import com.opencapture.opencine.appkit.CameraSettingsPresetStore
 import com.opencapture.opencine.appkit.MonitorDisplayChrome
@@ -32,11 +33,17 @@ public data class LocalFramingAssistConfiguration(
     public val guideMaskEnabled: Boolean = false,
     /** Action safe and title safe lines drawn inside each guide frame. */
     public val guideSafeAreas: MonitorGuideSafeAreas = MonitorGuideSafeAreas.STANDARD,
+    /** The taking frame, drawn solid; the other selected ratios draw dashed (OpenCine#465). */
+    public val primaryGuide: MonitorGuideAspect? = null,
+    /** Guide opacity, matte opacity, frame scale and the custom ratio (OpenCine#465). */
+    public val guideStyle: MonitorGuideStyle = MonitorGuideStyle.STANDARD,
     /** Whether the locally configured grid is drawn. */
     public val gridVisible: Boolean = false,
     public val ruleOfThirdsEnabled: Boolean = true,
     public val phiGridEnabled: Boolean = false,
     public val diagonalGridEnabled: Boolean = false,
+    /** The 4x4 grid, a switch of its own beside the three patterns (OpenCine#465). */
+    public val fourByFourGridEnabled: Boolean = false,
     public val centerCrosshairEnabled: Boolean = false,
     /** Whether the local camera-level overlay is visible. */
     public val levelEnabled: Boolean = false,
@@ -71,7 +78,7 @@ public data class LocalFramingAssistConfiguration(
 
     /** Whether at least one configured grid pattern is currently visible. */
     public val drawsGrid: Boolean
-        get() = gridVisible && (ruleOfThirdsEnabled || phiGridEnabled || diagonalGridEnabled)
+        get() = gridVisible && (ruleOfThirdsEnabled || phiGridEnabled || diagonalGridEnabled || fourByFourGridEnabled)
 
     /** Local horizontal monitor scale after applying the selected de-squeeze. */
     public val horizontalPresentationScale: Float
