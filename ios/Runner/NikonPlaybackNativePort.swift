@@ -237,12 +237,14 @@ import OpenCineMedia
         metadataTask = Task { [weak self] in
             let size = await loadVideoDisplaySize(from: asset)
             let conform = await Self.loadConformSource(from: asset)
+            let codec = await Self.loadCodec(from: asset)
             guard let self, self.current(admitted), !Task.isCancelled,
                 self.player.currentItem === nativeItem
             else { return }
             self.facts.width = size.map { Double($0.width) }
             self.facts.height = size.map { Double($0.height) }
             self.facts.conform = conform
+            self.facts.codec = codec
             self.onEvent?(admitted, .metadata(self.facts))
         }
         preparedBufferItem = nativeItem
@@ -497,5 +499,35 @@ import OpenCineMedia
         else { return .init(captureRate: rate) }
         let impliedPeak = 1 / minimum.seconds
         return .init(captureRate: rate, isVariableFrameRate: impliedPeak > rate * 1.05)
+    }
+
+    /// The video track's codec for the clip details: `H.265 10-bit`, `H.264`.
+    private static func loadCodec(from asset: AVURLAsset) async -> String? {
+        guard let track = try? await asset.loadTracks(withMediaType: .video).first,
+            let format = try? await track.load(.formatDescriptions).first
+        else { return nil }
+        let code = CMFormatDescriptionGetMediaSubType(format)
+        let fourCC = String(
+            bytes: [24, 16, 8, 0].map { UInt8((code >> $0) & 0xFF) }, encoding: .ascii) ?? ""
+        return MonitorVideoCodec.label(fourCC: fourCC, bitsPerComponent: bitDepth(format, fourCC))
+    }
+
+    /// Luma bit depth from the decoder configuration record: `hvcC` states it (ISO/IEC 14496-15),
+    /// `avcC` implies it by profile (High 10 and up).
+    private static func bitDepth(_ format: CMFormatDescription, _ fourCC: String) -> Int? {
+        let atoms =
+            CMFormatDescriptionGetExtension(
+                format, extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms)
+            as? [String: Any]
+        switch fourCC {
+        case "hvc1", "hev1":
+            guard let record = atoms?["hvcC"] as? Data, record.count > 17 else { return nil }
+            return Int(record[record.startIndex + 17] & 0x07) + 8
+        case "avc1", "avc3":
+            guard let record = atoms?["avcC"] as? Data, record.count > 1 else { return nil }
+            return [110, 122, 244].contains(record[record.startIndex + 1]) ? 10 : 8
+        default:
+            return nil
+        }
     }
 }
