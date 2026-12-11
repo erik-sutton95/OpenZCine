@@ -3,17 +3,32 @@ import Testing
 
 @testable import OpenZCineCore
 
-/// The one path whose bandwidth is fixed by the camera's own radio starts at Fast; nothing else
-/// is known to be narrow, so nothing else is second-guessed.
-@Test func onlyTheAccessPointStartsAtAFasterBiasThanTheSeed() {
+/// The access point starts Fast and a cable starts at Quality; nothing else is known to be
+/// narrow or wide, so nothing else is second-guessed.
+@Test func onlyTheAccessPointAndTheCableOverrideTheSeed() {
     for kind in CameraPath.Kind.allCases {
         let resolved = SetupStreamSettings.qualityBias(
             stored: nil, pathKind: kind, seed: .balanced)
-        #expect(resolved == (kind == .cameraAccessPoint ? .latency : .balanced))
+        let expected: LiveViewQualityBias =
+            switch kind {
+            case .cameraAccessPoint: .latency
+            case .usbC: .detail
+            default: .balanced
+            }
+        #expect(resolved == expected, "\(kind)")
     }
-    // No path at all — a record that predates the declared path — is not an access point.
+    // No path at all (a record that predates the declared path) is not an access point.
     #expect(
         SetupStreamSettings.qualityBias(stored: nil, pathKind: nil, seed: .balanced) == .balanced)
+}
+
+/// A cable has bandwidth to spare: an untuned USB-C setup starts at the Fine grade whatever the
+/// seed, which is sized for the Wi-Fi paths.
+@Test func anUntunedUSBCSetupStartsAtQualityWhateverTheSeed() {
+    for seed in LiveViewQualityBias.allCases {
+        #expect(
+            SetupStreamSettings.qualityBias(stored: nil, pathKind: .usbC, seed: seed) == .detail)
+    }
 }
 
 /// A default is what fills the absence of a choice, never something that overrides one. An
@@ -29,11 +44,12 @@ import Testing
 }
 
 /// The seed is what the settings rows edit while nothing is connected, so it has to be what an
-/// unconfigured setup inherits — otherwise changing the default would silently do nothing.
+/// unconfigured setup inherits; otherwise changing the default would silently do nothing.
 @Test func anUnconfiguredSetupInheritsTheSeedRatherThanAShippedConstant() {
     for seed in LiveViewQualityBias.allCases {
         #expect(
-            SetupStreamSettings.qualityBias(stored: nil, pathKind: .usbC, seed: seed) == seed)
+            SetupStreamSettings.qualityBias(stored: nil, pathKind: .infrastructure, seed: seed)
+                == seed)
     }
     for seed in LiveViewStreamPreset.allCases {
         #expect(

@@ -220,9 +220,15 @@ extension SettingsSharedOwnerTests {
         let processing = try #require(link.firstIndex(of: "Processing"), "\(link)")
         let cameras = try #require(link.firstIndex(of: "Your cameras"), "\(link)")
         #expect(processing < cameras, "\(link)")
-        // Two columns read row by row, so the Your cameras title can sit between the two.
+        // Two columns read row by row, so a neighbouring card's rows (Your cameras, Link Speed)
+        // can sit between the two.
+        let neighbours: Set = ["Your cameras", "Card Read Speed", "Test Link Speed"]
         #expect(
-            link[(processing + 1)...].first { $0 != "Your cameras" } == "Feed Upscaler", "\(link)")
+            link[(processing + 1)...].first { !neighbours.contains($0) } == "Feed Upscaler",
+            "\(link)")
+        // #464: the Link Speed card follows the connection, before Processing.
+        let speed = try #require(link.firstIndex(of: "Link Speed"), "\(link)")
+        #expect(speed < processing && link.contains("Test Link Speed"), "\(link)")
         #expect(
             rows[.storage]?.contains("Full Resolution Caching") == false, "\(rows[.storage] ?? [])")
         #expect(rows[.storage]?.contains("Clear Cache") == true, "\(rows[.storage] ?? [])")
