@@ -15,11 +15,15 @@ public enum StudioSwing {
 /// encoded values use different IRE conventions: Log3G10 is a normalized float signal while N-Log
 /// is a 10-bit video signal with the 64–940 legal-range pedestal.
 ///
-/// The Nikon ZR's active recording signal selects the curve automatically: R3D uses Log3G10, while
-/// N-Log recording modes use N-Log. Callers must not apply N-Log math to an SDR tone mode.
+/// The movie tone the body reports for the active codec selects the curve
+/// (``forMovie(tone:codec:)``): R3D NE records Log3G10, N-Log records N-Log, an SDR movie is
+/// measured on Rec.709 and an HLG movie on HLG.
 public enum ExposureToneCurve: String, CaseIterable, Codable, Sendable, Identifiable {
     case redLog3G10 = "RED Log3G10"
     case nikonNLog = "Nikon N-Log"
+    /// Display-referred ITU-R BT.709: the live view of an SDR movie. Like the stills previews the
+    /// feed is full-range 8-bit, so `linearLight` 1.0 is display white and full code clips.
+    case rec709 = "Rec.709"
     /// Display-referred sRGB (IEC 61966-2-1) — the stills JPEG-pipeline live-view preview in
     /// SDR tone mode. `linearLight` is display-relative: 1.0 == display white == clipping.
     case srgb = "sRGB"
@@ -29,12 +33,27 @@ public enum ExposureToneCurve: String, CaseIterable, Codable, Sendable, Identifi
 
     public var id: String { rawValue }
 
-    /// Selects the log signal named by a camera codec/tone label. R3D is always
-    /// REDWideGamutRGB/Log3G10. The fallback is N-Log for the ZR log-monitoring path; callers that
-    /// can report SDR explicitly must gate log assists before using this helper.
-    public static func forCameraCodec(_ codec: String) -> ExposureToneCurve {
-        PTPCameraPropertyDecoders.isRedLog3G10Codec(codec) ? .redLog3G10 : .nikonNLog
+    /// The curve a movie is measured on, keyed on the tone the body reports for the active codec
+    /// (`PTPCameraPropertySnapshot.movieTone(forFileType:)`, the value multicam reads): Log3G10
+    /// for R3D NE, N-Log, Rec.709 for SDR and HLG for HLG.
+    ///
+    /// While the tone is unreported, a codec label that names its transfer (R3D NE, N-Log) still
+    /// decides; anything else falls back to ``unreportedMovieFallback``. iOS and Android resolve
+    /// through this one rule, so they agree when no codec is known.
+    public static func forMovie(tone: NikonMovieTone?, codec: String?) -> ExposureToneCurve {
+        switch tone {
+        case .log3G10: .redLog3G10
+        case .nLog: .nikonNLog
+        case .sdr: .rec709
+        case .hlg: .hlg
+        case nil: codec.flatMap(verifiedForCameraSignal) ?? unreportedMovieFallback
+        }
     }
+
+    /// The curve for a movie whose tone and codec are not reported (no camera yet, or a
+    /// clip reviewed offline). N-Log is the log every Z body records, and the default LUT
+    /// and Multiview's Auto LUT make the same assumption.
+    public static let unreportedMovieFallback: ExposureToneCurve = .nikonNLog
 
     /// Returns a curve only when the supplied signal label positively identifies its transfer
     /// function. Recording containers such as N-RAW, ProRes, H.265, and H.264 can carry either log
@@ -79,7 +98,7 @@ public enum ExposureToneCurve: String, CaseIterable, Codable, Sendable, Identifi
         case .redLog3G10: 180.0 / 2.55  // highlight zebra code ≈180 (base ISO 800) → IRE
         case .nikonNLog: 100
         // Display-referred curves clip at full code — the preview carries no headroom above it.
-        case .srgb, .hlg: 100
+        case .rec709, .srgb, .hlg: 100
         }
     }
 
@@ -88,6 +107,7 @@ public enum ExposureToneCurve: String, CaseIterable, Codable, Sendable, Identifi
         switch self {
         case .redLog3G10: Log3G10.decode(encodedValue)
         case .nikonNLog: NLog.decode(encodedValue)
+        case .rec709: MonitorTransfer.rec709.linearize(encodedValue)
         case .srgb: SRGB.decode(encodedValue)
         case .hlg: HLG.decode(encodedValue)
         }
@@ -99,6 +119,7 @@ public enum ExposureToneCurve: String, CaseIterable, Codable, Sendable, Identifi
         switch self {
         case .redLog3G10: Log3G10.encode(linearLight)
         case .nikonNLog: NLog.encode(linearLight)
+        case .rec709: MonitorTransfer.rec709.encodeLinear(linearLight)
         case .srgb: SRGB.encode(linearLight)
         case .hlg: HLG.encode(linearLight)
         }
@@ -114,8 +135,8 @@ public enum ExposureToneCurve: String, CaseIterable, Codable, Sendable, Identifi
             encodedValue * 100
         case .nikonNLog:
             ((encodedValue * 1023) - 64) / (940 - 64) * 100
-        case .srgb, .hlg:
-            // The stills preview is full-range 8-bit; normalized code is directly IRE.
+        case .rec709, .srgb, .hlg:
+            // The display-referred previews are full-range 8-bit; normalized code is directly IRE.
             encodedValue * 100
         }
     }
@@ -127,7 +148,7 @@ public enum ExposureToneCurve: String, CaseIterable, Codable, Sendable, Identifi
             signalIRE / 100
         case .nikonNLog:
             (64 + (signalIRE / 100) * (940 - 64)) / 1023
-        case .srgb, .hlg:
+        case .rec709, .srgb, .hlg:
             signalIRE / 100
         }
     }
@@ -189,11 +210,15 @@ public struct ExposureSignalMapping: Equatable, Sendable {
         self.init(curve: curve, clipNative: curve.defaultClipNative)
     }
 
-    /// Builds the log mapping for a Nikon ZR camera state. R3D gets Nikon's ISO-dependent warning;
-    /// N-Log uses nominal 10-bit legal white (code 940) because Nikon publishes no fixed sensor-clip
-    /// table at normal N-Log ISO values.
-    public static func camera(codec: String, iso: UInt32?, baseISO: String?) -> Self {
-        let curve = ExposureToneCurve.forCameraCodec(codec)
+    /// Builds the movie mapping for a Nikon Z camera state, keyed on the tone the body reports
+    /// for the active codec (``ExposureToneCurve/forMovie(tone:codec:)``). R3D gets Nikon's
+    /// ISO-dependent warning; N-Log uses nominal 10-bit legal white (code 940) because Nikon
+    /// publishes no fixed sensor-clip table at normal N-Log ISO values; SDR (Rec.709) and HLG
+    /// movies are display-referred and clip at full code.
+    public static func camera(
+        codec: String?, movieTone: NikonMovieTone?, iso: UInt32?, baseISO: String?
+    ) -> Self {
+        let curve = ExposureToneCurve.forMovie(tone: movieTone, codec: codec)
         switch curve {
         case .redLog3G10:
             return Self(
@@ -201,7 +226,7 @@ public struct ExposureSignalMapping: Equatable, Sendable {
                 clipNative: R3DNEHighlightWarning.nativeCode(iso: iso, baseISO: baseISO))
         case .nikonNLog:
             return Self(curve: curve, clipNative: nLogClipNative(iso: iso))
-        case .srgb, .hlg:
+        case .rec709, .srgb, .hlg:
             return Self(curve: curve)
         }
     }
@@ -287,6 +312,7 @@ extension ExposureToneCurve {
         switch self {
         case .redLog3G10: .log3G10
         case .nikonNLog: .nlog
+        case .rec709: .rec709
         case .srgb: .srgb
         case .hlg: .hdr
         }
@@ -297,7 +323,7 @@ extension ExposureToneCurve {
         switch self {
         case .redLog3G10: 180
         case .nikonNLog: 940.0 / 1023.0 * 255.0
-        case .srgb, .hlg: 255
+        case .rec709, .srgb, .hlg: 255
         }
     }
 }

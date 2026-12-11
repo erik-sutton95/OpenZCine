@@ -32,6 +32,8 @@ internal fun MonitorSessionRecoveryEffect(
     /** The device holding this session's camera now; recovery stops instead of taking it back. */
     currentCameraHolder: suspend () -> String? = { null },
     onRecoveryState: (SessionRecoveryUi) -> Unit = {},
+    /** The camera is still rolling as far as recovery knows (#429): the card's recording copy. */
+    onCameraRecording: (Boolean) -> Unit = {},
 ) {
     val holder by rememberUpdatedState(currentCameraHolder)
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
@@ -52,5 +54,8 @@ internal fun MonitorSessionRecoveryEffect(
     }
     LaunchedEffect(coordinator, onRecoveryState) {
         coordinator.recoveryState.collectLatest(onRecoveryState)
+    }
+    LaunchedEffect(coordinator, onCameraRecording) {
+        coordinator.recoveryCameraRecording.collectLatest(onCameraRecording)
     }
 }

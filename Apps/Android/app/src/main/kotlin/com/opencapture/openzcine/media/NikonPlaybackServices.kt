@@ -99,7 +99,7 @@ internal fun playbackRating(available: Boolean, connectionOwner: Long?,
                         }
                     }
                     is RatingWriteResult.Refused -> {
-                        diagnostic(if (outcome.code == 0x2013) AndroidDiagnosticEvent.RATING_WRITE_REFUSED_ACCESS_DENIED
+                        diagnostic(if (outcome.code == PTP_ACCESS_DENIED) AndroidDiagnosticEvent.RATING_WRITE_REFUSED_ACCESS_DENIED
                             else AndroidDiagnosticEvent.RATING_WRITE_REFUSED)
                         MonitorMediaPictureRatingResult.Refused(ratingRefusalMessage(outcome.code))
                     }

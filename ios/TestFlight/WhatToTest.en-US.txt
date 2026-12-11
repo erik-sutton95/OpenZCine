@@ -1,20 +1,24 @@
 New and changed
 
-- Settings > Display > Panel > Recording Border turns the red recording frame on or off. It is on by default.
-- The tool tray has an AF switch for tap focus and a ROT switch that holds the screen's rotation.
-- Settings > Display > Panel > Device Battery shows or hides this phone's own battery beside the camera's.
-- The LUT split divider can be dragged across the picture, or set in the Look inspector, and remembers where you left it.
-- Low Power Mode slows the scopes the same way a hot phone does. The picture keeps its frame rate.
-- The tool tray's TURN chip holds the live picture at 0, 90, 180 or 270 degrees for a vertical or upside-down rig, and playback has a ROT button that turns a clip 90 degrees per tap.
+- Live stream to YouTube, Twitch, Facebook, Instagram or your own server (Settings > Sharing > Live stream), and Multiview for up to four Z bodies (grid icon in Your cameras). Neither is tested on real hardware yet.
+- Camera presets (Settings > Controls) recall exposure and white balance, GUIDES add Action and Title safe, and the monitor lock holds rotation. Mode shows in every codec, leads the video strip (not in R3D NE) and locks during a take. A new EV chip after IRIS sets exposure compensation in the body's own steps.
+- Refused settings and takes say why (busy, this mode, locked, the camera dial, the card, zoomed in, a slow card): settings in amber, record problems in red; tap a grey tile to see why. A Zf or Z fc offers Remote Mode for dial values.
+- The LUT preview is on from a fresh install, and Exposure under the LUT comparison pulls the picture before the LUT. False colour and zebra take turns, zebra can stripe 18% grey (Mid grey), LIGHTS shows lamps, posts or both, the histogram shades safe crush, mid grey and clip, and scopes get Opacity, pinch to resize and double-tap to reset.
+- The red recording border is back, with Recording Border and Device Battery switches in Settings > Display > Panel. The tool tray adds AF (tap focus), ROT (hold rotation) and TURN (hold the picture's angle); playback ROT turns vertical clips; the LUT split divider drags; Low Power Mode slows only the scopes. A link lost mid-take says the camera is still rolling and reconnects after the take.
 
 Fixes
 
-- The red recording border shows again around the monitor while the camera records.
+- SDR and HLG get their own false colour, zebra, scopes and middle grey (an unknown tone reads as N-Log), and in N-Log the highlight zebra can go above 234.
+- The LUT starts on the look the recording needs (N-Log or Log3G10 to Rec.709, RED's default look once downloaded; none for SDR or HLG). Auto in the LUT list returns to it.
+- VoiceOver reads the monitor's header readouts once.
+- Z 5, Z 6, Z 7 and Z 50: the record button no longer falls back to standby during a take.
+- Opening Media on a large card, or after swapping cards, no longer freezes the app.
+- Z 9, Z 8, Z 6III, Z 5II and Zf: ISO offers the body's own range in video and photo, low and Hi values included.
+- Leaving the app while recording no longer stops the camera's own live view.
 
 What to test
 
-- Start a take from the phone and from the camera: a red frame should surround the monitor while the camera records and clear when it stops. Turn Recording Border off and check the frame stays away.
-- Turn AF off in the tool tray: tapping or holding the picture should no longer move or lock focus, and swiping still hides the chrome. Turn ROT on and turn the phone: the screen should stay put until ROT is off.
-- Turn Device Battery off: only the camera battery should remain in the status bar. Turn on Low Power Mode with scopes open: the scopes should update more slowly while the picture stays smooth.
-- With a LUT and split comparison on, drag the divider and use Center in the Look inspector. Relaunch and check it stays put.
-- Tap TURN through each angle with the camera level and on its side: the picture should hold the chosen angle, and tap focus and pinch zoom should land where you touch. Play a vertical clip and tap ROT until it stands upright.
+- Go live over USB-C, a shared Wi-Fi network or the phone's hotspot (on the camera's own Wi-Fi it should say why it is off), and record in Multiview with two or more bodies.
+- Z 5, Z 6, Z 7 or Z 50: the record button should follow starts and stops from the camera, and a full or write-protected card should dim it with a reason in red. Z 9, Z 8, Z 6III, Z 5II or Zf: ISO should reach the lowest and Hi values. Zf or Z fc: ISO or shutter from the phone should offer Remote Mode. ZR: switch Mode in H.265 and R3D NE, and change EV in A.
+- Recall a preset after changing those values on the camera. With FALSE on, a grey card should read middle grey in SDR, HLG and N-Log, and a Mid grey zebra should stripe it. Bright N-Log with a matching Exposure pull should look normal on the monitor, in Media and on a live stream.
+- A red frame should surround the monitor during a take; Recording Border off hides it. Walk out of Wi-Fi range or leave the app mid-take: the camera should keep rolling, and the monitor should reconnect after the take. Try the tray's AF, ROT and TURN chips, Device Battery and dragging the LUT split divider, and tap playback ROT on a vertical clip.
