@@ -3,4 +3,4 @@
 # sibling ../OpenCine (scripts/checkout-opencine.sh) and verify the SHA, so a moved branch
 # upstream cannot change what ships.
 # Temporary: replaced by SwiftPM url + version and Maven coordinates once published.
-OpenCine ced09059cee7033d33b418e9db74072c38e20774
+OpenCine e9bd4d6a29bd4520e25cb607e82db7f3337de9f5
