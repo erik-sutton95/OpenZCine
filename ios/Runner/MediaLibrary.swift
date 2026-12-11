@@ -789,6 +789,59 @@ struct MediaClipStore: @unchecked Sendable {
         return result.removedBytes
     }
 
+    /// Camera-bucket clip and photo files as the cache limit sees them, keyed by clip id
+    /// (`bucket/filename`). Local recordings, thumbnails, indexes and links never count.
+    func cacheEvictionEntries(protecting protected: Set<String>) throws
+        -> [MediaCacheEvictionEntry<String>]
+    {
+        var entries: [MediaCacheEvictionEntry<String>] = []
+        let keys: Set<URLResourceKey> = [
+            .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey,
+        ]
+        for bucket in try cacheBucketIDs() {
+            let dir = directory(for: bucket)
+            let names = (try? fileManager.contentsOfDirectory(atPath: dir.path)) ?? []
+            for name in names.sorted() where Self.isBrowsableMediaFile(name) {
+                guard
+                    let values = try? dir.appendingPathComponent(name).resourceValues(
+                        forKeys: keys),
+                    values.isRegularFile == true, values.isSymbolicLink != true
+                else { continue }
+                let id = bucket + "/" + name
+                let used = values.contentModificationDate ?? .distantPast
+                entries.append(
+                    .init(
+                        key: id, bytes: UInt64(max(0, values.fileSize ?? 0)),
+                        lastUsedMillis: Int64(used.timeIntervalSince1970 * 1000),
+                        isProtected: protected.contains(id)))
+            }
+        }
+        return entries
+    }
+
+    /// Removes camera clips, least recently used first, until the cached clip files fit
+    /// `limitBytes` (#441). Thumbnails and index rows stay. Returns the removed clip ids.
+    func evictCameraClips(limitBytes: UInt64, protecting protected: Set<String>) throws
+        -> [String]
+    {
+        let victims = MediaCacheEviction.victims(
+            try cacheEvictionEntries(protecting: protected), limitBytes: limitBytes)
+        var removed: [String] = []
+        for id in victims {
+            let parts = id.split(separator: "/", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { continue }
+            do {
+                try removeLocalFile(cameraID: parts[0], filename: parts[1])
+                removed.append(id)
+            } catch {
+                mediaLibraryLogger.error(
+                    "cache limit could not remove a clip: \(error.localizedDescription, privacy: .private(mask: .hash))"
+                )
+            }
+        }
+        return removed
+    }
+
     /// Only real camera buckets are cache. Local recordings and symbolic links are never selected.
     func cacheBucketIDs() throws -> [String] {
         let names: [String]
@@ -1103,7 +1156,7 @@ struct MediaClipStore: @unchecked Sendable {
             throw PTPObjectTransferError.unresolvedObjectSize(reportedBytes: totalBytes)
         }
         // Keep one Wi-Fi transaction below the live-view deadline; USB keeps the original 4 MiB.
-        let chunk: UInt64 = session.transportKind == .usb ? 4 << 20 : 1 << 20
+        let chunk = PTPObjectTransferCursor.chunkSize(overUSB: session.transportKind == .usb)
         let supportsExtended = session.operationPolicy.supports(.getPartialObjectEx)
         // Refuse unsupported large objects before creating or opening any cache file.
         _ = try PTPObjectTransferCursor(

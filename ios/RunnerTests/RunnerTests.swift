@@ -1227,6 +1227,43 @@ final class RunnerTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
+    /// #441: the cache limit removes the camera clips used longest ago and nothing else.
+    func testCacheLimitEvictsOldestCameraClipsAndKeepsThumbnailsLocalAndProtectedFiles() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = MediaClipStore(root: root)
+        func write(_ bucket: String, _ name: String, age: TimeInterval) throws -> URL {
+            let url = try store.localURL(cameraID: bucket, filename: name)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(repeating: 1, count: 4).write(to: url)
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSinceNow: -age)], ofItemAtPath: url.path)
+            return url
+        }
+        let old = try write("Z9SERIAL", "A.MOV", age: 300)
+        let recent = try write("Z9SERIAL", "B.MOV", age: 100)
+        let local = try write(MediaClipStore.localBucketID, "C.MOV", age: 900)
+        try store.saveThumbnail(cameraID: "Z9SERIAL", filename: "A.MOV", data: Data([1]))
+
+        XCTAssertEqual(try store.evictCameraClips(limitBytes: 8, protecting: []), [])
+        XCTAssertEqual(
+            try store.evictCameraClips(limitBytes: 5, protecting: ["Z9SERIAL/A.MOV"]),
+            ["Z9SERIAL/B.MOV"], "a protected clip counts but stays; the next oldest goes")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: old.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: recent.path))
+
+        XCTAssertEqual(
+            try store.evictCameraClips(limitBytes: 0, protecting: []), ["Z9SERIAL/A.MOV"])
+        XCTAssertTrue(
+            store.hasThumbnail(cameraID: "Z9SERIAL", filename: "A.MOV"),
+            "the row keeps its thumbnail")
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: local.path), "the on-device library never counts"
+        )
+    }
+
     @MainActor
     func testImportCustomLUTSelectsAndEnablesTheLook() throws {
         let root = FileManager.default.temporaryDirectory
