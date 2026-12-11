@@ -462,6 +462,8 @@ internal fun MonitorScreen(
     // "No camera" over a loop that never stops (#253/#254).
     var sessionRecoveryState by
         remember(session) { mutableStateOf<SessionRecoveryUi>(SessionRecoveryUi.Idle) }
+    // #429: the camera was rolling at the drop, or refused the reconnect because it records.
+    var sessionRecoveryCameraRecording by remember(session) { mutableStateOf(false) }
     var sessionRecoveryRetryTicket by remember(session) { mutableIntStateOf(0) }
     // Recovery ends on a fresh camera frame the monitor presents, never on a returned control
     // session alone (A6-02). The frame and present paths below stamp it.
@@ -484,6 +486,7 @@ internal fun MonitorScreen(
         retryTicket = sessionRecoveryRetryTicket,
         currentCameraHolder = currentCameraHolder,
         onRecoveryState = { sessionRecoveryState = it },
+        onCameraRecording = { sessionRecoveryCameraRecording = it },
     )
 
     // The display owner is the shared session's. Command (DISP 3) is a camera-control dashboard: a
@@ -2832,6 +2835,7 @@ internal fun MonitorScreen(
             },
             onOperatorMenu = onBackToOperatorMenu,
             dropSuspect = com.opencapture.opencine.vocabulary.SessionDropSuspect.OTHER_DEVICE_SCANNING,
+            cameraRecording = recoveryStateOverride == null && sessionRecoveryCameraRecording,
         )
         // Registered HERE, not inside the options popup: launching the document picker pauses
         // the activity and the transient popup dismisses with it, so a launcher remembered in
