@@ -237,7 +237,8 @@ final class NativeNikonPort: NikonConnectPort {
         if let error, reason == nil || error is CameraHotspotJoinRefusal {
             failure = NikonIntegration.failure(error, message: message, usb: usb)
         } else {
-            failure = NikonIntegration.failure(reason ?? .other, "connect.failed", message, usb: usb)
+            failure = NikonIntegration.failure(
+                reason ?? .other, "connect.failed", message, usb: usb)
         }
         if usb, failure.reason == .other || failure.reason == .timedOut {
             failure.message += " " + usbPowerDeliveryTip
