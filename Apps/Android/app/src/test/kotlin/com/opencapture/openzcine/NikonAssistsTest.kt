@@ -51,7 +51,8 @@ class NikonAssistsTest {
      * switches hide only the tiles they name. iOS mirror: RunnerTests readout switch coverage. SIMULATED. */
     @Test fun `readout switches cover both strips and hide only their own tile`() {
         assertEquals(NIKON_VIDEO_READOUT_TILES, listOf(MonitorPickerKind.ISO, MonitorPickerKind.SHUTTER,
-            MonitorPickerKind.IRIS, MonitorPickerKind.WHITE_BALANCE, MonitorPickerKind.FOCUS).map { it.readoutTile })
+            MonitorPickerKind.IRIS, MonitorPickerKind.EV, MonitorPickerKind.WHITE_BALANCE, MonitorPickerKind.FOCUS)
+            .map { it.readoutTile })
         for (kind in MonitorPickerKind.entries) {
             val tile = kind.readoutTile ?: continue
             assertTrue(tile in NIKON_PHOTO_READOUT_TILES || tile in NIKON_VIDEO_READOUT_TILES, kind.name)
