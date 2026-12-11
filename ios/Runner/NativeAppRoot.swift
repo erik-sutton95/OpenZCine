@@ -599,6 +599,22 @@ final class NativeAppModel {
         }
     }
 
+    /// The connected camera's read-only capability scan for Share Diagnostics (#480), or nil with
+    /// no camera on the monitor. While recording it reads nothing and says so.
+    func capabilityScanForDiagnostics() async -> String? {
+        guard let cameraSession else { return nil }
+        return await cameraSession.capabilityScan(isRecording: isRecording).rendered
+    }
+
+    /// A failed connect attempt as an opt-in reliability incident (#480). Only its closed class is
+    /// kept, never the error text, and it is sent only when the operator opted in and the phone is
+    /// off the camera network. A cancelled attempt is not a failure.
+    static func recordConnectFailure(_ error: any Error) {
+        guard !(error is CancellationError) else { return }
+        ReliabilityDiagnostics.incidents.recordConnectFailure(
+            cameraFamily: "nikon", failure: FeedIncidentConnectFailure(nikonConnectError: error))
+    }
+
     /// Closed diagnostic token for a failed connection attempt by transport.
     private func connectionFailureDiagnostic(
         transportKind: CameraTransportKind,
@@ -965,8 +981,9 @@ final class NativeAppModel {
         Task {
             defer { isPreparingDiagnostics = false }
             do {
+                let scan = await capabilityScanForDiagnostics()
                 diagnosticsShareItem = MonitorDiagnosticsShareItem(
-                    url: try await AppDiagnostics.shared.makeReport())
+                    url: try await AppDiagnostics.shared.makeReport(capabilityScan: scan))
             } catch {
                 diagnosticsErrorMessage = error.localizedDescription
             }
@@ -4584,6 +4601,8 @@ final class NativeAppModel {
                     savePendingPairingCamera()
                 }
                 pendingPairingSaveCandidate = nil
+                // An accepted pairing ends this attempt on purpose: the camera restarts.
+                if !acceptedPairing { Self.recordConnectFailure(error) }
                 // A recovery attempt behind a preserved monitor keeps the held frame and the
                 // recovery affordance. Tearing the surface down and falling back to discovery is
                 // exactly what dumped the operator out of live view on a cable knock (#254); the
@@ -4904,6 +4923,7 @@ final class NativeAppModel {
             guard let self else { return AnyView(EmptyView()) }
             return AnyView(LinkExperience().environment(self))
         }
+        stage.logLine = { AppDiagnostics.shared.recordMultiview($0) }
         multiview = stage
         syncScreenWakePolicy()
     }
@@ -4918,7 +4938,12 @@ final class NativeAppModel {
                 let establish = self.sessionEstablishmentOperation(
                     host: host, guid: guid, retriesInPlace: false,
                     requireCurrent: self.nativeConnectAdmission())
-                return ZCineMemberTransport(try await establish(false, nil))
+                do {
+                    return ZCineMemberTransport(try await establish(false, nil))
+                } catch {
+                    Self.recordConnectFailure(error)
+                    throw error
+                }
             },
             currentHolder: { await NativeNikonDiscovery.shared.currentHolder(of: $0) },
             sightings: { saved, excluded in

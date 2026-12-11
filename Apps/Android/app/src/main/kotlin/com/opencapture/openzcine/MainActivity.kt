@@ -91,6 +91,7 @@ import com.opencapture.opencine.cameracontrols.MonitorLegalPage
 import com.opencapture.opencine.cameracontrols.MonitorOperatorDeliveryChrome
 import com.opencapture.opencine.cameracontrols.rememberMonitorDeliveryCoordinator
 import com.opencapture.openzcine.diagnostics.AndroidAppDiagnostics
+import com.opencapture.openzcine.diagnostics.DiagnosticsShare
 import com.opencapture.openzcine.diagnostics.AppDiagnostics
 import com.opencapture.opencine.appkit.diagnostics.ManualProblemReportDialog
 import com.opencapture.openzcine.diagnostics.AndroidDiagnosticEvent
@@ -395,8 +396,20 @@ class MainActivity : ComponentActivity() {
                 val deliveryCoordinator = root.mediaDeliveryCoordinator
                 val mediaDelivery = root.mediaDelivery
                 val systemSettingsActions =
-                    remember {
-                        AndroidSystemSettingsActions(this@MainActivity, diagnostics)
+                    remember(root) {
+                        AndroidSystemSettingsActions(
+                            this@MainActivity,
+                            diagnostics,
+                            diagnosticsShare =
+                                DiagnosticsShare(lifecycleScope, root::monitorCapabilityScan) {
+                                    Toast.makeText(
+                                            this@MainActivity,
+                                            getString(R.string.system_action_unavailable),
+                                            Toast.LENGTH_SHORT,
+                                        )
+                                        .show()
+                                },
+                        )
                     }
                 var showProblemReport by remember { mutableStateOf(false) }
                 // A2-27: privacy and terms are bundled pages, readable on the camera's network.
