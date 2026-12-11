@@ -4,6 +4,7 @@ import OpenCineAppKit
 import OpenCineAppKitApple
 import OpenCineApple
 import OpenCineCameraControls
+import OpenCineCameraVocabulary
 import OpenCineMedia
 import OpenCineNikon
 import OpenZCineCore
@@ -20,6 +21,9 @@ import UniformTypeIdentifiers
 struct NikonCommandRequest: Hashable {
     let picker: CameraPicker
     var mode = 0
+    /// The value a tap writes straight away on a two-value tile (wind filter, attenuator); nil
+    /// opens the picker. The camera's readback decides what the tile then shows.
+    var toggle: String? = nil
 }
 
 typealias NikonCommandTile = MonitorCommandTile<CommandTileKind, NikonCommandRequest>
@@ -56,7 +60,13 @@ extension NativeAppModel {
             }
         }
         return visibleCommandGridOrder.map { kind in
-            NikonCommandTile(
+            // Outside A and M the body refuses a movie aperture write and sets the iris itself.
+            if kind == .iris, movieIrisCameraOwned {
+                return NikonCommandTile(
+                    kind: kind, title: Self.commandTitle(kind), value: commandValue(kind),
+                    unavailableReason: NikonMovieAperture.cameraOwnedReason)
+            }
+            return NikonCommandTile(
                 kind: kind, title: Self.commandTitle(kind), value: commandValue(kind),
                 request: NikonCommandRequest(picker: Self.commandPicker(kind)))
         }
@@ -68,12 +78,17 @@ extension NativeAppModel {
                 title: title, value: value, request: NikonCommandRequest(picker: .focus, mode: mode)
             )
         }
-        func audio(_ title: String, _ value: String, _ mode: Int, amber: Bool = false)
-            -> NikonCommandTile
-        {
-            NikonCommandTile(
+        func audio(
+            _ title: String, _ value: String, _ mode: Int, amber: Bool = false,
+            toggles current: String? = nil
+        ) -> NikonCommandTile {
+            // A two-value setting toggles on a tap; an unknown value opens the picker.
+            let modes = pickerModes(for: .audio)
+            let options = modes.indices.contains(mode) ? modes[mode].options : []
+            let toggle = current.flatMap { CaptureLadder(current: $0, values: options).toggledValue }
+            return NikonCommandTile(
                 title: title, value: value,
-                request: NikonCommandRequest(picker: .audio, mode: mode),
+                request: NikonCommandRequest(picker: .audio, mode: mode, toggle: toggle),
                 amber: amber)
         }
         return [
@@ -98,8 +113,12 @@ extension NativeAppModel {
                         amber: commandMicrophoneUsesManualLevel),
                     audio("32-bit Float", commandAudio32BitFloatLabel, 4),
                     audio("Input", commandMicrophoneInputLabel, 1),
-                    audio("Wind", commandWindFilterLabel, 2),
-                    audio("Atten", commandInputAttenuatorLabel, 3, amber: commandInputAttenuatorOn),
+                    audio(
+                        "Wind", commandWindFilterLabel, 2,
+                        toggles: cameraPropertySnapshot.windNoiseReduction),
+                    audio(
+                        "Atten", commandInputAttenuatorLabel, 3, amber: commandInputAttenuatorOn,
+                        toggles: cameraPropertySnapshot.inputAttenuator),
                 ]),
             // Grid reads the camera's framing-grid setting (GridDisplay 0xD16C), not the app's
             // overlay toggle. Assist, DISP and Guides have no camera connection point, so none.

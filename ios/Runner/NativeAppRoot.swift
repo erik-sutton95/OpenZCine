@@ -13149,6 +13149,14 @@ final class NativeAppModel {
         return program.isEmpty || program == "M" || program == "A"
     }
 
+    /// The movie iris belongs to the camera outside A and M (the body refuses the write there);
+    /// an unread program keeps it open.
+    var movieIrisCameraOwned: Bool {
+        NikonMovieAperture.isCameraOwned(
+            exposureMode: cameraPropertySnapshot.exposureMode,
+            userModeProgram: cameraPropertySnapshot.userModeProgram)
+    }
+
     /// How the strip marks a camera-owned value (baseline 0.55 dim and lock glyph): photo SHUTTER
     /// outside M/S and IRIS outside M/A belong to the program; a camera shutter lock and the
     /// R3D NE ISO lock while recording are locks. A hold on the movie SHUTTER cell toggles the
@@ -13159,6 +13167,7 @@ final class NativeAppModel {
         switch picker {
         case .stillShutter: (!stillAllowsShutterControl, nil, false)
         case .stillIris: (!stillAllowsIrisControl, nil, false)
+        case .iris: (movieIrisCameraOwned, nil, false)
         case .shutter:
             lockedControls.contains(.shutter) ? (true, .lock, true) : (false, nil, true)
         case .iso: isISORecordingLocked ? (true, .lock, false) : (false, nil, false)
@@ -13181,6 +13190,7 @@ final class NativeAppModel {
         switch picker {
         case .stillShutter: stillAllowsShutterControl
         case .stillIris: stillAllowsIrisControl
+        case .iris: !movieIrisCameraOwned
         default: true
         }
     }

@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import com.opencapture.opencine.vocabulary.LadderSheetPresentation
 import com.opencapture.opencine.vocabulary.LadderTab
 import com.opencapture.opencine.nikon.CameraControl
+import com.opencapture.opencine.nikon.NikonMovieAperture
 import com.opencapture.opencine.nikon.MonitorTextFormat
 import com.opencapture.opencine.vocabulary.CaptureLadder
 import com.opencapture.opencine.vocabulary.CaptureTint
@@ -101,7 +102,19 @@ internal data class CommandControlRequest(
     val bitDepths: List<CodecBitDepthOption> = emptyList(),
     /** Caption of the depth the body is recording at, so the pair can fill the active side. */
     val bitDepthSelection: String? = null,
+    /**
+     * The value a tap writes straight away on a two-value tile (wind filter, attenuator); null
+     * opens the picker. The camera's readback decides what the tile then shows.
+     */
+    val toggle: String? = null,
 ) : CommandPanelRequest
+
+/** A two-value setting toggles on a tap (iOS `NikonCommandRequest.toggle`). */
+internal fun CommandTilePresentation.togglingTwoValues(): CommandTilePresentation =
+    request?.let { request ->
+        CaptureLadder(request.currentValue, request.options).toggledValue
+            ?.let { copy(request = request.copy(toggle = it)) }
+    } ?: this
 
 /** The user-visible outcome of an accepted or rejected control write. */
 internal data class CommandControlFeedback(
@@ -475,14 +488,20 @@ internal fun commandDashboardPresentation(
                     // The facade already substitutes the lens ladder where the body accepts it
                     // and fails closed otherwise, so an empty list stays read-only here.
                     val irisOptions = capabilities.options(CameraControl.IRIS)
+                    // Outside A and M the body refuses a movie aperture write and sets it itself.
+                    val cameraOwned =
+                        NikonMovieAperture.isCameraOwned(snapshot.exposureMode, snapshot.userModeProgram)
                     editable(
                         kind = CommandTileKind.IRIS,
                         title = strings.resolve(R.string.command_title_iris),
                         value = snapshot.iris,
                         control = CameraControl.IRIS,
                         options = irisOptions,
-                        writable = irisOptions.isNotEmpty(),
-                        blockedReason = strings.resolve(R.string.command_reason_aperture),
+                        writable = irisOptions.isNotEmpty() && !cameraOwned,
+                        blockedReason = strings.resolve(
+                            if (cameraOwned) R.string.command_reason_aperture_camera_owned
+                            else R.string.command_reason_aperture,
+                        ),
                     )
                 },
             CommandTileKind.WHITE_BALANCE to
@@ -633,13 +652,13 @@ internal fun commandDashboardPresentation(
                 value = snapshot.windFilter,
                 control = CameraControl.WIND_FILTER,
                 blockedReason = strings.resolve(R.string.command_reason_wind_filter),
-            ),
+            ).togglingTwoValues(),
             advertisedEditable(
                 title = strings.resolve(R.string.command_title_attenuator),
                 value = snapshot.inputAttenuator,
                 control = CameraControl.ATTENUATOR,
                 blockedReason = strings.resolve(R.string.command_reason_attenuator),
-            ).copy(amber = attenuatorOn),
+            ).copy(amber = attenuatorOn).togglingTwoValues(),
         )
 
     // Capture-bar only — iOS does not show these on the command side column.

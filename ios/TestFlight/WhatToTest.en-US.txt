@@ -10,6 +10,7 @@ Fixes
 - VoiceOver no longer reads the monitor's header readouts twice.
 - Z 5, Z 6, Z 7 and Z 50: the record button no longer falls back to standby during a take, so the next press stops it.
 - Opening Media on a large card, or after swapping cards, no longer freezes the app.
+- Recording formats tell DCI 4K from UHD 4K and name slow motion (×4, ×5). Wind and Atten switch with one tap, and Aperture greys out in modes where the camera sets it.
 
 What to test
 

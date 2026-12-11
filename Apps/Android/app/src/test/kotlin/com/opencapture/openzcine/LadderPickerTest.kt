@@ -217,6 +217,22 @@ class LadderPickerTest {
     }
 
     @Test
+    fun sameClassSizesStayApartByTheirExactSize() {
+        val resolutionPicker = picker(
+            MonitorPickerKind.RESOLUTION,
+            mode("Resolution", CameraControl.RESOLUTION_FRAMERATE, "4K · 24p", listOf("4K · 24p", "4K · 25p")),
+        )
+        val formats = assertNotNull(ladderFormats(resolutionPicker, listOf(
+            NikonRecordingFormatPresentation("4K · 24p", null, "4K", "24p", "4096\u00D72160"),
+            NikonRecordingFormatPresentation("4K · 25p", null, "4K", "25p", "3840\u00D72160"),
+        )))
+        // DCI and UHD both read "4K"; the exact size keeps them two groups and is the caption.
+        assertEquals(listOf("4096\u00D72160", "3840\u00D72160"), formats.map { it.resolution?.id })
+        assertEquals(listOf("4K", "4K"), formats.map { it.resolution?.title })
+        assertEquals("4096\u00D72160", formats[0].resolution?.detail)
+    }
+
+    @Test
     fun aFineKelvinWriteStillFindsTheWhiteBalanceRequest() {
         val picker = picker(
             MonitorPickerKind.WHITE_BALANCE,
