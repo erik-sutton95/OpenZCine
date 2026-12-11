@@ -4,6 +4,7 @@ import com.opencapture.opencine.vocabulary.LadderWrite
 import com.opencapture.opencine.nikon.CameraControl
 import com.opencapture.opencine.nikon.CameraControlCapabilities
 import com.opencapture.opencine.nikon.CameraIdentity
+import com.opencapture.opencine.nikon.StillPickerLadders
 import com.opencapture.opencine.nikon.CameraPropertyRefreshStatus
 import com.opencapture.opencine.nikon.CameraPropertySnapshot
 import com.opencapture.opencine.nikon.CameraSessionState
@@ -192,6 +193,24 @@ class PhotographyPickersTest {
                 .first { it.kind == MonitorPickerKind.ISO }.picker
         assertNotNull(fullAuto)
         assertTrue(fullAuto.modes[1].disabled)
+    }
+
+    /** OpenCine #433: the photo ISO drum is the body's own list, the ladder only without one. */
+    @Test
+    fun `photo ISO offers the body's own list`() {
+        val listed = listOf("50", "800", "204800")
+        val iso =
+            settings(
+                snapshot.copy(
+                    controlCapabilities = snapshot.controlCapabilities.copy(stillIsoValues = listed),
+                ),
+            ).first { it.kind == MonitorPickerKind.ISO }.picker
+        assertNotNull(iso)
+        assertEquals(listed, iso.modes[1].request.options)
+        assertEquals(
+            StillPickerLadders.ISO_OPTIONS,
+            settings().first { it.kind == MonitorPickerKind.ISO }.picker?.modes?.get(1)?.request?.options,
+        )
     }
 
     @Test

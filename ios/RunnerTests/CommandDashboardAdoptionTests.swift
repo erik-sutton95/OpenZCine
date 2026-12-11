@@ -318,6 +318,26 @@ import Testing
                 != nil)
     }
 
+    /// OpenCine #433: each ISO drum is the body's own list, the movie one from the property that
+    /// lists the active codec's values, and an unknown body marks no native bases.
+    @Test func theISOPickersOfferTheBodysOwnList() {
+        let model = NativeAppModel()
+        #expect(model.advertisedProperty(.iso, index: 0) == .movieExposureIndex)
+        #expect(CameraPicker.stillISO.optionProperty(forMode: 1) == .exposureIndexEx)
+        let listed = ["64", "800", "102400"]
+        model.cameraControlOptions[.movieExposureIndex] = listed
+        let movie = model.capturePopupState(
+            for: .iso, initialMode: nil, lensApertures: [], codecRows: []
+        ).presentation
+        #expect(movie.tabs.allSatisfy { $0.ladder.values == listed })
+        #expect(movie.tabs.allSatisfy { $0.ladder.marked.isEmpty })
+        model.cameraControlOptions[.exposureIndexEx] = ["50", "800", "204800"]
+        let photo = model.capturePopupState(
+            for: .stillISO, initialMode: nil, lensApertures: [], codecRows: []
+        ).presentation
+        #expect(photo.tabs.last?.ladder.values == ["50", "800", "204800"])
+    }
+
     @Test func videoTilesFollowTheVisibleOrderAndOpenTheirPickers() throws {
         let model = NativeAppModel()
         let tiles = model.commandDashboardTiles

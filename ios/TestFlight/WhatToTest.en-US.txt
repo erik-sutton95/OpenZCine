@@ -13,11 +13,12 @@ Fixes
 - VoiceOver no longer reads the monitor's header readouts twice.
 - Z 5, Z 6, Z 7 and Z 50: the record button no longer falls back to standby during a take, so the next press stops it.
 - Opening Media on a large card, or after swapping cards, no longer freezes the app.
+- Z 9, Z 8, Z 6III, Z 5II and Zf: ISO now offers the body's own range in video and photo, low and Hi values included, instead of the ZR's.
 
 What to test
 
 - Save a stream key, then Go live over USB-C, a shared Wi-Fi network or the phone's hotspot. Check the stream plays and Stop ends it. On the camera's own Wi-Fi, Go live should say why it is off.
 - Join two or more bodies to the phone's network, open Multiview, add them and record. Use Share Diagnostics if a tile drops.
-- On a Z 5, Z 6, Z 7 or Z 50, start and stop recording from the phone and from the camera: the record button should follow every time. On any Z body, a full or write-protected card should dim the record button, and pressing it should say why in red.
+- On a Z 5, Z 6, Z 7 or Z 50, start and stop recording from the phone and from the camera: the record button should follow every time. On any Z body, a full or write-protected card should dim the record button, and pressing it should say why in red. On a Z 9, Z 8, Z 6III, Z 5II or Zf, ISO should reach the body's lowest and Hi values in video and photo.
 - Save a camera preset, change those values on the camera, then recall it. Lock the monitor upside down and level the phone: the picture should stay put.
 - On a Zf or Z fc, change ISO or shutter from the phone: it should say the value is set on the camera dial and offer Remote Mode. Accept it and the change should go through. On a ZR, switch Mode between M and Auto: in H.265 the strip's MODE readout should follow; in R3D NE it should stay hidden and Auto should grey the ISO tile. In A, change EV from the strip in photo and video and check the camera follows.
