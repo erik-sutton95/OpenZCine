@@ -372,8 +372,9 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
         const val PORTRAIT_FEED_ASPECT_KEY = "display.portraitFeedAspect.v1"
         const val TOUCH_FOCUS_STYLE_KEY = "controls.touchFocusStyle.v1"
         const val REMOTE_SHUTTER_KEY = "OpenZCine.RemoteShutter"
+        // Settings > Display offers the REC border switch (on by default), stored like iOS.
         val DISPLAY_KEYS = MonitorDisplayPreferences.Keys("monitorDisplay.live.v1", "monitorDisplay.clean.v1",
-            "monitorDisplay.command.v1")
+            "monitorDisplay.command.v1", recordingBorder = "monitorDisplay.recordingBorder.v1")
     }
 }
 
