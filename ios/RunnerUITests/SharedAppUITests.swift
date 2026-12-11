@@ -591,7 +591,7 @@ final class NikonLiveLUTWheelTouchTests: SharedAppUITestCase {
             return Int(pixel[1]) > Int(pixel[0]) + 20 && Int(pixel[1]) > Int(pixel[2]) + 20
         }
         XCTAssertEqual(
-            app.buttons.matching(NSPredicate(format: "label == %@", "50 / 50 split")).count, 1)
+            app.buttons.matching(NSPredicate(format: "label == %@", "Split comparison")).count, 1)
         XCTAssertFalse(app.sliders["Exposure"].exists)
         capture("SIMULATED-XCUI-Nikon-Log3G10-render-after-wheel-drag")
     }

@@ -19,6 +19,7 @@ import com.opencapture.opencine.cameracontrols.LadderSheet
 import com.opencapture.opencine.cameracontrols.IndependentSettingRow
 import com.opencapture.opencine.cameracontrols.MonitorIndependentSettingsPanel
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -36,10 +37,18 @@ import androidx.compose.ui.unit.sp
 import com.opencapture.opencine.cameracontrols.chromeClickable
 import com.opencapture.opencine.nikon.NikonTimecodeSettings
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.opencapture.opencine.nikon.NikonRemoteModeText
 import com.opencapture.opencine.vocabulary.LadderSheetPresentation
 import com.opencapture.opencine.vocabulary.LadderTab
 import com.opencapture.opencine.nikon.CameraControl
+import com.opencapture.opencine.nikon.CameraControlException
 import com.opencapture.opencine.nikon.MonitorTextFormat
+import com.opencapture.opencine.nikon.NikonExposureCompensation
+import com.opencapture.opencine.nikon.NikonExposureProgram
+import com.opencapture.opencine.nikon.NikonPcCameraMode
+import com.opencapture.opencine.vocabulary.ControlRefusal
+import com.opencapture.opencine.vocabulary.ControlUnavailability
 import com.opencapture.opencine.vocabulary.CaptureLadder
 import com.opencapture.opencine.vocabulary.CaptureTint
 import com.opencapture.opencine.nikon.CameraPropertyRefreshFailure
@@ -124,6 +133,26 @@ internal data class CommandControlFeedback(
     val message: String,
     val isError: Boolean,
 )
+
+/**
+ * What a tapped greyed tile or a refused write tells the operator. [remoteModeSetting] names the
+ * setting a dial owns, which Remote Mode would hand to the app; null offers nothing.
+ */
+internal data class CommandExplanation(
+    val message: String,
+    val remoteModeSetting: String? = null,
+)
+
+/** A greyed tile's [reason], offering Remote Mode when it says one of [titles] is on a dial. */
+internal fun commandTileExplanation(reason: String, titles: List<String>): CommandExplanation =
+    CommandExplanation(reason,
+        titles.firstOrNull { ControlUnavailability.SET_ON_CAMERA_DIAL.notice(it) == reason })
+
+/** A write the camera refused because its dial owns [setting]; null for any other failure. */
+internal fun commandDialRefusalExplanation(setting: String, error: Throwable): CommandExplanation? =
+    (error as? CameraControlException.Refused)?.refusal
+        ?.takeIf { it == ControlRefusal.SET_ON_CAMERA_DIAL }
+        ?.let { CommandExplanation(it.notice(setting), setting) }
 
 /** One selectable row in the command-control dialog. */
 internal data class CommandControlOptionPresentation(
@@ -222,8 +251,19 @@ internal fun commandDashboardPresentation(
     tileOrder: List<CommandTileKind>,
     strings: PhoneStringResolver,
     recording: Boolean = false,
+    remoteModeHeld: Boolean = false,
 ): CommandDashboardPresentation {
     val unavailable = commandPropertyUnavailableReason(sessionState, refreshStatus, strings)
+    // A dial body in PC camera mode keeps these on its dials and refuses the write; the tile says
+    // so and a tap offers Remote Mode, which the session then holds until disconnect.
+    val dialOwned =
+        if (remoteModeHeld) {
+            emptySet()
+        } else {
+            (sessionState as? CameraSessionState.Connected)?.identity
+                ?.let { NikonPcCameraMode.dialOwnedControls(it.model.ifBlank { it.name }) }
+                .orEmpty()
+        }
     val codec = snapshot.codecSelection.monitorValueOrNull() ?: snapshot.codec.monitorValueOrNull()
     val frameRate = validMonitorFrameRate(snapshot.frameRate)
     val shutter =
@@ -317,6 +357,9 @@ internal fun commandDashboardPresentation(
         val currentValue = value.monitorValueOrNull()
         return if (currentValue == null) {
             CommandTilePresentation(kind, title, "—", unavailableReason = unavailable)
+        } else if (control in dialOwned) {
+            CommandTilePresentation(kind, title, currentValue,
+                unavailableReason = ControlUnavailability.SET_ON_CAMERA_DIAL.notice(title))
         } else if (!writable) {
             CommandTilePresentation(kind, title, currentValue, unavailableReason = blockedReason)
         } else {
@@ -434,16 +477,23 @@ internal fun commandDashboardPresentation(
     val tilesByKind =
         mapOf(
             CommandTileKind.MODE to
-                editable(
-                    CommandTileKind.MODE,
-                    strings.resolve(R.string.command_title_mode),
-                    snapshot.exposureMode,
-                    CameraControl.EXPOSURE_MODE,
-                    // The body's own program enum, in its order; the ladder below is only a
-                    // fallback and deliberately holds no U banks (#274).
-                    capabilities.options(CameraControl.EXPOSURE_MODE)
-                        .ifEmpty { EXPOSURE_MODE_OPTIONS },
-                ),
+                run {
+                    val title = strings.resolve(R.string.command_title_mode)
+                    // No body changes its program during a take (OpenCine #428).
+                    val takeLock = NikonExposureProgram.modeUnavailability(recording)?.notice(title)
+                    editable(
+                        CommandTileKind.MODE,
+                        title,
+                        snapshot.exposureMode,
+                        CameraControl.EXPOSURE_MODE,
+                        // The body's own program enum, in its order; the ladder below is only a
+                        // fallback and deliberately holds no U banks (#274).
+                        capabilities.options(CameraControl.EXPOSURE_MODE)
+                            .ifEmpty { EXPOSURE_MODE_OPTIONS },
+                        writable = takeLock == null,
+                        blockedReason = takeLock.orEmpty(),
+                    )
+                },
             CommandTileKind.ISO to
                 run {
                     val isoValue = snapshot.iso?.takeIf { it > 0 }?.toString()
@@ -464,14 +514,22 @@ internal fun commandDashboardPresentation(
                                 isoValue?.let { "A$it" } ?: "Auto"
                             else -> isoValue
                         }
+                    val isoTitle = strings.resolve(R.string.command_title_iso)
+                    // R3D NE in Auto leaves no ISO to set (OpenCine #428).
+                    val programReason =
+                        NikonExposureProgram.isoUnavailability(
+                            codec.orEmpty(), snapshot.exposureMode, snapshot.userModeProgram,
+                        )?.notice(isoTitle)
                     editable(
                         kind = CommandTileKind.ISO,
-                        title = strings.resolve(R.string.command_title_iso),
+                        title = isoTitle,
                         value = displayValue,
                         control = CameraControl.ISO,
                         options = isoOptions,
-                        writable = !isoLockedDuringRecording && isoOptions.isNotEmpty(),
-                        blockedReason = isoCapabilityReason,
+                        writable =
+                            !isoLockedDuringRecording && isoOptions.isNotEmpty() && programReason == null,
+                        blockedReason =
+                            programReason?.takeUnless { isoLockedDuringRecording } ?: isoCapabilityReason,
                     )
                 },
             CommandTileKind.SHUTTER to
@@ -730,6 +788,26 @@ internal fun commandDashboardPresentation(
                 control = CameraControl.WHITE_BALANCE_TINT,
                 blockedReason = strings.resolve(R.string.command_reason_wb_tint),
             ),
+        ) + listOfNotNull(
+            // Video exposure compensation, once the body reports it (OpenCine #434): the body's
+            // list, greyed in M with manual ISO, where it changes nothing.
+            snapshot.movieExposureBias?.let { value ->
+                val title = strings.resolve(R.string.camera_label_ev)
+                val isoAutoActive = snapshot.isoAuto?.let { IsoPickerPolicy.isAutoISOActive(it, codec.orEmpty()) }
+                val reason =
+                    NikonExposureCompensation.unavailability(
+                        snapshot.exposureMode, snapshot.userModeProgram, isoAutoActive,
+                    )?.notice(title)
+                editable(
+                    kind = null,
+                    title = title,
+                    value = value,
+                    control = CameraControl.EXPOSURE_COMPENSATION,
+                    options = capabilities.options(CameraControl.EXPOSURE_COMPENSATION),
+                    writable = reason == null,
+                    blockedReason = reason.orEmpty(),
+                )
+            },
         )
 
     val camera =
@@ -999,7 +1077,10 @@ internal fun cameraPropertyConfirmsSelection(
         CameraControl.FOCUS_MODE -> snapshot.focusMode == label
         CameraControl.FOCUS_AREA -> snapshot.focusArea == label
         CameraControl.FOCUS_SUBJECT -> snapshot.focusSubject == label
+        CameraControl.FOCUS_PUNCH -> snapshot.focusPunch == label
         CameraControl.EXPOSURE_MODE -> snapshot.exposureMode == label
+        CameraControl.EXPOSURE_COMPENSATION -> snapshot.movieExposureBias == label
+        CameraControl.STILL_EXPOSURE_COMPENSATION -> snapshot.exposureBias == label
         CameraControl.AUDIO_SENSITIVITY -> snapshot.audioSensitivity == label
         CameraControl.AUDIO_INPUT -> snapshot.audioInput == label
         CameraControl.WIND_FILTER -> snapshot.windFilter == label
@@ -1038,6 +1119,7 @@ internal fun cameraPropertyConfirmsSelection(
                 )
         CameraControl.VIBRATION_REDUCTION -> snapshot.vibrationReduction == label
         CameraControl.ELECTRONIC_VR -> snapshot.electronicVr == label
+        CameraControl.HI_RES_ZOOM -> snapshot.hiResZoom == label
         // Photo mode: the stills poll writes these properties into the same
         // snapshot readouts the photo strip renders.
         CameraControl.STILL_ISO -> snapshot.iso?.toString() == label
@@ -1057,6 +1139,9 @@ internal fun cameraPropertyConfirmsSelection(
         CameraControl.STILL_USER_MODE_PROGRAM -> snapshot.userModeProgram == label
         CameraControl.STILL_PICTURE_CONTROL -> snapshot.pictureControl == label
         CameraControl.MOVIE_TONE -> snapshot.movieTone == label
+        CameraControl.MOVIE_AF_SPEED -> snapshot.movieAfSpeed == label
+        CameraControl.MOVIE_AF_SPEED_APPLY -> snapshot.movieAfSpeedApply == label
+        CameraControl.MOVIE_AF_TRACKING_SENSITIVITY -> snapshot.movieAfTrackingSensitivity == label
         CameraControl.RECORD_TIMECODE -> snapshot.recordTimecode == label
         CameraControl.TIMECODE_COUNT_UP -> snapshot.timecodeCountUp == label
         CameraControl.TIMECODE_DROP_FRAME -> snapshot.timecodeDropFrame == label
@@ -1104,6 +1189,7 @@ internal fun CommandDashboard(
     liveFps: String,
     signalBars: Int,
     hero: MonitorStatusPresentation? = null,
+    onExplain: (String) -> Unit = {},
 ) {
     MonitorCommandDashboard(
         presentation.panelTiles, presentation.panelSections, presentation.health, portrait, controlsEnabled,
@@ -1115,10 +1201,38 @@ internal fun CommandDashboard(
         onOpenControl = onOpenControl,
         onMoveTile = onMoveTile,
         hero = hero,
+        onExplain = onExplain,
     ) {
         // The link gauge every app's status bar draws (tap toggles bars and fps).
         com.opencapture.monitorui.MonitorTelemetry(signalBars, liveFps, emptyList(), horizontal = true, showsPower = false)
     }
+}
+
+/**
+ * A greyed tile's reason or a refused write. When a dial owns the setting it offers Remote Mode,
+ * saying what it costs: the dials stop working until disconnect.
+ */
+@Composable
+internal fun CommandExplanationDialog(
+    explanation: CommandExplanation,
+    onUseRemoteMode: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val offersRemoteMode = explanation.remoteModeSetting != null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(explanation.message) },
+        text = if (offersRemoteMode) ({ Text(NikonRemoteModeText.OFFER) }) else null,
+        confirmButton = {
+            if (offersRemoteMode) {
+                TextButton(onClick = onUseRemoteMode) { Text(NikonRemoteModeText.ACTION) }
+            } else {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+            }
+        },
+        dismissButton =
+            if (offersRemoteMode) ({ TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_not_now)) } }) else null,
+    )
 }
 
 /** Actual shared row controls; the live composition supplies popup chrome and native dispatch. */

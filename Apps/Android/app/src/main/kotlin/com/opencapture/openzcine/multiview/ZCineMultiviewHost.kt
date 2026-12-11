@@ -44,8 +44,9 @@ import com.opencapture.opencine.appkit.MultiviewTally
 import com.opencapture.opencine.appkit.MultiviewTile
 import com.opencapture.opencine.appkit.MultiviewTimecodeJam
 import com.opencapture.opencine.appkit.MultiviewTileReadings
-import com.opencapture.opencine.appkit.captureField
 import com.opencapture.opencine.appkit.cameraName
+import com.opencapture.opencine.appkit.captureField
+import com.opencapture.opencine.core.AudioLevels
 import com.opencapture.opencine.core.CameraTimecode
 import com.opencapture.opencine.core.MonotonicInstant
 import com.opencapture.opencine.core.SettingKey
@@ -65,6 +66,7 @@ import com.opencapture.opencine.nikon.CameraPropertySnapshot
 import com.opencapture.opencine.nikon.CameraSession
 import com.opencapture.opencine.nikon.CameraSessionState
 import com.opencapture.opencine.nikon.CameraShutterMode
+import com.opencapture.opencine.nikon.LiveAudioMeterLevels
 import com.opencapture.opencine.nikon.LiveFrame
 import com.opencapture.opencine.nikon.NikonMemberOpener
 import com.opencapture.opencine.nikon.NikonMovieTone
@@ -76,13 +78,18 @@ import com.opencapture.opencine.nikon.NikonMultiviewScanner
 import com.opencapture.opencine.nikon.NikonMultiviewTransport
 import com.opencapture.opencine.nikon.NikonSighting
 import com.opencapture.opencine.nikon.NikonTimecodeSettings
+import com.opencapture.openzcine.ExposureAssistCameraInput
+import com.opencapture.openzcine.FeedFalseColorScale
 import com.opencapture.openzcine.FeedLut
 import com.opencapture.openzcine.FeedLutSelection
 import com.opencapture.openzcine.multicam.MulticamCameraEditor
 import com.opencapture.openzcine.multicam.MulticamEditorSession
+import com.opencapture.openzcine.multicam.MulticamFalseColor
 import com.opencapture.openzcine.multicam.MulticamLookRenderer
 import com.opencapture.openzcine.multicam.MulticamPicture
 import com.opencapture.openzcine.multicam.identifier
+import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -94,8 +101,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.CoroutineContext
-import kotlin.time.Duration
 
 /**
  * One Multiview member's PTP session as the Nikon member link runs it: the app's own nikon session
@@ -144,6 +149,8 @@ class ZCineMultiviewEnvironment(
     val framePace: (isProgram: Boolean) -> Duration = { Duration.ZERO },
     /** Where the stage's layout, selection and Fit/Fill live (ZCine's existing key). */
     val presentationStore: MultiviewStagePreferencesStore? = null,
+    /** The operator's Live View false color scale, for the stage's FALSE tool. */
+    val falseColorScale: () -> FeedFalseColorScale = { FeedFalseColorScale.STOPS },
 )
 
 /**
@@ -173,6 +180,16 @@ class ZCineMultiview(
 
     /** Each tile's camera model as GetDeviceInfo reported it on its current link (kept while it reconnects). */
     private val models = mutableStateListOf<String>().apply { repeat(TILE_COUNT) { add("") } }
+    /**
+     * Each tile's live audio levels from its LiveViewObject header; null while the body reports none
+     * (Gen-1 headers) or before its first frame.
+     */
+    private val levels = mutableStateListOf<AudioLevels?>().apply { repeat(TILE_COUNT) { add(null) } }
+    /**
+     * Live View's false color scale, read once when FALSE turns on or the operator comes back from
+     * Live View (where it can change), never per frame.
+     */
+    private var falseColorScale: FeedFalseColorScale? = null
     private var listenedNow: List<NikonSighting> = emptyList()
     private val listening: Job
 
@@ -266,6 +283,9 @@ class ZCineMultiview(
     /** Whether [slot]'s tile shows its Auto LUT: the member's choice is on and its tone needs a look. */
     fun lutShown(slot: Int): Boolean = coordinator.members[slot].lutEnabled && autoLook(slot) != null
 
+    /** The false color the tile's picture paints now, null while off or its tone is not read. */
+    fun falseColorShown(slot: Int): MulticamFalseColor? = pictures[slot].falseColor
+
     /** [slot]'s tile picture, null while none decoded. */
     fun picture(slot: Int): ImageBitmap? = shown[slot]
 
@@ -282,6 +302,8 @@ class ZCineMultiview(
             pictures[slot].attach(scope, environment.lookRenderer, FeedLutSelection.BuiltIn(FeedLut.NLOG_709))
         }
         applyLUT(slot)
+        val sound = frame.audioLevels?.takeUnless { it.isDebugFixture }?.let(::meterLevels)
+        if (levels[slot] != sound) levels[slot] = sound
         val model = links[slot].transport?.let { it.session.state.value as? CameraSessionState.Connected }?.identity?.model
         if (!model.isNullOrBlank() && models[slot] != model) models[slot] = model
         val stamp = environment.clock() / READINGS_REFRESH_MILLIS
@@ -311,11 +333,19 @@ class ZCineMultiview(
         }
     }
 
-    /** The tile's Auto LUT: on while the member's choice is on and its tone needs a look. */
+    /**
+     * The tile's Auto LUT: on while the member's choice is on and its tone needs a look. The stage's
+     * false color reads the picture with the curve of the member's recording tone; a tile whose tone
+     * is not read yet shows none rather than a guess.
+     */
     private fun applyLUT(slot: Int) {
+        val tone = links[slot].recordingTone
         val look = autoLook(slot)
         if (look != null) pictures[slot].select(FeedLutSelection.BuiltIn(look))
         pictures[slot].showLut(coordinator.members[slot].lutEnabled && look != null)
+        pictures[slot].showFalseColor(
+            if (coordinator.presentation.falseColor) tone?.let { MulticamFalseColor(scale(), camera(it)) } else null,
+        )
     }
 
     // Live View
@@ -327,6 +357,8 @@ class ZCineMultiview(
     fun returnFromLiveView(transport: ZCineMemberTransport?) {
         val slot = lentSlot ?: return
         lentSlot = null
+        // Live View may have changed its false color scale; the stage reads it again.
+        falseColorScale = null
         links[slot].reclaim(transport)
         val exit = liveExit
         liveExit = null
@@ -403,6 +435,7 @@ class ZCineMultiview(
             pending[slot] = null
             shown[slot] = null
             models[slot] = ""
+            levels[slot] = null
         }
     }
 
@@ -439,6 +472,8 @@ class ZCineMultiview(
             power = snapshot.power,
             hasPicture = hasPicture,
             accessibilityValue = if (hasPicture) "Live" else "Waiting",
+            tone = link.recordingTone?.label,
+            audio = levels[slot],
         )
     }
 
@@ -456,6 +491,22 @@ class ZCineMultiview(
     }
 
     override fun lutChanged(slot: Int) = applyLUT(slot)
+
+    /** False color needs a tile look renderer (the AGSL floor and the staged Swift core). */
+    override val rendersFalseColor: Boolean get() = environment.lookRenderer != null
+
+    override fun falseColorChanged() {
+        falseColorScale = null
+        for (slot in pictures.indices) applyLUT(slot)
+    }
+
+    private fun scale(): FeedFalseColorScale = falseColorScale ?: environment.falseColorScale().also { falseColorScale = it }
+
+    /**
+     * The LiveViewObject header carries L/R levels on bodies with a long header; a tile shows a meter
+     * once its body reports them.
+     */
+    override val reportsAudioLevels: Boolean get() = true
 
     override fun openCameraSettings(slot: Int) {
         retireEditor()
@@ -603,6 +654,24 @@ class ZCineMultiview(
         const val FORMAT_NOTE: String = "Change the recording format on the camera."
 
         /** The look for a recording tone: N-Log and Log3G10 need theirs, SDR and HLG none. */
+        /**
+         * The camera input Live View's false color mapping takes for a recording tone: the log tones
+         * by codec (R3D NE reads Log3G10, any other N-Log), SDR and HLG as display-referred pictures.
+         * iOS twin: `ZCineMultiview.curve`.
+         */
+        fun camera(tone: NikonMovieTone): ExposureAssistCameraInput = when (tone) {
+            NikonMovieTone.N_LOG -> ExposureAssistCameraInput(codec = "N-Log")
+            NikonMovieTone.LOG3G10 -> ExposureAssistCameraInput(codec = "R3D NE")
+            NikonMovieTone.SDR -> ExposureAssistCameraInput(stillsToneMode = "SDR")
+            NikonMovieTone.HLG -> ExposureAssistCameraInput(stillsToneMode = "HLG")
+        }
+
+        /** The header's sound indicator, already on Live View's dBFS meter scale. */
+        fun meterLevels(sound: LiveAudioMeterLevels): AudioLevels = AudioLevels(
+            AudioLevels.Channel(sound.left.levelDb, sound.left.peakDb),
+            AudioLevels.Channel(sound.right.levelDb, sound.right.peakDb),
+        )
+
         fun look(tone: NikonMovieTone): FeedLut? = when (tone) {
             NikonMovieTone.N_LOG -> FeedLut.NLOG_709
             NikonMovieTone.LOG3G10 -> FeedLut.LOG3G10_709

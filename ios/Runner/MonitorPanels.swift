@@ -6,11 +6,15 @@ import OpenCineApple
 import OpenCineCameraControls
 import OpenCineMedia
 import OpenCineNikon
+import OpenCineRelay
 import OpenZCineCore
 import PhotosUI
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
+
+import enum OpenCineCameraVocabulary.ControlRefusal
+import enum OpenCineCameraVocabulary.ControlUnavailability
 
 #if targetEnvironment(macCatalyst)
     import OpenCineVirtualCamera
@@ -25,8 +29,8 @@ struct NikonCommandRequest: Hashable {
 typealias NikonCommandTile = MonitorCommandTile<CommandTileKind, NikonCommandRequest>
 
 /// The DISP 3 order on the visible grid. The shared dashboard reports a drop as a slot of the
-/// tiles it shows; a tile this body hides (the dual-base Mode tile) keeps its place in the stored
-/// order instead of shifting every slot after it.
+/// tiles it shows; a tile a body hides keeps its place in the stored order instead of shifting
+/// every slot after it.
 enum NikonCommandGridOrder {
     static func moving(
         _ kind: CommandTileKind, to index: Int, in order: [CommandTileKind],
@@ -48,17 +52,71 @@ extension NativeAppModel {
     var commandDashboardTiles: [NikonCommandTile] {
         if isPhotographyMode {
             return cameraPropertySnapshot.photographyCaptureValues.map { entry in
-                NikonCommandTile(
-                    title: Self.commandStillsTitle(entry.label), value: entry.value,
+                let title = Self.commandStillsTitle(entry.label)
+                if let property = Self.stillsDialProperty(entry.label), isSetOnCameraDial(property)
+                {
+                    return NikonCommandTile(
+                        title: title, value: entry.value,
+                        unavailableReason: ControlUnavailability.setOnCameraDial.notice(
+                            setting: title))
+                }
+                return NikonCommandTile(
+                    title: title, value: entry.value,
                     request: CameraPicker.forValueLabel(entry.label, photography: true).map {
                         NikonCommandRequest(picker: $0)
                     })
             }
         }
         return visibleCommandGridOrder.map { kind in
-            NikonCommandTile(
-                kind: kind, title: Self.commandTitle(kind), value: commandValue(kind),
+            let title = Self.commandTitle(kind)
+            if let property = Self.videoDialProperty(kind), isSetOnCameraDial(property) {
+                return NikonCommandTile(
+                    kind: kind, title: title, value: commandValue(kind),
+                    unavailableReason: ControlUnavailability.setOnCameraDial.notice(setting: title))
+            }
+            if let reason = commandTileUnavailableReason(kind, title: title) {
+                return NikonCommandTile(
+                    kind: kind, title: title, value: commandValue(kind), unavailableReason: reason)
+            }
+            return NikonCommandTile(
+                kind: kind, title: title, value: commandValue(kind),
                 request: NikonCommandRequest(picker: Self.commandPicker(kind)))
+        }
+    }
+
+    /// Shows a greyed tile's reason; a value set on the camera dial also offers Remote Mode.
+    func explainCommandTile(_ reason: String) {
+        showMonitorNotice(reason)
+        let dialTitles =
+            isPhotographyMode
+            ? cameraPropertySnapshot.photographyCaptureValues.map {
+                Self.commandStillsTitle($0.label)
+            }
+            : visibleCommandGridOrder.map(Self.commandTitle)
+        if let setting = dialTitles.first(where: {
+            ControlUnavailability.setOnCameraDial.notice(setting: $0) == reason
+        }) {
+            remoteModeOffer = RemoteModeOffer(setting: setting)
+        }
+    }
+
+    /// The property a video tile writes that a dial body can keep on its dial.
+    private static func videoDialProperty(_ kind: CommandTileKind) -> PTPPropertyCode? {
+        switch kind {
+        case .mode: .exposureProgramMode
+        case .iso: .movieExposureIndex
+        case .shutter: .movieShutterSpeed
+        default: nil
+        }
+    }
+
+    /// The property a photography tile writes that a dial body can keep on its dial.
+    private static func stillsDialProperty(_ label: String) -> PTPPropertyCode? {
+        switch label {
+        case "MODE": .exposureProgramMode
+        case "ISO": .exposureIndexEx
+        case "SHUTTER": .stillShutterSpeed
+        default: nil
         }
     }
 
@@ -140,7 +198,7 @@ extension NativeAppModel {
             camera: cameraState.cameraName, lens: cameraState.lens)
     }
 
-    private static func commandTitle(_ kind: CommandTileKind) -> String {
+    static func commandTitle(_ kind: CommandTileKind) -> String {
         switch kind {
         case .mode: "Mode"
         case .iso: "ISO"
@@ -634,6 +692,9 @@ struct DrumSideAdjustButton: View {
             midtoneHelp:
                 "Midtone zebra marks the chosen monitoring level after curve compensation.",
             highlight: zebraZone(highlight: true), midtone: zebraZone(highlight: false),
+            midtoneTarget: Binding(
+                get: { model.assist.zebraMidtoneTarget },
+                set: { model.assist.setZebraMidtoneTarget($0) }),
             compact: compact, selectionFeedback: selectionFeedback,
             toggleFeedback: selectionFeedback)
     }
@@ -693,7 +754,8 @@ struct DrumSideAdjustButton: View {
                 }),
             guides: options.guides, title: { $0.rawValue },
             brightnessHelp: "Raise trace intensity when the preview is dark or low contrast.",
-            compact: compact, modeFeedback: selectionFeedback, guideFeedback: selectionFeedback)
+            compact: compact, modeFeedback: selectionFeedback, guideFeedback: selectionFeedback,
+            opacity: scopeOpacity)
     }
 
     var parade: MonitorScopeTraceMenu<MonitorParadeMode> {
@@ -707,7 +769,8 @@ struct DrumSideAdjustButton: View {
                 }),
             guides: options.guides, title: { $0.rawValue },
             brightnessHelp: "Raise trace intensity for the separated channel lanes.",
-            compact: compact, modeFeedback: selectionFeedback, guideFeedback: selectionFeedback)
+            compact: compact, modeFeedback: selectionFeedback, guideFeedback: selectionFeedback,
+            opacity: scopeOpacity)
     }
 
     var vectorscope: MonitorVectorscopeMenu {
@@ -723,11 +786,22 @@ struct DrumSideAdjustButton: View {
             zoomHelp:
                 "Magnifies only the chroma trace; the graticule stays at unity. The vectorscope reads the camera signal through the built-in display tone map, whatever LUT is on.",
             brightnessHelp: "Raise trace intensity when the chroma plot is hard to read.",
-            compact: compact, zoomFeedback: selectionFeedback)
+            compact: compact, zoomFeedback: selectionFeedback, opacity: scopeOpacity)
     }
 
     private var compensation: Binding<MonitorCrushClipCompensation> {
         model.assist.binding(\.crushClipCompensation)
+    }
+
+    /// The plate opacity WAVE, PARADE, HISTO and VECTOR share (#469).
+    private var scopeOpacity: Binding<MonitorScopeOpacity> {
+        Binding(
+            get: { model.assist.scopeOpacity },
+            set: { opacity in
+                guard opacity != model.assist.scopeOpacity else { return }
+                selectionFeedback()
+                model.assist.setScopeOpacity(opacity)
+            })
     }
 
     var histogram: MonitorHistogramMenu {
@@ -737,7 +811,8 @@ struct DrumSideAdjustButton: View {
             trafficHelp: "Show small RGB edge blocks for crushed and clipped channels.",
             compensationHelp:
                 "Stops of crush/clip tolerance before a traffic light glows. Shared with the goal-post meter.",
-            compact: compact, trafficFeedback: selectionFeedback)
+            compact: compact, trafficFeedback: selectionFeedback,
+            guides: model.scopePanels.histogram.optionsBinding.guides, opacity: scopeOpacity)
     }
 
     var trafficLights: MonitorCrushClipMenu {
@@ -745,7 +820,15 @@ struct DrumSideAdjustButton: View {
             compensation: compensation,
             help:
                 "Stops of crush/clip tolerance before a channel indicator glows. Shared with histogram traffic lights.",
-            compact: compact, showTopDivider: false)
+            compact: compact, showTopDivider: false,
+            display: Binding(
+                get: { model.scopePanels.trafficLights.display },
+                set: { display in
+                    guard display != model.scopePanels.trafficLights.display else { return }
+                    selectionFeedback()
+                    model.scopePanels.trafficLights.display = display
+                    model.scopePanels.trafficLights.persist()
+                }))
     }
 
     var peaking: MonitorPeakingMenu {
@@ -826,22 +909,32 @@ struct NikonLUTPicker: View {
     /// These descriptors are also used by composition tests, without substituting another provider.
     var libraries: [LUTPickerLibrary] {
         let selected = model.assistConfiguration.selectedLUT
-        let builtIn = MonitorLUT.allCases.map {
-            LUTPickerLibrary.Entry(id: $0.rawValue, title: $0.rawValue)
-        }
+        let following = model.assistConfiguration.lutFollowsRecording
+        let auto = LUTPickerLibrary.Entry(id: LUTPickerAuto.id, title: LUTPickerAuto.title)
+        let builtIn =
+            [auto]
+            + MonitorLUT.allCases.map {
+                LUTPickerLibrary.Entry(id: $0.rawValue, title: $0.rawValue)
+            }
         let builtInLook: MonitorLUT? = {
-            if case .builtIn(let look) = selected { return look }
+            if !following, case .builtIn(let look) = selected { return look }
             return nil
         }()
         let builtInLibrary = LUTPickerLibrary(
             title: LUTCategory.builtIn.rawValue, entries: builtIn,
-            isCurrent: builtInLook != nil, selectedID: builtInLook?.rawValue,
-            representative: .init(
-                id: MonitorLUT.log3G10Rec709.rawValue,
-                title: MonitorLUT.log3G10Rec709.rawValue), caption: builtInLook?.credit ?? "",
+            isCurrent: following || builtInLook != nil,
+            selectedID: following ? auto.id : builtInLook?.rawValue,
+            representative: auto,
+            caption: following
+                ? LUTPickerAuto.caption(model.effectiveLUTSelection) : builtInLook?.credit ?? "",
             select: { entry in
-                guard let look = MonitorLUT(rawValue: entry.id) else { return }
-                model.assistConfiguration.selectedLUT = .builtIn(look)
+                if entry.id == auto.id {
+                    model.assistConfiguration.lutFollowsRecording = true
+                } else if let look = MonitorLUT(rawValue: entry.id) {
+                    model.assistConfiguration.selectedLUT = .builtIn(look)
+                } else {
+                    return
+                }
                 model.setAssist(.lut, visible: true)
             })
         let availability = InternetReachability.shared.redLUTDownloadAvailability
@@ -878,7 +971,8 @@ struct NikonLUTPicker: View {
         empty: LUTPickerLibrary.Empty
     ) -> LUTPickerLibrary {
         let selectedID: String? = {
-            if case .stored(let current, let name) = model.assistConfiguration.selectedLUT,
+            if !model.assistConfiguration.lutFollowsRecording,
+                case .stored(let current, let name) = model.assistConfiguration.selectedLUT,
                 current == category
             {
                 return name
@@ -1194,7 +1288,9 @@ struct OperatorSettingsPanel: View {
             cache: .init(
                 source: model.captureOperatorMediaCacheSource(),
                 clearHelp:
-                    "Removes cached clip files, thumbnails, and camera indexes for every camera. The on-device library is left intact. Connected, the gallery reloads from the camera; favorites of remote-only shots are rebuilt only if those shots are still on the card."
+                    "Removes cached clip files, thumbnails, and camera indexes for every camera. The on-device library is left intact. Connected, the gallery reloads from the camera; favorites of remote-only shots are rebuilt only if those shots are still on the card.",
+                limit: Binding(
+                    get: { model.mediaCacheLimit }, set: { model.mediaCacheLimit = $0 })
             ),
             account: accountSource, support: supportSource,
             information: .init(
@@ -1215,6 +1311,10 @@ struct OperatorSettingsPanel: View {
                     ? { model.gyroCapture.beginCalibration() } : nil)
         ).withCameraPresets(model.cameraPresetsCard)
             .withLiveStream(model.liveStream)
+            .withRawVideo(
+                MonitorSettingsToggle(
+                    value: Binding(get: { model.showRawVideo }, set: { model.showRawVideo = $0 }),
+                    help: MonitorSettingsToggle.rawVideoHelp))
     }
 
     private func settingsFeedback() {
@@ -1250,7 +1350,13 @@ struct OperatorSettingsPanel: View {
                     set: { FeedUpscaleSwitch.shared.upscaler = $0 }),
                 feedback: settingsFeedback, rows: processingRows),
             sourceGroups: sourceGroups,
-            healthScore: model.linkHealth, healthCaption: linkHealthCaption)
+            healthScore: model.linkHealth, healthCaption: linkHealthCaption
+        )
+        .withLinkSpeed(
+            .init(
+                readout: model.mediaReadSpeed.readout, status: model.linkSpeedStatus,
+                isTesting: model.linkSpeedTesting, canTest: model.canTestLinkSpeed,
+                test: { model.testLinkSpeed() }))
     }
     private func choice(
         id: String, title: String, help: String, options: [String], value: String,
@@ -1267,6 +1373,50 @@ struct OperatorSettingsPanel: View {
                         set: { if model.operatorLiveIdentity == identity { select($0) } }),
                     help: help, feedback: settingsFeedback)), compact: compact)
     }
+    #if !targetEnvironment(macCatalyst)
+        /// iPad: which attached capture device feeds the picture, shown once there is a choice,
+        /// and the mode it runs, Automatic or one remembered per device (S10-014).
+        private var hdmiCaptureChoiceRows: [MonitorSettingsSourceProperty] {
+            var rows: [MonitorSettingsSourceProperty] = []
+            let automatic = "Automatic"
+            let devices = HDMICaptureDeviceNames.distinct(model.hdmiCaptureDevices)
+            let chosenMissing =
+                !model.hdmiCaptureDeviceID.isEmpty
+                && !devices.contains { $0.id == model.hdmiCaptureDeviceID }
+            if devices.count > 1 || !model.hdmiCaptureDeviceID.isEmpty {
+                let missing = "Chosen device (not connected)"
+                rows.append(
+                    choice(
+                        id: "picture.captureSelection", title: "HDMI Input",
+                        help:
+                            "Which attached capture device feeds the picture. Automatic uses the first one attached. A chosen device that is unplugged stays chosen, and the picture waits for it.",
+                        options: [automatic] + devices.map(\.name)
+                            + (chosenMissing ? [missing] : []),
+                        value: chosenMissing
+                            ? missing
+                            : devices.first { $0.id == model.hdmiCaptureDeviceID }?.name
+                                ?? automatic
+                    ) { value in
+                        guard value != missing else { return }
+                        model.selectHDMICaptureDevice(devices.first { $0.name == value }?.id ?? "")
+                    })
+            }
+            let modes = model.hdmiCaptureModes
+            if !modes.isEmpty {
+                rows.append(
+                    choice(
+                        id: "picture.captureMode", title: "Capture Format",
+                        help:
+                            "Automatic picks the device's best 16:9 mode and runs the camera's own frame rate when the device offers it, so every camera frame arrives once without repeats or tearing. Choose a mode to override it; the choice is remembered for this device. A mode the camera's HDMI output cannot fill shows the device's own \"No Signal\" card or a slower picture.",
+                        options: [automatic] + modes.map(\.operatorLabel),
+                        value: model.hdmiCaptureMode?.operatorLabel ?? automatic
+                    ) { value in
+                        model.selectHDMICaptureMode(modes.first { $0.operatorLabel == value })
+                    })
+            }
+            return rows
+        }
+    #endif
     private var sourceGroups: [MonitorSettingsSourceGroup] {
         var groups: [MonitorSettingsSourceGroup] = []
         var source: [MonitorSettingsSourceProperty] = []
@@ -1320,6 +1470,8 @@ struct OperatorSettingsPanel: View {
                     ) {
                         model.selectMacCaptureFrameRate($0 == "1080p30" ? 30 : 60)
                     })
+            #else
+                source.append(contentsOf: hdmiCaptureChoiceRows)
             #endif
             source.append(
                 .init(
@@ -1336,6 +1488,24 @@ struct OperatorSettingsPanel: View {
                     value: .reported(
                         model.relayHoldsControl
                             ? "This device" : model.relayControlHolderName ?? "The broadcaster")))
+            source.append(
+                choice(
+                    id: "picture.relayLook", title: "Look",
+                    help:
+                        "What this device grades the shared picture with. Follow Host shows the broadcaster's monitoring LUT as it changes, or no LUT when the broadcaster has it off. Off shows the ungraded picture. This Device uses this device's own LUT tool and look. A broadcaster on an older OpenZCine cannot share its look, so Follow Host falls back to this device's own LUT there.",
+                    options: RelayViewerLookChoice.allCases.map(\.operatorLabel),
+                    value: model.relayViewerLook.operatorLabel
+                ) { label in
+                    if let choice = RelayViewerLookChoice(operatorLabel: label) {
+                        model.relayViewerLook = choice
+                    }
+                })
+            source.append(
+                .init(
+                    id: "picture.hostLook", title: "Broadcaster's Look",
+                    help:
+                        "The monitoring look the broadcasting device has on right now, as it shares it.",
+                    value: .reported(relayHostLookStatus)))
         }
         if !source.isEmpty {
             groups.append(.init(id: "picture.source", title: "Picture Source", properties: source))
@@ -1519,7 +1689,10 @@ struct OperatorSettingsPanel: View {
         return .init(
             identity: ObjectIdentifier(model), isCurrent: { [weak model] in model != nil },
             requiresInternetConsent: model.isOnCameraAccessPoint,
-            makeReport: { try await AppDiagnostics.shared.makeReport() },
+            makeReport: { [weak model] in
+                let scan = await model?.capabilityScanForDiagnostics()
+                return try await AppDiagnostics.shared.makeReport(capabilityScan: scan)
+            },
             prepareBrowser: { [weak model] admission in
                 guard let model else { return nil }
                 return await model.browserHandoff.prepare(
@@ -1585,10 +1758,21 @@ struct OperatorSettingsPanel: View {
                 "Removes the feed incident and session reports stored on this phone.",
             legal: .z)
     }
+    /// The watched host's look as the Link tab reports it.
+    private var relayHostLookStatus: String {
+        if let revision = model.relayHostRevision, revision < MonitorRelayProtocol.lookRevision {
+            return "Not shared (older OpenZCine)"
+        }
+        guard let look = model.relayHostLook else { return "Waiting" }
+        guard let name = look.name else { return "Off" }
+        return MonitorRelayLookSharing.isUsable(look) ? name : "\(name) (can't show here)"
+    }
     private var lookLabel: String {
-        switch model.assistConfiguration.selectedLUT {
+        switch model.effectiveLUTSelection {
+        case nil: return LUTPickerAuto.noConversion
         case .builtIn(let look): return look.rawValue
         case .stored(_, let name): return (name as NSString).deletingPathExtension
+        case .sharedByHost(let name, _): return name
         }
     }
     static let reliabilityUnavailableHelp =
@@ -1745,6 +1929,94 @@ struct MFDriveVerticalScrub: View {
     }
 }
 
+/// Power zoom W / T for a PZ lens, the drive speed in the body menu's steps, and the HI-RES switch.
+/// Hold to drive, release to stop: the press lives in gesture state, so a cancelled touch (an
+/// alert, the app leaving the screen) also stops the lens.
+struct PowerZoomRocker: View {
+    @Environment(NativeAppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if model.showsPowerZoom {
+                PowerZoomHoldButton(direction: .tele)
+                Menu {
+                    ForEach(NikonPowerZoom.speeds.reversed(), id: \.self) { speed in
+                        Button(NikonPowerZoom.speedLabel(speed)) { model.powerZoomSpeed = speed }
+                    }
+                } label: {
+                    VStack(spacing: 1) {
+                        Text("SPD").foregroundStyle(LiveDesign.muted)
+                        Text(NikonPowerZoom.speedLabel(model.powerZoomSpeed))
+                            .foregroundStyle(LiveDesign.text)
+                    }
+                    .frame(width: 36, height: 30)
+                }
+                .accessibilityLabel("Power zoom speed \(model.powerZoomSpeed)")
+                PowerZoomHoldButton(direction: .wide)
+            }
+            if model.showsHiResZoom {
+                let on = NikonHiResZoom.isOn(model.cameraPropertySnapshot.hiResZoom)
+                Button {
+                    model.toggleHiResZoom()
+                } label: {
+                    Text("HI-RES")
+                        .font(.system(size: 8, weight: .bold, design: .monospaced))
+                        .foregroundStyle(on ? LiveDesign.accent : LiveDesign.muted)
+                        .frame(width: 40, height: 26)
+                }
+                .buttonStyle(.plain)
+                .opacity(model.isRecording ? 0.55 : 1)
+                .accessibilityLabel("Hi-Res Zoom")
+                .accessibilityValue(on ? "On" : "Off")
+                .accessibilityIdentifier("monitor.hiResZoom")
+            }
+        }
+        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+        .padding(.vertical, 8)
+        .padding(.horizontal, 4)
+        .liquidGlass(in: Capsule())
+        .onDisappear { model.stopPowerZoom() }
+    }
+}
+
+/// One W or T key: drives while pressed.
+private struct PowerZoomHoldButton: View {
+    @Environment(NativeAppModel.self) private var model
+    let direction: NikonPowerZoomDirection
+    @GestureState private var pressed = false
+
+    var body: some View {
+        let held = model.powerZoomHeld == direction
+        Text(direction == .tele ? "T" : "W")
+            .font(.system(size: 14, weight: .bold, design: .rounded))
+            .foregroundStyle(held ? LiveDesign.accent : LiveDesign.text)
+            .frame(width: 40, height: 40)
+            .background(Circle().fill(held ? LiveDesign.accentDim : Color.white.opacity(0.08)))
+            .contentShape(Circle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($pressed) { _, state, _ in state = true }
+            )
+            .onChange(of: pressed) { _, now in
+                if now { model.startPowerZoom(direction) } else { model.stopPowerZoom() }
+            }
+            .accessibilityElement()
+            .accessibilityLabel(direction == .tele ? "Zoom in" : "Zoom out")
+            .accessibilityHint("Hold to drive the power zoom.")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                // VoiceOver cannot hold: a short nudge.
+                model.startPowerZoom(direction)
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    model.stopPowerZoom()
+                }
+            }
+            .accessibilityIdentifier(
+                direction == .tele ? "monitor.powerZoomTele" : "monitor.powerZoomWide")
+    }
+}
+
 #if DEBUG
     /// Debug trigger for the focus-peaking frame corpus.
     ///
@@ -1776,3 +2048,27 @@ struct MFDriveVerticalScrub: View {
         }
     }
 #endif
+
+/// The built-in library's first row: the LUT follows the recording (#426). Android twin
+/// `LUT_AUTO_*` in `NikonAssistInspector.kt`.
+enum LUTPickerAuto {
+    static let id = "Auto"
+    static let title = "Auto"
+    /// The look label while an SDR or HLG recording needs no conversion.
+    static let noConversion = "No LUT (SDR/HLG)"
+
+    /// What Auto resolves to for the active recording.
+    static func caption(_ selection: LUTSelection?) -> String {
+        let look: String
+        switch selection {
+        case nil: look = noConversion
+        case .builtIn(let builtIn): look = builtIn.rawValue
+        case .stored(let category, let name):
+            look =
+                category == .red
+                ? "RED \(RedPresetName.short(name))" : (name as NSString).deletingPathExtension
+        case .sharedByHost(let name, _): look = name
+        }
+        return "Follows the recording: \(look)"
+    }
+}

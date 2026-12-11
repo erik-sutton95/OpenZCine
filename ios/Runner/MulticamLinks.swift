@@ -74,6 +74,8 @@ final class DemoMulticamLink: NikonMultiviewTransport, @unchecked Sendable {
     var refusesWrites = false
     var dropsFrames = false
     var frameInterval: Duration = .milliseconds(40)
+    /// The header's sound indicator each frame carries; nil, as a Gen-1 header.
+    var sound: PTPLiveViewSoundIndicator?
 
     init(
         serialNumber: String, model: String = "ZR", iso: UInt32 = 800, battery: UInt8 = 80,
@@ -164,7 +166,7 @@ final class DemoMulticamLink: NikonMultiviewTransport, @unchecked Sendable {
         return lock.withLock {
             frames += 1
             return PTPLiveViewFrame(
-                jpeg: jpeg, timecode: headerTimecode(), isRecording: recording)
+                jpeg: jpeg, timecode: headerTimecode(), isRecording: recording, sound: sound)
         }
     }
 
