@@ -1326,7 +1326,13 @@ struct OperatorSettingsPanel: View {
                     set: { FeedUpscaleSwitch.shared.upscaler = $0 }),
                 feedback: settingsFeedback, rows: processingRows),
             sourceGroups: sourceGroups,
-            healthScore: model.linkHealth, healthCaption: linkHealthCaption)
+            healthScore: model.linkHealth, healthCaption: linkHealthCaption
+        )
+        .withLinkSpeed(
+            .init(
+                readout: model.mediaReadSpeed.readout, status: model.linkSpeedStatus,
+                isTesting: model.linkSpeedTesting, canTest: model.canTestLinkSpeed,
+                test: { model.testLinkSpeed() }))
     }
     private func choice(
         id: String, title: String, help: String, options: [String], value: String,

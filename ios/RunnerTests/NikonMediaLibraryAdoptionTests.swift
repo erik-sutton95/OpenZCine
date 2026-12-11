@@ -1271,3 +1271,41 @@ struct NikonMediaCardShapeTests {
         #expect(still.uprightAspectRatio == 1.5)
     }
 }
+
+/// #464 Test Link Speed: SIMULATED camera reads, no PTP or physical qualification.
+@MainActor struct NikonLinkSpeedProbeTests {
+    @Test func readsTheSharedLengthInTransportSizedRequests() async throws {
+        var requests: [PTPPartialObjectRequest] = []
+        var now: Duration = .zero
+        let reading = try await NikonLinkSpeedProbe.measure(
+            handle: 7, objectBytes: 90_000_000, overUSB: true,
+            read: { request in
+                requests.append(request)
+                now += .milliseconds(100)
+                return Data(count: Int(request.byteCount))
+            },
+            elapsed: { now })
+        #expect(reading.bytes == 64_000_000)
+        #expect(abs(reading.seconds - 1.6) < 1e-9)
+        #expect(requests.allSatisfy { $0.objectHandle == 7 && $0.byteCount <= 4 << 20 })
+        #expect(requests.first?.offset == 0)
+        var log = MediaReadSpeedLog()
+        log.record(bytes: reading.bytes, seconds: reading.seconds, overUSB: true)
+        #expect(log.readout == "40 MB/s · USB 2")
+    }
+
+    @Test func stopsAtTheTimeLimitOnASlowLink() async throws {
+        var now: Duration = .zero
+        let reading = try await NikonLinkSpeedProbe.measure(
+            handle: 7, objectBytes: 90_000_000, overUSB: false,
+            read: { request in
+                now += .seconds(1)
+                return Data(count: Int(request.byteCount))
+            },
+            elapsed: { now })
+        #expect(reading == .init(bytes: 6 << 20, seconds: 6))
+        var log = MediaReadSpeedLog()
+        log.record(bytes: reading.bytes, seconds: reading.seconds, overUSB: false)
+        #expect(log.linkClass == .constrainedWiFi)
+    }
+}
