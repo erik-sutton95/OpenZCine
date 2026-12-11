@@ -216,6 +216,7 @@ internal fun rememberNikonPlaybackPicture(
                             width = videoSize.width.takeIf { it > 0 }?.let { max(1, (it * videoSize.pixelWidthHeightRatio).roundToInt()).toDouble() },
                             height = videoSize.height.takeIf { it > 0 }?.toDouble(),
                             conform = com.opencapture.opencine.media.MonitorConformPreview.Source(captureRate = rate?.toDouble()),
+                            codec = playbackCodec(player),
                         ),
                     ))
                 }
@@ -241,6 +242,7 @@ internal fun rememberNikonPlaybackPicture(
                     height = videoSize.height.takeIf { it > 0 }?.toDouble(),
                     conform = com.opencapture.opencine.media.MonitorConformPreview.Source(
                         captureRate = selectedPlaybackVideoFrameRate(player.currentTracks)?.toDouble()),
+                    codec = playbackCodec(player),
                 ),
             ))
             val through = native.updateBuffer(attachment)
@@ -535,3 +537,12 @@ private val UNDECODABLE_VIDEO_ERRORS = setOf(
     PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
     PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
 )
+
+/** The selected video track's codec for the clip details: `H.265 10-bit`, `H.264`. */
+private fun playbackCodec(player: Player): String? = player.videoFormatOrNull()?.let {
+    com.opencapture.opencine.media.MonitorVideoCodec.trackLabel(
+        it.sampleMimeType, it.codecs, it.colorInfo?.lumaBitdepth?.takeIf { bits -> bits > 0 })
+}
+
+private fun Player.videoFormatOrNull(): androidx.media3.common.Format? =
+    (this as? androidx.media3.exoplayer.ExoPlayer)?.videoFormat

@@ -807,6 +807,8 @@ internal fun MediaBrowseScreen(
                                 }, onShare = { record ->
                                     presentStillDelivery(record, actual,
                                         MonitorMediaGalleryOpen(record, listOf(record), presentation.admission)) { action.sourceIsCurrent }
+                                }, swipeList = opening.playlist, swipeTo = { record ->
+                                    host.open(MonitorMediaGalleryOpen(record, opening.playlist, presentation.admission))
                                 }, onClose = presentation::close)
                         }
                     } else {
@@ -823,6 +825,8 @@ internal fun MediaBrowseScreen(
                             }, onShare = { record ->
                                 presentStillDelivery(record, actual,
                                     MonitorMediaGalleryOpen(record, listOf(record), presentation.admission)) { action.sourceIsCurrent }
+                            }, swipeList = opening.playlist, swipeTo = { record ->
+                                host.open(MonitorMediaGalleryOpen(record, opening.playlist, presentation.admission))
                             }, onClose = presentation::close)
                     }
                 },
