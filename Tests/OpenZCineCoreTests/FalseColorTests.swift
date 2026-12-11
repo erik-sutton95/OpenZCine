@@ -351,16 +351,23 @@ struct FalseColorTests {
         }
     }
 
-    @Test("Signal curve is inferred from the ZR codec")
+    @Test("The body's movie tone selects the curve, whatever the codec")
     func curveSelection() {
-        for codec in ["R3D NE", "R3D NE 10-bit R3D", "Log3G10"] {
-            #expect(ExposureToneCurve.forCameraCodec(codec) == .redLog3G10)
+        // The reported tone of the active codec wins: an SDR or HLG movie is never read as N-Log.
+        for codec in ["N-RAW", "ProRes 422 HQ", "H.265 10-bit", "H.264", nil] {
+            #expect(ExposureToneCurve.forMovie(tone: .sdr, codec: codec) == .rec709)
+            #expect(ExposureToneCurve.forMovie(tone: .hlg, codec: codec) == .hlg)
+            #expect(ExposureToneCurve.forMovie(tone: .nLog, codec: codec) == .nikonNLog)
         }
-        for codec in [
-            "N-RAW", "NRAW", "N-Log", "ProRes RAW HQ", "ProRes 422 HQ",
-            "H.265 10-bit", "H265", "H.264", "",
-        ] {
-            #expect(ExposureToneCurve.forCameraCodec(codec) == .nikonNLog)
+        #expect(ExposureToneCurve.forMovie(tone: .log3G10, codec: "R3D NE") == .redLog3G10)
+        // Tone not reported yet: a label naming its transfer still decides.
+        for codec in ["R3D NE", "R3D NE 10-bit R3D", "Log3G10"] {
+            #expect(ExposureToneCurve.forMovie(tone: nil, codec: codec) == .redLog3G10)
+        }
+        #expect(ExposureToneCurve.forMovie(tone: nil, codec: "N-Log") == .nikonNLog)
+        // Nothing reported: one fallback for iOS and Android, live and offline.
+        for codec in ["N-RAW", "ProRes RAW HQ", "H.265 10-bit", "", nil] {
+            #expect(ExposureToneCurve.forMovie(tone: nil, codec: codec) == .nikonNLog)
         }
     }
 
@@ -563,6 +570,7 @@ struct FalseColorTests {
         switch mapping.curve {
         case .redLog3G10: transfer = .log3G10
         case .nikonNLog: transfer = .nlog
+        case .rec709: transfer = .rec709
         case .srgb: transfer = .srgb
         case .hlg: transfer = .hdr
         }

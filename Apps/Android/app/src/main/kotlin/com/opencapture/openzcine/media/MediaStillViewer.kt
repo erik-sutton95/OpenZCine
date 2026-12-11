@@ -111,7 +111,7 @@ internal fun MediaStillViewer(
                         }
                     }
                     is RatingWriteResult.Refused -> {
-                        onRatingDiagnostic(if (outcome.code == 0x2013) AndroidDiagnosticEvent.RATING_WRITE_REFUSED_ACCESS_DENIED
+                        onRatingDiagnostic(if (outcome.code == PTP_ACCESS_DENIED) AndroidDiagnosticEvent.RATING_WRITE_REFUSED_ACCESS_DENIED
                             else AndroidDiagnosticEvent.RATING_WRITE_REFUSED)
                         MonitorMediaPictureRatingResult.Refused(ratingRefusalMessage(outcome.code))
                     }

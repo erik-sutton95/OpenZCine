@@ -135,6 +135,8 @@ struct MediaBrowserView: View {
     /// A photo or a burst series: one cover, so a swipe pages between them.
     @State private var photo: MonitorMediaGalleryOpen<MediaClip>?
     @State private var deliveryRequest: NikonDeliveryRequest?
+    /// A Follow Latest arrival waiting for the viewer it replaces to finish dismissing.
+    @State private var pendingFollow: MonitorMediaGalleryOpen<MediaClip>?
 
     var body: some View {
         ZStack {
@@ -206,18 +208,20 @@ struct MediaBrowserView: View {
             deliveryOverlays
         }
         .ignoresSafeArea().observeMonitorWindowGeometry()
+        // Follow Latest (#439): each completed camera listing may hold a new capture to open.
+        .onChange(of: followLatestTrigger) { followLatest() }
         .overlay {
             MonitorOperatorDeliveryChrome(
                 model: deliveryCoordinator.lifetime, scope: .surface, remoteDisplayName: "Frame.io")
         }
-        .fullScreenCover(item: $playing) { request in
+        .fullScreenCover(item: $playing, onDismiss: presentPendingFollow) { request in
             MediaPlayerView(
                 clips: request.playlist.map(\.payload), startingAt: request.record.payload,
                 opening: request
             )
             .environment(model).environment(deliveryCoordinator)
         }
-        .fullScreenCover(item: $photo) { request in
+        .fullScreenCover(item: $photo, onDismiss: presentPendingFollow) { request in
             MediaStillPager(opening: request)
                 .environment(model).environment(deliveryCoordinator)
         }
@@ -245,8 +249,13 @@ struct MediaBrowserView: View {
                     share: true, delete: model.canDeleteMedia([record.payload]))
             }, deletionMessage: { model.deletionConfirmMessage(for: $0.map(\.payload)) },
             openNotice: { record in
-                MediaClipFilename.isR3D(record.payload.filename)
-                    ? "R3D master - no playable proxy was found for this clip." : nil
+                let name = record.payload.filename
+                let kind =
+                    MediaClipFilename.isNRAW(name)
+                    ? "N-RAW" : MediaClipFilename.isR3D(name) ? "R3D" : nil
+                return kind.map {
+                    "\($0) master. This phone cannot play it; record with proxies on to play the take here."
+                }
             })
     }
     private func navigate(_ action: MonitorMediaGalleryNavigation) {
@@ -266,6 +275,40 @@ struct MediaBrowserView: View {
         } else {
             playing = request
         }
+    }
+    private struct FollowLatestTrigger: Equatable {
+        let records: UInt64?
+        let listing: Bool
+    }
+    private var followLatestTrigger: FollowLatestTrigger {
+        .init(records: model.mediaLibrary?.recordsRevision, listing: model.mediaFetchInProgress)
+    }
+    /// Opens the newest arrival in place of whatever viewer is up, on the current grid's list.
+    private func followLatest() {
+        guard let library = model.mediaLibrary, let clip = model.takeFollowLatestArrival(),
+            let record = library.records.first(where: { $0.payload.id == clip.id })
+        else { return }
+        guard record.facts.playbackEligible != false else { return }
+        // The viewer's list is the grid in its order, of the arrival's kind (as a tap opens it).
+        let byID = Dictionary(
+            library.records.map { ($0.payload.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let kind = record.facts.presentationKind ?? record.asset.kind
+        let playlist = model.filteredMediaClips.compactMap { byID[$0.id] }.filter {
+            ($0.facts.presentationKind ?? $0.asset.kind) == kind
+                && $0.facts.playbackEligible != false
+        }
+        let request = MonitorMediaGalleryOpen(
+            record: record, playlist: playlist, admission: library.actionToken)
+        guard playing != nil || photo != nil || series != nil else { return open(request) }
+        pendingFollow = request
+        playing = nil
+        photo = nil
+        series = nil
+    }
+    private func presentPendingFollow() {
+        guard let request = pendingFollow else { return }
+        pendingFollow = nil
+        open(request)
     }
     private func begin() {
         model.refreshMediaClips()
@@ -860,8 +903,9 @@ struct MediaPhotoViewer: View {
     }
     private func burstDeletionMessage(_ targets: [MediaClip]) -> String {
         let plan = model.deletionPlan(for: targets)
+        let files = plan.fileCount > targets.count ? " (\(plan.fileCount) files)" : ""
         var message =
-            "Delete this burst of \(targets.count) frames? This removes every frame in the series from the card."
+            "Delete this burst of \(targets.count) frames\(files)? This removes every frame in the series from the card."
         if plan.pairCount > 0 {
             message += " Both the RAW and JPEG files of each pair are removed."
         }

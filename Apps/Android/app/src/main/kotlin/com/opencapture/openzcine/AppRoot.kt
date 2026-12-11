@@ -9,6 +9,7 @@ import com.opencapture.opencine.nikon.CameraSession
 import com.opencapture.opencine.nikon.LiveFrameSource
 import com.opencapture.openzcine.diagnostics.AndroidAppDiagnostics
 import com.opencapture.openzcine.diagnostics.AndroidDiagnosticEvent
+import com.opencapture.openzcine.diagnostics.AppDiagnostics
 import com.opencapture.openzcine.frameio.frameioDeliveryController
 import com.opencapture.openzcine.frameio.frameioArtifactPreparer
 import com.opencapture.openzcine.lut.AndroidLutLibrary
@@ -25,6 +26,7 @@ import com.opencapture.openzcine.multiview.ZCineMultiview
 import com.opencapture.openzcine.multiview.ZCineMultiviewEnvironment
 import com.opencapture.openzcine.transport.CameraListDiscovery
 import com.opencapture.opencine.appkit.MultiviewStagePreferencesStore
+import com.opencapture.opencine.nikon.CameraRecordingState
 import com.opencapture.opencine.nikon.CameraSessionState
 import com.opencapture.opencine.nikon.NikonMemberTiming
 import com.opencapture.opencine.nikon.NikonMultiview
@@ -63,7 +65,7 @@ internal class AppRoot(
     val demo: Pair<CameraSession, LiveFrameSource?>?,
     /** Debug scripted pairing; created once per root. */
     val pairingScript: PairingScript?,
-    diagnostics: AndroidAppDiagnostics,
+    private val diagnostics: AndroidAppDiagnostics,
     galleryFailure: MediaGalleryFailureInjection,
 ) : AutoCloseable {
     private val app = context.applicationContext
@@ -107,6 +109,10 @@ internal class AppRoot(
     val lutLibrary = AndroidLutLibrary(app)
     val mediaCacheStore = MediaCacheStore(app.noBackupFilesDir.resolve("media-cache").toPath())
     val mediaLibraryIndex = MediaLibraryIndex(SharedPreferencesMediaLibraryPreferences(app))
+    /** Tether session scope and Follow Latest (#439): kept while the process runs, never stored. */
+    val mediaTetherReview = com.opencapture.openzcine.media.MediaTetherReview()
+    /** Media filters per camera (#461): kept while the process runs, never stored. */
+    val mediaFilterMemory = com.opencapture.openzcine.media.MediaFilterMemory()
     val frameioController = frameioDeliveryController(app)
 
     // The root releases the delivery owners before their supplied scope.
@@ -129,7 +135,13 @@ internal class AppRoot(
      */
     val pairingEnvironment =
         pairingScript?.environment
-            ?: realPairingEnvironment(app) { phase, detail ->
+            ?: realPairingEnvironment(
+                app,
+                // A failed connect as an opt-in reliability incident (#480): its closed class only.
+                connectFailed = { failure ->
+                    AppDiagnostics.incidents.recordConnectFailure(cameraFamily = "nikon", failure = failure)
+                },
+            ) { phase, detail ->
                 if (phase == "connect.gate") {
                     diagnostics.recordConnectTrace(detail)
                     return@realPairingEnvironment
@@ -162,6 +174,7 @@ internal class AppRoot(
     fun openMultiview(environment: ZCineMultiviewEnvironment? = null): ZCineMultiview {
         multiview?.let { return it }
         val stage = ZCineMultiview(environment ?: multiviewEnvironment(), scope)
+        stage.logLine = diagnostics::recordMultiview
         stage.lendToLiveView = { slot, transport ->
             val host = NikonMultiview.address(stage.links[slot].host)
             activeSavedCamera = savedCameraStore.current.firstOrNull { NikonMultiview.address(it.host) == host }
@@ -188,6 +201,15 @@ internal class AppRoot(
             delay(NikonMemberTiming.RECONNECT_SETTLE)
         }
         stage.dispose()
+    }
+
+    /**
+     * The monitor camera's read-only capability scan for Share Diagnostics (#480), or null when no
+     * Nikon session is on the monitor. While the camera records the scan reads nothing and says so.
+     */
+    fun monitorCapabilityScan(): (suspend () -> String?)? {
+        val session = monitorSession as? SwiftCoreCameraSession ?: return null
+        return { session.capabilityScan(recording = session.recordingState.value != CameraRecordingState.STANDBY) }
     }
 
     /** Waits until no Multiview member's close or settle is pending (see [multiviewRelease]). */
@@ -225,6 +247,8 @@ internal class AppRoot(
             app.getSharedPreferences(ZCineMultiview.PRESENTATION_PREFERENCES, Context.MODE_PRIVATE),
             ZCineMultiview.PRESENTATION_KEY,
         ),
+        // Live View's scale, read each time FALSE repaints so a change there carries over.
+        falseColorScale = { persistedFalseColorScale(app) },
     )
 
     /**

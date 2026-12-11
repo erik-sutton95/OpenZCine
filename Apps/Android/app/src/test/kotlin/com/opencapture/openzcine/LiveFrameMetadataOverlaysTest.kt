@@ -1,9 +1,12 @@
 package com.opencapture.openzcine
 
 import com.opencapture.monitorui.MonitorDeviceTilt
+import com.opencapture.monitorui.MonitorLevelDisplay
 import com.opencapture.monitorui.MonitorLevelGeometry
 import com.opencapture.monitorui.MonitorScopeRect
 import com.opencapture.monitorui.MonitorTiltSource
+import com.opencapture.opencine.motion.LevelMode
+import com.opencapture.opencine.motion.LevelReading
 import com.opencapture.opencine.nikon.LiveCameraLevel
 import com.opencapture.opencine.nikon.LiveFocusBox
 import com.opencapture.opencine.nikon.LiveFocusInfo
@@ -11,7 +14,9 @@ import com.opencapture.opencine.nikon.LiveFocusResult
 import com.opencapture.monitorui.MonitorLevelStyle
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import com.opencapture.opencine.runtime.nativeFeedContentRect
 
@@ -241,6 +246,58 @@ class LiveFrameMetadataOverlaysTest {
 
         assertEquals("Debug fixture level, not camera metadata, horizon", description)
     }
+
+    @Test
+    fun `a level camera keeps the chosen horizon or gauge`() {
+        val bubble = cameraLevelBubble(LevelReading(), LiveCameraLevel(0.5, 1.0, 0.0), now = 0.0)
+
+        assertNull(bubble)
+        val reading = cameraReading(roll = 0.5, pitch = 1.0)
+        assertEquals(MonitorLevelDisplay.Horizon(0.5), liveLevelDisplay(reading, MonitorLevelStyle.HORIZON, bubble))
+        assertEquals(MonitorLevelDisplay.Gauges(0.5, 1.0), liveLevelDisplay(reading, MonitorLevelStyle.GAUGE, bubble))
+    }
+
+    @Test
+    fun `a lens pointing down shows core's bubble in both styles`() {
+        val bubble = cameraLevelBubble(LevelReading(), LiveCameraLevel(0.0, -80.0, 0.0), now = 0.0)
+
+        assertNotNull(bubble)
+        assertEquals(0.0, bubble.xDeg, 1e-9)
+        assertEquals(10.0, bubble.yDeg, 1e-9)
+        val reading = cameraReading(roll = 0.0, pitch = -80.0)
+        for (style in MonitorLevelStyle.entries) {
+            val display = assertIs<MonitorLevelDisplay.Bubble>(liveLevelDisplay(reading, style, bubble))
+            assertEquals(10.0, display.yDeg, 1e-9)
+        }
+        assertEquals(
+            "Camera virtual horizon, bubble",
+            liveLevelAccessibilityDescription(reading, MonitorLevelStyle.HORIZON, showsBubble = true),
+        )
+    }
+
+    @Test
+    fun `the phone's tilt fallback never shows the bubble`() {
+        val reading =
+            resolveLiveLevel(camera = null, deviceGravity = MonitorDeviceTilt(0.0, -85.0, MonitorTiltSource.GRAVITY_SENSOR))
+
+        assertNotNull(reading)
+        assertEquals(
+            MonitorLevelDisplay.Horizon(0.0),
+            liveLevelDisplay(reading, MonitorLevelStyle.HORIZON, LevelMode.Bubble(0.0, 5.0)),
+        )
+    }
+
+    @Test
+    fun `the bubble lapses once the camera stops reporting its level`() {
+        val world = LevelReading()
+        assertNotNull(cameraLevelBubble(world, LiveCameraLevel(0.0, -80.0, 0.0), now = 0.0))
+
+        assertNotNull(cameraLevelBubble(world, level = null, now = 0.5))
+        assertNull(cameraLevelBubble(world, level = null, now = 5.0))
+    }
+
+    private fun cameraReading(roll: Double, pitch: Double) =
+        LiveLevelReading(rollDegrees = roll, pitchDegrees = pitch, source = LiveLevelSource.CAMERA, isDebugFixture = false)
 
     @Test
     fun `debug focus accessibility never claims fixture data is camera focus`() {

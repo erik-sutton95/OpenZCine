@@ -54,7 +54,7 @@ Install local tooling with `just setup` (macOS / Homebrew).
 - `vendor/` — **gitignored.** Local-only material; nothing here is committed or required to build.
 - `ref/` — **gitignored** local reference material.
 - `docs/` — engineering references: `commit-hygiene.md` (what must never be committed),
-  `nikon-mtp.md` (protocol sourcing and maintenance policy), `nikon-sdk.md` (no-vendor-SDK policy),
+  `nikon-mtp.md` (protocol sourcing and maintenance policy), `nikon-sdk.md` (protocol sources and what Nikon material is never committed),
   `android-control-writes.md` (Android control write authority — no soft second-guess after
   native accept), `PROJECT-MANAGEMENT.md` (Kaneo board conventions + agent sync contract).
 - `docs/design/` — design specs, implementation plans, and archived browser prototypes.
