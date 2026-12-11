@@ -235,6 +235,7 @@ internal val MonitorAssistState.feedEffectsConfiguration: FeedEffectsConfigurati
             zebraMidtoneEnabled = zebraMidtone,
             zebraMidtoneIre = zebraMidtoneIRE.toFloat(),
             zebraMidtoneColor = zebraMidtoneColor,
+            zebraMidtoneTarget = zebraMidtoneTarget,
         ).normalized()
 
 /** The framing overlays for one visibility predicate; the level style is this camera's own. */

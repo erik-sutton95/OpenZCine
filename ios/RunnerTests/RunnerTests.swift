@@ -1616,8 +1616,10 @@ final class RunnerTests: XCTestCase {
     @MainActor
     func testExposureAssistsFollowTheReportedMovieTone() {
         let model = NativeAppModel(assist: .scratch())
-        model.assist.set(.falseColor, visible: true, context: .liveView)
-        model.assist.set(.zebra, visible: true, context: .liveView)
+        // False colour and zebra take turns since #470; a restored pair still draws both, so
+        // both curves are checked at once.
+        model.assist.falseColor = true
+        model.assist.zebra = true
         model.connection = .connected
         model.cameraFileTypeModes = PTPCameraPropertyDecoders.fileTypeModes(
             fromEnum: [0x0000_0801, 0x0001_0800, 0x0001_0A00, 0x0031_0A03])

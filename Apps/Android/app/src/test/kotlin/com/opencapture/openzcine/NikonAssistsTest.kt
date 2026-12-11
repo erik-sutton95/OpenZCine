@@ -19,6 +19,8 @@ import com.opencapture.opencine.media.MonitorDesqueezePreset
 import com.opencapture.opencine.media.MonitorPeakingColor
 import com.opencapture.opencine.media.MonitorPeakingSense
 import com.opencapture.opencine.media.MonitorZebraPaint
+import com.opencapture.opencine.media.MonitorTransfer
+import com.opencapture.opencine.media.MonitorZebraMidtoneTarget
 import com.opencapture.opencine.media.ScopeDisplayScale
 import com.opencapture.opencine.appkit.MonitorAssistState
 import com.opencapture.opencine.appkit.MonitorDisplayMode
@@ -393,6 +395,40 @@ class NikonAssistsTest {
         assertNull(state.live.lut)
         assertEquals(0.0, state.live.lutExposureStops, "no LUT, nothing to pull")
         assertEquals(-1.0, restore().shared.lutExposureStops)
+    }
+
+    @Test
+    fun `mid grey zebra stripes the recording curve's grey and the level stays the operator's`() {
+        // #470 (iOS testMidGreyZebraStripesTheCurvesGrey).
+        val state = restore().shared
+        state.setZebraMidtone(ire = 70.0)
+        assertEquals(70f, state.feedEffectsConfiguration.midtoneMonitorIre(MonitorTransfer.NLOG))
+        state.updateZebraMidtoneTarget(MonitorZebraMidtoneTarget.MIDDLE_GRAY)
+        val grey = state.feedEffectsConfiguration
+        assertEquals(MonitorZebraMidtoneTarget.MIDDLE_GRAY, grey.zebraMidtoneTarget)
+        for (transfer in listOf(MonitorTransfer.NLOG, MonitorTransfer.LOG3G10)) {
+            assertEquals(
+                MonitorZebraMidtoneTarget.middleGrayIRE(transfer).toFloat(), grey.midtoneMonitorIre(transfer),
+                transfer.name,
+            )
+        }
+        assertTrue(grey.midtoneMonitorIre(MonitorTransfer.NLOG) != grey.midtoneMonitorIre(MonitorTransfer.LOG3G10))
+        assertEquals(70.0, restore().shared.zebraMidtoneIRE, "the level waits for a switch back")
+        assertEquals(MonitorZebraMidtoneTarget.MIDDLE_GRAY, restore().shared.zebraMidtoneTarget)
+    }
+
+    @Test
+    fun `false colour and zebra take turns on the live and playback pictures`() {
+        // #470 (iOS testFalseColourAndZebraTakeTurns): both repaint the picture.
+        val state = restore().shared
+        state.toggle(MonitorAssistTool.FALSE)
+        state.toggle(MonitorAssistTool.ZEBRA)
+        assertFalse(state.isOn(MonitorAssistTool.FALSE))
+        assertTrue(state.isOn(MonitorAssistTool.ZEBRA))
+        state.togglePlayback(MonitorAssistTool.ZEBRA)
+        state.togglePlayback(MonitorAssistTool.FALSE)
+        assertTrue(state.isPlaybackVisible(MonitorAssistTool.FALSE))
+        assertFalse(state.isPlaybackVisible(MonitorAssistTool.ZEBRA))
     }
 
     @Test
