@@ -62,6 +62,15 @@ All notable changes to this project are documented here. The format is based on
 - Android: Wi-Fi media reads use 1 MiB requests, as on iOS, so live view keeps its deadline while a
   clip downloads.
 
+### Added: N-RAW and R3D masters in the gallery
+
+- A card shot in N-RAW without proxies is no longer empty: N-RAW and R3D masters list in All and
+  Videos as cards. The phone cannot play them, and opening one says so (OpenCine #440).
+- iOS: Settings > Storage > Show RAW Video (off by default) also lists masters whose proxy is on
+  the card. Off, the proxy stands in for its master, as before.
+- Android: a clip in a format the phone cannot decode, such as ProRes, now says so instead of
+  showing a generic playback error.
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of

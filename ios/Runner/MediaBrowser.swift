@@ -249,8 +249,13 @@ struct MediaBrowserView: View {
                     share: true, delete: model.canDeleteMedia([record.payload]))
             }, deletionMessage: { model.deletionConfirmMessage(for: $0.map(\.payload)) },
             openNotice: { record in
-                MediaClipFilename.isR3D(record.payload.filename)
-                    ? "R3D master - no playable proxy was found for this clip." : nil
+                let name = record.payload.filename
+                let kind =
+                    MediaClipFilename.isNRAW(name)
+                    ? "N-RAW" : MediaClipFilename.isR3D(name) ? "R3D" : nil
+                return kind.map {
+                    "\($0) master. This phone cannot play it; record with proxies on to play the take here."
+                }
             })
     }
     private func navigate(_ action: MonitorMediaGalleryNavigation) {
