@@ -1,0 +1,320 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "" : {
+
+    },
+    "%@, tap to show the whole picture" : {
+
+    },
+    "%@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$@"
+          }
+        }
+      }
+    },
+    "%lld" : {
+
+    },
+    "50/50" : {
+
+    },
+    "50/50 comparison" : {
+
+    },
+    "ASK FOR CONTROL" : {
+
+    },
+    "Answers: %lld, cancels: %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Answers: %1$lld, cancels: %2$lld"
+          }
+        }
+      }
+    },
+    "Back to scan" : {
+
+    },
+    "Camera IP (e.g. 192.168.1.246)" : {
+
+    },
+    "Camera Wi-Fi SSID" : {
+
+    },
+    "Camera Wi-Fi key" : {
+
+    },
+    "Camera address" : {
+
+    },
+    "Camera unavailable" : {
+
+    },
+    "Camera viewfinder" : {
+
+    },
+    "Cancel" : {
+
+    },
+    "Cancel Stack" : {
+
+    },
+    "Capturing" : {
+
+    },
+    "Child removed" : {
+
+    },
+    "Close stabilization" : {
+
+    },
+    "Closes the scanner without joining" : {
+
+    },
+    "Connect to this address" : {
+
+    },
+    "Connected" : {
+
+    },
+    "Couldn't Share Diagnostics" : {
+
+    },
+    "Decrease %@" : {
+
+    },
+    "Delete" : {
+
+    },
+    "Enter Wi‑Fi Details" : {
+
+    },
+    "Enter camera address" : {
+
+    },
+    "Enter manually" : {
+
+    },
+    "Enter the complete SSID and an 8–63 character Wi-Fi key." : {
+
+    },
+    "GIVE BACK CONTROL" : {
+
+    },
+    "HDMI %@" : {
+
+    },
+    "HDMI settings" : {
+
+    },
+    "HI-RES" : {
+
+    },
+    "Hi-Res Zoom" : {
+
+    },
+    "Hidden" : {
+
+    },
+    "Hide child" : {
+
+    },
+    "Hold to drive the power zoom." : {
+
+    },
+    "Increase %@" : {
+
+    },
+    "Join" : {
+
+    },
+    "Joining the camera's Wi‑Fi needs Wi‑Fi turned on. Enable it in Control Center or Settings, then try again." : {
+
+    },
+    "Leave the camera's Wi‑Fi" : {
+
+    },
+    "Legacy chooser" : {
+
+    },
+    "Load" : {
+
+    },
+    "Lock controls" : {
+
+    },
+    "NEAR" : {
+
+    },
+    "Not available on this camera" : {
+
+    },
+    "Not now" : {
+
+    },
+    "OK" : {
+
+    },
+    "Observe ON" : {
+
+    },
+    "Off" : {
+
+    },
+    "Offer movie choices" : {
+
+    },
+    "On" : {
+
+    },
+    "Open stabilization" : {
+
+    },
+    "Open the camera list" : {
+
+    },
+    "OpenZCine" : {
+
+    },
+    "Opens a field for the IP shown on the camera's network screen" : {
+
+    },
+    "Opens fields for the camera network name and key" : {
+
+    },
+    "Pair" : {
+
+    },
+    "Pair with camera?" : {
+
+    },
+    "Panel closed" : {
+
+    },
+    "Passcode" : {
+
+    },
+    "Power zoom speed %lld" : {
+
+    },
+    "Preparing…" : {
+
+    },
+    "REVOKE CONTROL" : {
+
+    },
+    "Required to reach your camera over Wi‑Fi. Allow it to continue." : {
+
+    },
+    "Reset" : {
+
+    },
+    "Reset TC" : {
+
+    },
+    "Retire source" : {
+
+    },
+    "SIMULATED independent stabilization" : {
+
+    },
+    "SPD" : {
+
+    },
+    "Scan Wi‑Fi Details" : {
+
+    },
+    "Scanned from the camera screen. Edit it if it misread." : {
+
+    },
+    "Share diagnostics" : {
+
+    },
+    "Show decision" : {
+
+    },
+    "Show parent decision" : {
+
+    },
+    "Shown" : {
+
+    },
+    "Shutter" : {
+
+    },
+    "Start" : {
+
+    },
+    "Start Stack" : {
+
+    },
+    "Stop" : {
+
+    },
+    "Switching networks" : {
+
+    },
+    "Switching networks…" : {
+
+    },
+    "T" : {
+
+    },
+    "Tap focus" : {
+
+    },
+    "Tap the palette button to show or hide the centre crosshair." : {
+
+    },
+    "This device is on the camera's own Wi‑Fi, which doesn't pass traffic between devices, so the broadcast can't reach it here. Switch to your regular Wi‑Fi, then join." : {
+
+    },
+    "Timer running" : {
+
+    },
+    "Try again" : {
+
+    },
+    "Unavailable in AF-F. The camera refocuses continuously in this mode." : {
+
+    },
+    "Unlock controls" : {
+
+    },
+    "Use These Details" : {
+
+    },
+    "W" : {
+
+    },
+    "Waiting for an internet connection before opening %@." : {
+
+    },
+    "Waiting to open %@" : {
+
+    },
+    "Watching another device?" : {
+
+    },
+    "Wi‑Fi is off" : {
+
+    },
+    "Zoom in" : {
+
+    },
+    "Zoom out" : {
+
+    },
+    "∞" : {
+
+    }
+  },
+  "version" : "1.0"
+}

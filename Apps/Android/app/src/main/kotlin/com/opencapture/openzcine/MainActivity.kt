@@ -4,6 +4,8 @@ import com.opencapture.opencine.appkitnative.MonitorReferenceStore
 
 import com.opencapture.opencine.platform.WifiLowLatencyLock
 import com.opencapture.opencine.appkit.retainedMonitorRoot
+import android.content.Context
+import com.opencapture.opencine.appkit.AppLanguageStore
 import com.opencapture.opencine.appkit.MonitorActivityLaunch
 import com.opencapture.opencine.appkit.rememberMonitorLaunchSplash
 import com.opencapture.opencine.appkit.MonitorKeepScreenAwake
@@ -211,6 +213,11 @@ class MainActivity : ComponentActivity() {
 
     /** Holds the solid system SplashScreen until the first Compose frame; the root brands from then on. */
     private val launch = MonitorActivityLaunch()
+
+    /** S13-001: before Android 13 the in-app language applies here; from 13 the system applies it. */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguageStore.wrap(newBase))
+    }
 
     /** The session and its owners, kept across recreation (an undeclared configuration change). */
     internal lateinit var root: AppRoot
