@@ -3334,6 +3334,214 @@ extension RunnerTests {
         XCTAssertTrue(CameraPicker.stillFocus.modes[1].options.contains("3D tracking"))
     }
 
+    /// The FOCUS popup carries the body's AF speed and tracking (#436): the tabs centre on the
+    /// body's readback, a pick lands in the snapshot at once, and both lock during a take, where
+    /// the body refuses them. AF mode stays writable then.
+    @MainActor
+    func testFocusPopupOffersAFSpeedAndTrackingLockedDuringATake() {
+        let model = NativeAppModel()
+        model.isDemoSession = true
+        XCTAssertEqual(
+            Array(model.pickerModes(for: .focus).map(\.title).suffix(2)), ["AF Speed", "Tracking"])
+        model.applyCameraRead(.movieAFSpeed, Data([0xFE]))
+        XCTAssertEqual(model.pickerModeValue(.focus, mode: 3), "-2")
+        XCTAssertEqual(model.pickerModeValue(.focus, mode: 4), "4", "the body's default until read")
+        XCTAssertFalse(model.pickerModeDisabled(.focus, mode: 3))
+
+        model.applyPicker(.focus, mode: 3, value: "+4")
+        model.applyPicker(.focus, mode: 4, value: "2")
+        XCTAssertEqual(model.cameraPropertySnapshot.movieAutofocus.speed, "+4")
+        XCTAssertEqual(model.cameraPropertySnapshot.movieAutofocus.trackingSensitivity, "2")
+
+        model.isRecording = true
+        XCTAssertTrue(model.pickerModeDisabled(.focus, mode: 3))
+        XCTAssertTrue(model.pickerModeDisabled(.focus, mode: 4))
+        XCTAssertFalse(model.pickerModeDisabled(.focus, mode: 0))
+        model.applyPicker(.focus, mode: 3, value: "-5")
+        model.applyMovieAutofocus(.movieAFSpeedApply, value: "REC only")
+        XCTAssertEqual(model.cameraPropertySnapshot.movieAutofocus.speed, "+4")
+        XCTAssertNil(model.cameraPropertySnapshot.movieAutofocus.applyWhen)
+    }
+
+    /// The touch focus style is an app setting: it persists, and a missing choice is Auto.
+    @MainActor
+    func testTouchFocusStylePersistsAndDefaultsToAuto() {
+        let key = "touchFocusStyle"
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        UserDefaults.standard.removeObject(forKey: key)
+        XCTAssertEqual(NativeAppModel().touchFocusStyle, .auto)
+        NativeAppModel().touchFocusStyle = .cinematic
+        XCTAssertEqual(NativeAppModel().touchFocusStyle, .cinematic)
+    }
+
+    /// Focus pull (#437): off by default, its switch puts the Focus Panel on the live surface,
+    /// and switching it off disarms Add points and closes setup.
+    @MainActor func testFocusPullSwitchOwnsTheFocusPanel() {
+        let key = "focusPullEnabled"
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        UserDefaults.standard.removeObject(forKey: key)
+        let model = NativeAppModel()
+        XCTAssertFalse(model.focusPullEnabled)
+        XCTAssertNil(model.focusPullAccessory)
+        XCTAssertFalse(model.monitorAvailableSections.contains(.focusAccessory))
+        model.focusPullEnabled = true
+        XCTAssertNotNil(model.focusPullAccessory)
+        XCTAssertTrue(model.monitorAvailableSections.contains(.focusAccessory))
+        model.focusPullAddingPoints = true
+        model.focusPullExpanded = true
+        model.focusPullEnabled = false
+        XCTAssertFalse(model.focusPullAddingPoints)
+        XCTAssertFalse(model.focusPullExpanded)
+        XCTAssertTrue(NativeAppModel().focusPullEnabled == false)
+    }
+
+    /// Marks keep the newest six with the NEW HOLD, a drag maps back through the presented
+    /// picture, and with no camera the panel says why Run is off.
+    @MainActor func testFocusPullMarksMapThroughThePictureAndRunNeedsACamera() {
+        let model = NativeAppModel()
+        model.focusPullActions.setNewHold("5 s")
+        for index in 0..<7 { model.addFocusPullMark(x: Double(index) / 10, y: 0.5) }
+        let state = model.focusPullPanelState
+        XCTAssertEqual(state.marks.count, 6)
+        XCTAssertEqual(state.marks.map(\.hold), Array(repeating: "5 s", count: 6))
+        XCTAssertFalse(state.canRun)
+        XCTAssertEqual(state.unavailable, "Focus pull needs a connected camera.")
+
+        let size = CGSize(width: 400, height: 225)
+        let first = model.focusPullPlan.points[0]
+        let drawn = model.focusPullScreenPoint(first, in: size)
+        XCTAssertEqual(drawn.x, first.x * 400, accuracy: 0.001)
+        model.moveFocusPullMark(first.id, to: CGPoint(x: drawn.x + 40, y: drawn.y), in: size)
+        XCTAssertEqual(model.focusPullPlan.points[0].x, first.x + 0.1, accuracy: 0.001)
+    }
+
+    @MainActor func testFocusPullStatusLineNamesTheMarkAndWhatComesNext() {
+        XCTAssertEqual(
+            NativeAppModel.focusPullStatusLine(nil, marks: 0, mode: .sequence),
+            "Add points, then tap the picture to place marks.")
+        XCTAssertEqual(
+            NativeAppModel.focusPullStatusLine(.holding(1), marks: 3, mode: .sequence),
+            "Holding mark 2 of 3. Next skips the hold.")
+        XCTAssertEqual(
+            NativeAppModel.focusPullStatusLine(.waitingForNext(0), marks: 2, mode: .pull),
+            "On mark 1 of 2. Next pulls on.")
+    }
+
+    /// PUNCH is the camera's own magnifier, so its tab exists only when the body lists a ladder.
+    /// It sits last, so the earlier FOCUS tabs keep their indices, and it reads the camera.
+    @MainActor
+    func testFocusPunchTabFollowsTheBodysLadder() {
+        let model = NativeAppModel()
+        model.isDemoSession = true
+        XCTAssertEqual(model.pickerModes(for: .focus), CameraPicker.focus.modes)
+
+        // The ZR descriptor lists monitor and EVF widths; one step per magnification survives.
+        model.focusPunchLadder = NikonFocusPunch.ladder(
+            descriptorValues: [0, 2_400, 1_200, 600, 300, 2_560, 1_280])
+        let modes = model.pickerModes(for: .focus)
+        XCTAssertEqual(Array(modes.dropLast()), CameraPicker.focus.modes)
+        XCTAssertEqual(modes.last?.title, CameraPicker.focusPunchTitle)
+        XCTAssertEqual(modes.last?.options, ["Off", "50%", "100%", "200%", "400%"])
+        let punch = modes.count - 1
+        XCTAssertTrue(model.isFocusPunchMode(.focus, mode: punch))
+        XCTAssertFalse(model.isFocusPunchMode(.focus, mode: 0))
+        XCTAssertFalse(model.isFocusPunchMode(.stillFocus, mode: punch))
+        XCTAssertEqual(model.pickerModeValue(.focus, mode: punch), "Off")
+
+        let area = model.focusArea
+        model.applyPicker(.focus, mode: punch, value: "200%")
+        XCTAssertEqual(model.cameraPropertySnapshot.focusPunch, "200%")
+        XCTAssertEqual(model.pickerModeValue(.focus, mode: punch), "200%")
+        XCTAssertEqual(model.focusArea, area)
+        // A label off the body's ladder writes nothing.
+        model.applyFocusPunch("800%")
+        XCTAssertEqual(model.cameraPropertySnapshot.focusPunch, "200%")
+    }
+
+    /// The badge keeps a punched-in picture from passing for the whole shot, and one tap puts the
+    /// camera back. During a take the body does not magnify the picture it sends, so the tab
+    /// grays out, a pick is refused with the reason and the badge leaves the picture.
+    @MainActor
+    func testFocusPunchBadgeExitsAndStaysOutOfATake() {
+        let model = NativeAppModel()
+        model.isDemoSession = true
+        model.isMonitorPresented = true
+        model.focusPunchLadder = NikonFocusPunch.ladder(descriptorValues: [2_400, 1_200, 600])
+        let punch = model.pickerModes(for: .focus).count - 1
+        XCTAssertNil(model.focusPunchBadge)
+
+        model.applyFocusPunch("100%")
+        XCTAssertEqual(model.focusPunchBadge, "PUNCH 100%")
+        XCTAssertFalse(model.pickerModeDisabled(.focus, mode: punch))
+
+        model.isRecording = true
+        XCTAssertNil(model.focusPunchBadge)
+        XCTAssertTrue(model.pickerModeDisabled(.focus, mode: punch))
+        XCTAssertFalse(model.pickerModeDisabled(.focus, mode: 0))
+        model.applyFocusPunch("200%")
+        XCTAssertEqual(model.cameraPropertySnapshot.focusPunch, "100%")
+        XCTAssertEqual(model.monitorNote, NikonFocusPunch.recordingReason)
+
+        model.isRecording = false
+        model.exitFocusPunch()
+        XCTAssertEqual(model.cameraPropertySnapshot.focusPunch, NikonFocusPunch.offLabel)
+        XCTAssertNil(model.focusPunchBadge)
+    }
+
+    /// The W / T rocker drives a real PZ lens only: a lens without bit 8, the demo and a relay
+    /// watcher get none. HI-RES shows wherever the body reports the switch.
+    func testPowerZoomRockerShowsOnlyForAPowerZoomLensOnTheCamera() {
+        let pz = PTPCameraPropertySnapshot().applying(
+            property: .lensTypeML, data: Data(ByteCoding.uint64LE(1 << 8)))
+        let plain = PTPCameraPropertySnapshot().applying(
+            property: .lensTypeML, data: Data(ByteCoding.uint64LE(1 << 4)))
+        func shows(
+            _ snapshot: PTPCameraPropertySnapshot, session: Bool = true, demo: Bool = false,
+            relay: Bool = false
+        ) -> Bool {
+            NativeAppModel.showsPowerZoom(
+                snapshot: snapshot, hasSession: session, isDemo: demo, isRelay: relay)
+        }
+        XCTAssertTrue(shows(pz))
+        XCTAssertFalse(shows(plain))
+        XCTAssertFalse(shows(PTPCameraPropertySnapshot()))
+        XCTAssertFalse(shows(pz, session: false))
+        XCTAssertFalse(shows(pz, demo: true))
+        XCTAssertFalse(shows(pz, relay: true))
+
+        let hiRes = PTPCameraPropertySnapshot().applying(property: .hiResZoom, data: Data([0]))
+        XCTAssertTrue(
+            NativeAppModel.showsHiResZoom(
+                snapshot: hiRes, hasSession: true, isDemo: false, isRelay: false))
+        XCTAssertFalse(
+            NativeAppModel.showsHiResZoom(
+                snapshot: PTPCameraPropertySnapshot(), hasSession: true, isDemo: false,
+                isRelay: false))
+        XCTAssertFalse(
+            NativeAppModel.showsHiResZoom(
+                snapshot: hiRes, hasSession: true, isDemo: false, isRelay: true))
+    }
+
+    /// Without a camera nothing drives, and a release with nothing held sends nothing. Hi-Res Zoom
+    /// is a standby switch: a take refuses it with the reason.
+    @MainActor
+    func testPowerZoomNeedsACameraAndHiResZoomWaitsForStandby() {
+        let model = NativeAppModel()
+        model.isMonitorPresented = true
+        model.startPowerZoom(.tele)
+        XCTAssertNil(model.powerZoomHeld)
+        model.stopPowerZoom()
+        XCTAssertNil(model.powerZoomHeld)
+        XCTAssertEqual(model.powerZoomSpeed, NikonPowerZoom.defaultSpeed)
+
+        model.isRecording = true
+        model.toggleHiResZoom()
+        XCTAssertEqual(model.monitorNote, NikonHiResZoom.recordingReason)
+        XCTAssertNil(model.cameraPropertySnapshot.hiResZoom)
+    }
+
     // MARK: - Controls that must be able to act
 
     /// The photography strip's WB tile reads the STILLS white balance. `WhiteBalance` (0x5005) and
@@ -3590,7 +3798,7 @@ extension RunnerTests {
 final class NikonSessionPortMappingTests: XCTestCase {
     @MainActor
     func testMovieExposureAndWhiteBalanceRouteThroughTheSessionSeam() {
-        let movieControls: [CameraPicker] = [.iso, .whiteBalance, .shutter, .iris]
+        let movieControls: [CameraPicker] = [.iso, .whiteBalance, .shutter, .iris, .ev]
         for picker in CameraPicker.allCases {
             let setting = picker.nikonControlSetting
             XCTAssertEqual(setting != nil, movieControls.contains(picker), "\(picker)")
