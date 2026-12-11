@@ -1243,6 +1243,50 @@ struct OperatorSettingsPanel: View {
                         set: { if model.operatorLiveIdentity == identity { select($0) } }),
                     help: help, feedback: settingsFeedback)), compact: compact)
     }
+    #if !targetEnvironment(macCatalyst)
+        /// iPad: which attached capture device feeds the picture, shown once there is a choice,
+        /// and the mode it runs, Automatic or one remembered per device (S10-014).
+        private var hdmiCaptureChoiceRows: [MonitorSettingsSourceProperty] {
+            var rows: [MonitorSettingsSourceProperty] = []
+            let automatic = "Automatic"
+            let devices = HDMICaptureDeviceNames.distinct(model.hdmiCaptureDevices)
+            let chosenMissing =
+                !model.hdmiCaptureDeviceID.isEmpty
+                && !devices.contains { $0.id == model.hdmiCaptureDeviceID }
+            if devices.count > 1 || !model.hdmiCaptureDeviceID.isEmpty {
+                let missing = "Chosen device (not connected)"
+                rows.append(
+                    choice(
+                        id: "picture.captureSelection", title: "HDMI Input",
+                        help:
+                            "Which attached capture device feeds the picture. Automatic uses the first one attached. A chosen device that is unplugged stays chosen, and the picture waits for it.",
+                        options: [automatic] + devices.map(\.name)
+                            + (chosenMissing ? [missing] : []),
+                        value: chosenMissing
+                            ? missing
+                            : devices.first { $0.id == model.hdmiCaptureDeviceID }?.name
+                                ?? automatic
+                    ) { value in
+                        guard value != missing else { return }
+                        model.selectHDMICaptureDevice(devices.first { $0.name == value }?.id ?? "")
+                    })
+            }
+            let modes = model.hdmiCaptureModes
+            if !modes.isEmpty {
+                rows.append(
+                    choice(
+                        id: "picture.captureMode", title: "Capture Format",
+                        help:
+                            "Automatic picks the device's best 16:9 mode and runs the camera's own frame rate when the device offers it, so every camera frame arrives once without repeats or tearing. Choose a mode to override it; the choice is remembered for this device. A mode the camera's HDMI output cannot fill shows the device's own \"No Signal\" card or a slower picture.",
+                        options: [automatic] + modes.map(\.operatorLabel),
+                        value: model.hdmiCaptureMode?.operatorLabel ?? automatic
+                    ) { value in
+                        model.selectHDMICaptureMode(modes.first { $0.operatorLabel == value })
+                    })
+            }
+            return rows
+        }
+    #endif
     private var sourceGroups: [MonitorSettingsSourceGroup] {
         var groups: [MonitorSettingsSourceGroup] = []
         var source: [MonitorSettingsSourceProperty] = []
@@ -1296,6 +1340,8 @@ struct OperatorSettingsPanel: View {
                     ) {
                         model.selectMacCaptureFrameRate($0 == "1080p30" ? 30 : 60)
                     })
+            #else
+                source.append(contentsOf: hdmiCaptureChoiceRows)
             #endif
             source.append(
                 .init(
