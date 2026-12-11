@@ -1,5 +1,7 @@
 import CoreGraphics
 import MonitorUI
+import OpenCineMotion
+import OpenZCineCore
 import Testing
 
 @testable import Runner
@@ -111,5 +113,50 @@ struct LevelGaugeSeatTests {
                 contentGlobal: CGRect(x: 5000, y: 5000, width: 800, height: 450), size: size,
                 screen: CGRect(x: 0, y: 0, width: 402, height: 874))
                 == content)
+    }
+}
+
+/// OpenCine#467: the camera's level shows core's bubble near plumb; the phone's tilt never does.
+@MainActor
+@Suite("Level bubble near plumb")
+struct LevelBubbleTests {
+    @Test("A level camera keeps the chosen horizon or gauge")
+    func levelCameraKeepsItsStyle() {
+        var world = LevelReading()
+        world.ingest(rollDeg: 4, tiltDeg: -10, now: 0)
+        #expect(
+            FeedLevelView.display(style: .horizon, roll: 4, pitch: -10, world: world, now: 0)
+                == .horizon(rollDeg: 4))
+        #expect(
+            FeedLevelView.display(style: .gauge, roll: 4, pitch: -10, world: world, now: 0)
+                == .gauges(rollDeg: 4, tiltDeg: -10))
+    }
+
+    @Test("Pointing near straight down shows the bubble in either style")
+    func plumbShowsTheBubble() {
+        var world = LevelReading()
+        world.ingest(rollDeg: 0, tiltDeg: -80, now: 0)
+        for style in [AssistConfiguration.Level.Style.horizon, .gauge] {
+            guard
+                case .bubble(let x, let y) = FeedLevelView.display(
+                    style: style, roll: 0, pitch: -80, world: world, now: 0)
+            else {
+                Issue.record("expected the bubble for \(style)")
+                continue
+            }
+            #expect(abs(x) < 1e-9 && abs(y - 10) < 1e-9)
+        }
+    }
+
+    @Test("The phone's tilt and a stale camera level keep the chosen style")
+    func fallbackAndStaleKeepTheStyle() {
+        var world = LevelReading()
+        world.ingest(rollDeg: 0, tiltDeg: -80, now: 0)
+        #expect(
+            FeedLevelView.display(style: .horizon, roll: 0, pitch: -80, world: nil, now: 0)
+                == .horizon(rollDeg: 0))
+        #expect(
+            FeedLevelView.display(style: .gauge, roll: 0, pitch: -80, world: world, now: 5)
+                == .gauges(rollDeg: 0, tiltDeg: -80))
     }
 }

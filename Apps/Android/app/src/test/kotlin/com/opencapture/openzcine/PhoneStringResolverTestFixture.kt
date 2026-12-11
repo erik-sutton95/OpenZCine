@@ -12,6 +12,11 @@ internal val testPhoneStrings =
             R.string.command_section_focus -> "Focus"
             R.string.command_section_audio -> "Audio"
             R.string.command_section_monitor -> "Monitor"
+            R.string.command_section_timecode -> "Timecode"
+            R.string.command_title_rec_tc -> "Rec TC"
+            R.string.command_title_tc_run -> "Run"
+            R.string.command_title_drop_frame -> "Drop Frame"
+            R.string.command_title_tc_origin -> "Origin"
             R.string.command_title_tone -> "Tone"
             R.string.command_title_picture_profile -> "Picture Profile"
             R.string.command_title_grid -> "Grid"
@@ -24,6 +29,7 @@ internal val testPhoneStrings =
                 "Camera property readback is limited: ${args[0]}."
             R.string.command_reason_aperture ->
                 "This camera did not provide apertures for the mounted lens."
+            R.string.command_reason_aperture_camera_owned -> "The camera sets the aperture in this mode."
             R.string.command_reason_evr ->
                 "Electronic VR is unavailable for this camera or active codec."
             R.string.command_shutter_wait_lock -> "Waiting for the camera shutter lock state."
@@ -47,6 +53,7 @@ internal fun commandDashboardPresentation(
     sessionState: CameraSessionState,
     tileOrder: List<CommandTileKind>,
     recording: Boolean = false,
+    remoteModeHeld: Boolean = false,
 ): CommandDashboardPresentation =
     commandDashboardPresentation(
         snapshot = snapshot,
@@ -55,4 +62,5 @@ internal fun commandDashboardPresentation(
         tileOrder = tileOrder,
         strings = testPhoneStrings,
         recording = recording,
+        remoteModeHeld = remoteModeHeld,
     )

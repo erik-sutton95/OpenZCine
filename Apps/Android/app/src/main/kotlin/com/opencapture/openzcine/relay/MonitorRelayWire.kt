@@ -20,14 +20,17 @@ internal class DeployedMonitorRelayCodec : RelayControlWireCodec<
         watchableTXTKey = MonitorRelayWire.WATCHABLE_TXT_KEY,
         presenceTcpPort = MonitorRelayWire.PRESENCE_TCP_PORT,
         jpegCodec = MonitorRelayWire.FrameCodec.JPEG, hevcCodec = MonitorRelayWire.FrameCodec.HEVC,
-        acceptsPeerCodecDeclaration = true)
+        acceptsPeerCodecDeclaration = true, messageKinds = MonitorRelayWire.Kind.all,
+        revision = MonitorRelayWire.REVISION)
     override fun videoDescription(metadata: MonitorRelayWire.FrameMetadata) = RelayVideoDescription(
         metadata.codec, metadata.isKeyframe, metadata.parameterSets)
     override fun encodeHello(hello: RelayPeerHello) = MonitorRelayWire.Hello(
-        hello.version, hello.hostName, hello.cameraName, hello.passcode, hello.codecs, hello.watcherID).toJson().bytes()
+        hello.version, hello.hostName, hello.cameraName, hello.passcode, hello.codecs, hello.watcherID,
+        hello.revision).toJson().bytes()
     override fun decodeHello(payload: ByteArray): RelayPeerHello {
         val hello = MonitorRelayWire.Hello.fromJson(json(payload))
-        return RelayPeerHello(hello.version, hello.hostName, hello.cameraName, hello.passcode, hello.codecs, hello.watcherId)
+        return RelayPeerHello(hello.version, hello.hostName, hello.cameraName, hello.passcode, hello.codecs, hello.watcherId,
+            revision = hello.revision)
     }
     override fun encodeState(state: MonitorRelayWire.State) = state.toJson().bytes()
     override fun decodeState(payload: ByteArray) = MonitorRelayWire.State.fromJson(json(payload))

@@ -13,6 +13,7 @@ import com.opencapture.openzcine.FeedEffects
 import com.opencapture.openzcine.FeedEffectsConfiguration
 import com.opencapture.openzcine.FeedEffectsRenderPlans
 import com.opencapture.openzcine.FeedEffectsRenderer
+import com.opencapture.openzcine.FeedFalseColorScale
 import com.opencapture.openzcine.FeedLutSelection
 import com.opencapture.openzcine.bridge.SwiftCore
 import com.opencapture.openzcine.lut.AndroidLutLibrary
@@ -31,7 +32,20 @@ import kotlinx.coroutines.withContext
 interface MulticamLookRenderer : AutoCloseable {
     /** The graded picture, or `null` when this look cannot render now. */
     fun render(frame: Bitmap, selection: FeedLutSelection): Bitmap?
+
+    /**
+     * The picture with its LUT ([selection], null for none) and the stage's [falseColor], as Live
+     * View bakes them together; `null` when this renderer cannot paint false color.
+     */
+    fun render(frame: Bitmap, selection: FeedLutSelection?, falseColor: MulticamFalseColor?): Bitmap? =
+        if (falseColor == null && selection != null) render(frame, selection) else null
 }
+
+/**
+ * The stage's false color on one member: Live View's [scale], read with the curve of the member's
+ * recording tone ([camera], the input Live View's mapping takes). iOS twin: `FalseColorSettings`.
+ */
+data class MulticamFalseColor(val scale: FeedFalseColorScale, val camera: ExposureAssistCameraInput)
 
 /**
  * The production adapter: the same immutable plan and AGSL chain the single-camera feed and the
@@ -41,11 +55,13 @@ interface MulticamLookRenderer : AutoCloseable {
 @RequiresApi(33)
 internal class NativeMulticamLookRenderer(private val library: AndroidLutLibrary?) : MulticamLookRenderer {
     private val plans = FeedEffectsRenderPlans()
-    private var key: Pair<FeedLutSelection, Long>? = null
+    private var key: Triple<FeedLutSelection?, MulticamFalseColor?, Long>? = null
     private var renderer: FeedEffectsRenderer? = null
 
-    override fun render(frame: Bitmap, selection: FeedLutSelection): Bitmap? {
-        val next = selection to (library?.renderGeneration?.value ?: 0L)
+    override fun render(frame: Bitmap, selection: FeedLutSelection): Bitmap? = render(frame, selection, null)
+
+    override fun render(frame: Bitmap, selection: FeedLutSelection?, falseColor: MulticamFalseColor?): Bitmap? {
+        val next = Triple(selection, falseColor, library?.renderGeneration?.value ?: 0L)
         if (key != next) {
             renderer?.close()
             renderer = null
@@ -54,8 +70,10 @@ internal class NativeMulticamLookRenderer(private val library: AndroidLutLibrary
                 // This worker is the member's own thread, never Main.
                 runBlocking { library?.prepare(selection.value) }
             }
-            val plan = plans.create(FeedEffects(lut = selection), FeedEffectsConfiguration(), ExposureAssistCameraInput(), library)
-                ?.takeIf { it.baseCube != null } ?: return null
+            val effects = FeedEffects(lut = selection, falseColor = falseColor?.scale)
+            val camera = falseColor?.camera ?: ExposureAssistCameraInput()
+            val plan = plans.create(effects, FeedEffectsConfiguration(), camera, library)
+                ?.takeIf { it.baseCube != null || it.falseColorReady } ?: return null
             renderer = FeedEffectsRenderer.create(plan)
         }
         return renderer?.bakePreview(frame, frame.width)
@@ -87,6 +105,9 @@ class MulticamPicture internal constructor(
         private set
     var selection by mutableStateOf(initialSelection)
         private set
+    /** The stage's false color on this member, null while off. */
+    var falseColor by mutableStateOf<MulticamFalseColor?>(null)
+        private set
     /** A real native renderer is attached: the LUT tool can act on this member. */
     var renderCapable by mutableStateOf(false)
         private set
@@ -116,7 +137,17 @@ class MulticamPicture internal constructor(
         if (retired) return
         raw = frame
         sourceGeneration += 1
-        if (lutEnabled && renderCapable) schedule() else publish(frame.asImageBitmap())
+        if (baked && renderCapable) schedule() else publish(frame.asImageBitmap())
+    }
+
+    /** The frame is baked: its LUT or the stage's false color is on. */
+    private val baked: Boolean get() = lutEnabled || falseColor != null
+
+    /** The stage's false color for this member (null: off); only a member with a renderer paints it. */
+    fun showFalseColor(next: MulticamFalseColor?) {
+        if (retired || next == falseColor || (next != null && !renderCapable)) return
+        falseColor = next
+        lookChanged()
     }
 
     fun showLut(enabled: Boolean) {
@@ -136,23 +167,28 @@ class MulticamPicture internal constructor(
     private fun lookChanged() {
         lookRevision += 1
         // The latest accepted picture re-renders now; no fresh camera frame is needed.
-        if (lutEnabled) schedule() else raw?.let { publish(it.asImageBitmap()) }
+        if (baked) schedule() else raw?.let { publish(it.asImageBitmap()) }
     }
 
     private fun schedule() {
         if (bake?.isActive == true) return // the running bake loops to the newest frame and look
         val scope = scope ?: return
         bake = scope.launch {
-            while (!retired && lutEnabled) {
+            while (!retired && baked) {
                 val frame = raw ?: return@launch
                 val source = sourceGeneration
                 val look = lookRevision
-                val chosen = selection
+                val chosen = selection.takeIf { lutEnabled }
+                val paint = falseColor
                 val renderer = renderer ?: return@launch
-                val output = withContext(worker) { runCatching { renderer.render(frame, chosen) }.getOrNull() }
+                val output = withContext(worker) {
+                    runCatching {
+                        if (paint == null && chosen != null) renderer.render(frame, chosen) else renderer.render(frame, chosen, paint)
+                    }.getOrNull()
+                }
                 if (retired) return@launch
                 if (source == sourceGeneration && look == lookRevision) {
-                    if (lutEnabled) publish((output ?: frame).asImageBitmap())
+                    if (baked) publish((output ?: frame).asImageBitmap())
                     return@launch
                 }
             }
