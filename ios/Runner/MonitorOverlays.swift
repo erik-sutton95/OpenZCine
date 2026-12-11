@@ -360,6 +360,7 @@ enum FalseColorReference {
             switch mapping.curve {
             case .redLog3G10: "L3G10"
             case .nikonNLog: "N-Log"
+            case .rec709: "709"
             case .srgb: "sRGB"
             case .hlg: "HLG"
             }

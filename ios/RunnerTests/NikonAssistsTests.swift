@@ -130,7 +130,9 @@ final class NikonAssistsTests: XCTestCase {
             XCTAssertTrue(model.isPhotographyMode)
             XCTAssertFalse(model.isDemoSession)
             XCTAssertEqual(model.exposureSignalMapping.curve, .srgb)
-            XCTAssertEqual(model.playbackExposureSignalMapping.curve, .redLog3G10)
+            // Connected: the body's R3D NE. Offline: the shared unreported-movie fallback.
+            XCTAssertEqual(
+                model.playbackExposureSignalMapping.curve, connected ? .redLog3G10 : .nikonNLog)
             model.assist.set(.falseColor, visible: true, context: .playback)
             model.assist.set(.zebra, visible: true, context: .playback)
             model.assist.set(.peaking, visible: true, context: .playback)
@@ -158,7 +160,7 @@ final class NikonAssistsTests: XCTestCase {
             model.assist.falseColorRec709 = true
             let mapping = model.playbackExposureSignalMapping
             let projected = model.nikonPlaybackEffects(model.assist.playbackEffects)
-            XCTAssertEqual(projected.transfer, .log3G10)
+            XCTAssertEqual(projected.transfer, mapping.curve.monitorTransfer)
             XCTAssertEqual(projected.resolvedClipByte, mapping.clipByte)
             XCTAssertTrue(projected.falseColor && projected.zebra && projected.peaking)
             XCTAssertEqual(projected.nativeImagePlan.peakingGateScale, 1)
