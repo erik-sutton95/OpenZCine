@@ -212,7 +212,8 @@ final class NativeNikonPort: NikonConnectPort {
             let failure = Self.failure(
                 model.lastConnectError, reason: model.lastConnectFailureReason,
                 message: model.connectionFailureDetail.isEmpty
-                    ? model.connectionMessage : model.connectionFailureDetail)
+                    ? model.connectionMessage : model.connectionFailureDetail,
+                usb: model.connectionAttemptIsUSB)
             // The card shows the failure now; the funnel's own sheet stands down.
             model.dismissConnectionProgress()
             finish(.failure(failure))
@@ -226,19 +227,31 @@ final class NativeNikonPort: NikonConnectPort {
         }
     }
 
-    /// A failed connect, typed, in the funnel's own words, with its diagnostics report on offer.
-    static func failure(_ error: (any Error)?, reason: ConnectionFailure.Reason?, message: String)
-        -> ConnectionFailure
-    {
-        var failure =
-            error.map { NikonIntegration.failure($0, message: message) }
-            ?? ConnectionFailure(
-                reason: reason ?? .other, title: "Couldn't connect", message: message,
-                actions: reason == .permission(.localNetwork) ? [.openSettings, .retry] : [.retry],
-                code: "\(NikonCameraSession.integration.rawValue).connect.failed")
+    /// A failed connect, typed and headed by its cause (`NikonIntegration.headline`), in the
+    /// funnel's own words, with its diagnostics report on offer. `usb`: the attempt was over the
+    /// cable. A cause the app typed itself (USB access off, no camera on the cable) outranks the
+    /// generic error that carried it; a refused Wi-Fi join keeps its shared copy. A cable that
+    /// did not open adds the USB power delivery tip (#477).
+    static func failure(
+        _ error: (any Error)?, reason: ConnectionFailure.Reason?, message: String, usb: Bool = false
+    ) -> ConnectionFailure {
+        var failure: ConnectionFailure
+        if let error, reason == nil || error is CameraHotspotJoinRefusal {
+            failure = NikonIntegration.failure(error, message: message, usb: usb)
+        } else {
+            failure = NikonIntegration.failure(
+                reason ?? .other, "connect.failed", message, usb: usb)
+        }
+        if usb, failure.reason == .other || failure.reason == .timedOut {
+            failure.message += " " + usbPowerDeliveryTip
+        }
         failure.actions.append(.integration(id: diagnosticsAction, title: "Share diagnostics"))
         return failure
     }
+
+    /// With USB power delivery on, the phone on the cable powers the camera and drains fast (#477).
+    static let usbPowerDeliveryTip =
+        "If USB power delivery is on in the camera's setup menu, turn it off: with it on, this phone powers the camera."
 
     static let diagnosticsAction = "diagnostics"
 

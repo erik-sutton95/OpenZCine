@@ -1792,3 +1792,73 @@ struct CameraNetworkRejoinTests {
         #expect(recorded.leaves.isEmpty)
     }
 }
+
+/// The failure card names the cause (#477): the shared headline, Settings first when USB camera
+/// access is off, and the USB power delivery tip on a cable that did not open.
+@MainActor
+@Suite("Failure headlines")
+struct FailureHeadlineTests {
+    @Test("A failure is headed by its cause, not Couldn't connect")
+    func failureIsHeadedByItsCause() {
+        let refused = NativeNikonPort.failure(
+            NativeCameraSessionError.pairingRejected, reason: nil, message: "m")
+        #expect(refused.title == "The camera refused the pairing")
+        let silent = NativeNikonPort.failure(
+            NativeCameraSessionError.timeout("Camera handshake"), reason: nil, message: "m")
+        #expect(silent.title == "The camera didn't answer")
+        let joined = NativeNikonPort.failure(nil, reason: .joinFailed, message: "m")
+        #expect(joined.title == "Couldn't join the camera's Wi-Fi")
+        #expect(joined.actions.contains(.retry))
+    }
+
+    @Test("USB camera access off offers Settings first")
+    func usbAccessOffOffersSettings() {
+        let card = NativeNikonPort.failure(
+            NativeCameraSessionError.connectionFailed("USB camera access is off."),
+            reason: .permission(.usb), message: "USB camera access is off.", usb: true)
+        #expect(card.title == "USB camera access is off")
+        #expect(Array(card.actions.prefix(2)) == [.openSettings, .retry])
+    }
+
+    @Test("A cable with no camera on it is named as such")
+    func noCameraOnTheCable() async {
+        let model = NativeAppModel()
+        defer { model.cancelConnectionAttempt() }
+        model.cameraHost = "usb:failure-headline-not-attached"
+        model.connectToCamera(operatorRequested: true)
+        for _ in 0..<500 where model.connectionPhase != .failed {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(model.connectionPhase == .failed)
+        #expect(model.connectionAttemptIsUSB)
+        let card = NativeNikonPort.failure(
+            model.lastConnectError, reason: model.lastConnectFailureReason,
+            message: model.connectionFailureDetail, usb: model.connectionAttemptIsUSB)
+        #expect(card.title == "The phone doesn't see the camera on USB")
+    }
+
+    @Test("A cable that did not open adds the power delivery tip")
+    func cableOpenFailureAddsPowerDeliveryTip() {
+        let card = NativeNikonPort.failure(
+            NativeCameraSessionError.timeout("USB camera session open"), reason: nil,
+            message: "The camera didn't answer.", usb: true)
+        #expect(card.title == "The camera didn't answer over USB")
+        #expect(card.message == "The camera didn't answer. " + NativeNikonPort.usbPowerDeliveryTip)
+        let wireless = NativeNikonPort.failure(
+            NativeCameraSessionError.timeout("Camera handshake"), reason: nil, message: "m")
+        #expect(wireless.message == "m")
+    }
+
+    @Test("A new connect starts without the previous attempt's cause")
+    func newConnectClearsThePreviousCause() {
+        let model = NativeAppModel()
+        defer { model.cancelConnectionAttempt() }
+        model.surfaceCameraWiFiJoinFailure("Couldn't join.")
+        #expect(model.lastConnectFailureReason == .joinFailed)
+        model.cameraHost = "192.0.2.241"
+        model.cameraNetworkJoinPeers = .init(join: { _ in }, isAlive: { _ in true }, dial: { _ in })
+        model.connectToCamera(operatorRequested: true)
+        #expect(model.lastConnectFailureReason == nil)
+        #expect(model.lastConnectError == nil)
+    }
+}
