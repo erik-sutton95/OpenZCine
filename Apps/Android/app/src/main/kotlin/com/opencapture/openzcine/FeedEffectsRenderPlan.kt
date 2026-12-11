@@ -115,7 +115,8 @@ internal class FeedEffectsRenderPlans(
         }
         val baseCube = baseCube(effects, renderConfiguration, lutLibrary)
         val limitsActive = effects.falseColor == FeedFalseColorScale.LIMITS
-        val readingCurveOrdinal = renderConfiguration.curveOrdinal + if (effects.falseColorRec709) 4 else 0
+        val readingCurveOrdinal = renderConfiguration.curveOrdinal +
+            if (effects.falseColorRec709) ExposureCurveOrdinals.READ_THROUGH_LOOK_OFFSET else 0
         val limitsPaint =
             if (limitsActive) {
                 cachedCube(
@@ -174,6 +175,7 @@ internal class FeedEffectsRenderPlans(
         requireNotNull(
             SwiftCore.feedEffectsConfiguration(
                 cameraInput.codec,
+                cameraInput.movieTone,
                 cameraInput.isoWireValue,
                 cameraInput.baseIso,
                 cameraInput.stillsToneMode,

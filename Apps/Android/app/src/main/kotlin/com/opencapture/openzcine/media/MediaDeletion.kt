@@ -83,7 +83,7 @@ internal fun StarRatingRow(
 internal sealed interface RatingWriteResult {
     data class Confirmed(val stars: Int) : RatingWriteResult
 
-    /** [code] is the raw PTP response (e.g. 0x2013 Access Denied); 0 when none was reported. */
+    /** [code] is the raw PTP response (e.g. 0x200F Access Denied); 0 when none was reported. */
     data class Refused(val code: Int) : RatingWriteResult
 }
 
@@ -99,11 +99,20 @@ internal fun ratingWriteResult(returnValue: Int): RatingWriteResult =
 internal fun ratingRefusalMessage(code: Int): String =
     when {
         code == 0 -> "Rating not saved: the camera didn't respond."
-        code == 0x2013 ->
+        code == PTP_ACCESS_DENIED ->
             "Rating not saved: camera refused (Access Denied ${ratingCodeHex(code)}). " +
                 "It may not accept ratings in this mode."
+        code == PTP_STORE_NOT_AVAILABLE ->
+            "Rating not saved: card not available (${ratingCodeHex(code)}). " +
+                "Check the card and the camera's battery."
         else -> "Rating not saved: camera refused (${ratingCodeHex(code)})."
     }
+
+/** Access_Denied: the camera's current state forbids the write (Nikon MTP spec). */
+internal const val PTP_ACCESS_DENIED: Int = 0x200F
+
+/** Store_Not_Available: the card is missing or initialising, or the battery is exhausted. */
+internal const val PTP_STORE_NOT_AVAILABLE: Int = 0x2013
 
 private fun ratingCodeHex(code: Int): String = "0x%04X".format(code)
 

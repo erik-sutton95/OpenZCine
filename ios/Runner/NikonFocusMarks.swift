@@ -180,3 +180,27 @@ struct LiveFeedFocusOverlay: View {
         }
     }
 }
+
+/// The focus pull's marks on the presented picture: numbered, the one the pull is on filled, a
+/// missed one ringed red. Draggable while no pull runs; hidden with the focus pull switch off.
+struct FocusPullMarksOverlay: View {
+    @Environment(NativeAppModel.self) private var model
+    let size: CGSize
+
+    var body: some View {
+        if model.focusPullEnabled, !model.focusPullPlan.points.isEmpty {
+            let state = model.focusPullPanelState
+            MonitorFocusPullMarks(
+                marks: model.focusPullPlan.points.enumerated().map { index, point in
+                    .init(
+                        id: point.id, number: index + 1,
+                        point: model.focusPullScreenPoint(point, in: size),
+                        active: state.marks[index].active, missed: state.marks[index].missed)
+                },
+                draggable: !model.focusPullRunning,
+                onMove: { id, point in model.moveFocusPullMark(id, to: point, in: size) }
+            )
+            .frame(width: size.width, height: size.height)
+        }
+    }
+}

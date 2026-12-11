@@ -126,6 +126,31 @@ func desqueezedRect(_ full: CGRect, _ desqueeze: NikonDesqueeze) -> CGRect {
     return CGRect(x: full.midX - width / 2, y: full.minY, width: width, height: full.height)
 }
 
+/// The camera magnifier's state on the picture itself, so a punched-in frame is never mistaken
+/// for the whole shot. One tap puts the camera back to the entire display. Hidden during a take.
+struct FocusPunchBadge: View {
+    @Environment(NativeAppModel.self) private var model
+
+    var body: some View {
+        if let badge = model.focusPunchBadge {
+            Button {
+                model.exitFocusPunch()
+            } label: {
+                Text(badge)
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(LiveDesign.text)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.black.opacity(0.55)))
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 12)
+            .accessibilityLabel("\(badge), tap to show the whole picture")
+            .accessibilityIdentifier("monitor.focusPunchBadge")
+        }
+    }
+}
+
 /// Framing aids that must register pixel-exact with the live image — guides, grid, crosshair, and
 /// level. Drawn as an overlay *on the feed image itself* (like the AF boxes), so they share the feed
 /// rectangle by construction instead of recomputing it. Positioned against the visible feed rect the
@@ -335,6 +360,7 @@ enum FalseColorReference {
             switch mapping.curve {
             case .redLog3G10: "L3G10"
             case .nikonNLog: "N-Log"
+            case .rec709: "709"
             case .srgb: "sRGB"
             case .hlg: "HLG"
             }

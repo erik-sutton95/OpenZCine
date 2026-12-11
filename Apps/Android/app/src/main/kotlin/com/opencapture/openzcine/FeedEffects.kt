@@ -120,6 +120,12 @@ enum class FeedFalseColorScale(val id: String, val wireOrdinal: Int, val label: 
 @Immutable
 data class ExposureAssistCameraInput(
     val codec: String? = null,
+    /**
+     * The tone the body reports for the active codec (`CameraPropertySnapshot.movieTone`:
+     * `SDR`, `HLG`, `N-Log` or `Log3G10`). Swift keys the movie curve on it, so an SDR or HLG
+     * movie is never measured as N-Log; null while unreported.
+     */
+    val movieTone: String? = null,
     val iso: Long? = null,
     val baseIso: String? = null,
     /**
@@ -141,9 +147,13 @@ internal object ExposureCurveOrdinals {
     const val NIKON_NLOG = 1
     const val SRGB = 2
     const val HLG = 3
+    const val REC709 = 4
+
+    /** Added to a curve ordinal when false colour reads through the built-in look (Swift `readThroughLookOffset`). */
+    const val READ_THROUGH_LOOK_OFFSET = 8
 
     /** Every ordinal the Swift facade can emit; parsers refuse anything else. */
-    val range = RED_LOG3G10..HLG
+    val range = RED_LOG3G10..REC709
 }
 
 /**
