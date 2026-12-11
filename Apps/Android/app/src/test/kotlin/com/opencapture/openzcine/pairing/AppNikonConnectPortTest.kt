@@ -28,11 +28,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.emptyFlow
 import com.opencapture.opencine.nikon.CameraConnectionFailure
 import com.opencapture.opencine.nikon.UsbPtpOpenResult
-import com.opencapture.openzcine.R
 import com.opencapture.openzcine.transport.UsbPtpCamera
 import com.opencapture.openzcine.transport.UsbPtpCameraAccess
 import com.opencapture.openzcine.transport.UsbPtpCameraSource
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -54,8 +52,8 @@ class AppNikonConnectPortTest {
     private val connectCopy = PortCopy { id, args -> "$id ${args.joinToString()}".trim() }
 
     private fun environment(
-        createSession: (String) -> CameraSession = { FakeCameraSession(CameraIdentity("ZR_3001234", "ZR", "3001234")) },
         usbCameraSource: UsbPtpCameraSource? = null,
+        createSession: (String) -> CameraSession = { FakeCameraSession(CameraIdentity("ZR_3001234", "ZR", "3001234")) },
     ) =
         PairingEnvironment(
             joinCameraAp = { _, _ -> true },
