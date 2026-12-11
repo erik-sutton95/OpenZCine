@@ -138,6 +138,8 @@ import com.opencapture.openzcine.bridge.AndroidLinkHealthMonitor
 import com.opencapture.openzcine.bridge.AndroidLiveViewController
 import com.opencapture.opencine.nikon.NikonHiResZoom
 import com.opencapture.opencine.nikon.NikonBodyCaptureFilter
+import com.opencapture.opencine.nikon.NikonCaptureSkip
+import com.opencapture.opencine.nikon.NikonIntervalSequence
 import com.opencapture.opencine.nikon.NikonOpenCaptureCompletion
 import com.opencapture.opencine.nikon.NikonFocusStack
 import com.opencapture.opencine.nikon.NikonBodyCaptureSync
@@ -385,6 +387,25 @@ internal fun MonitorScreen(
     val focusStackProgress by focusStack.progress.collectAsState()
     val cameraFocusShift by focusStack.cameraFocusShift.collectAsState()
     val cameraFocusShiftRunning by focusStack.cameraFocusShiftRunning.collectAsState()
+    // App-timed interval sequences from the Drive picker's Interval tab (#459), plus the body's
+    // own interval timer.
+    val interval = remember(session) { IntervalSequenceController(session, IntervalStore.of(appContext)) }
+    val intervalSettings by interval.settings.collectAsState()
+    val intervalState by interval.state.collectAsState()
+    val intervalPresets by interval.presets.collectAsState()
+    val intervalShowsCountdown by interval.showsCountdown.collectAsState()
+    val intervalShowsProgress by interval.showsProgress.collectAsState()
+    val redNightDisplay by interval.redNightDisplay.collectAsState()
+    val cameraIntervalTimer by interval.cameraIntervalTimer.collectAsState()
+    val cameraIntervalTimerRunning by interval.cameraIntervalTimerRunning.collectAsState()
+    val stillOpenShutterSince by stillCapture.openShutterSince.collectAsState()
+    // A sequence or the body's own run keeps the phone awake whatever the preference (iOS).
+    val keepAwakeView = LocalView.current
+    val keepAwakeForRun = intervalState.running || cameraIntervalTimerRunning || cameraFocusShiftRunning
+    DisposableEffect(keepAwakeForRun) {
+        if (keepAwakeForRun) keepAwakeView.keepScreenOn = true
+        onDispose { if (keepAwakeForRun) keepAwakeView.keepScreenOn = false }
+    }
     // Post-capture instant playback (PLAY view-assist tool).
     val instantReview = remember(session) { InstantReviewController(session) }
     // The AF boxes on the latest presented frame, captured into the review a release produces.
@@ -802,7 +823,7 @@ internal fun MonitorScreen(
     val photographySettings =
         remember(
             cameraProperties, captureSettings, photoTimerDelaySeconds, isPhotographyMode,
-            focusStackSettings.frames,
+            focusStackSettings.frames, intervalSettings.gapSeconds,
         ) {
             if (!isPhotographyMode) {
                 emptyList()
@@ -815,6 +836,7 @@ internal fun MonitorScreen(
                             ?.picker,
                     photoTimerDelaySeconds = photoTimerDelaySeconds,
                     focusStackFrames = focusStackSettings.frames,
+                    intervalGap = intervalSettings.label(NikonIntervalSequence.Field.GAP),
                 )
             }
         }
@@ -825,6 +847,7 @@ internal fun MonitorScreen(
             sessionState is CameraSessionState.Connected
         ) {
             focusStack.refreshCameraFocusShift()
+            interval.refreshCameraIntervalTimer()
         }
     }
     val photographyTopPickers =
@@ -958,6 +981,8 @@ internal fun MonitorScreen(
             when (request.title) {
                 // The Stack tab's drum is the frame count, app state like the app timer.
                 FOCUS_STACK_TAB -> label.toIntOrNull()?.let(focusStack::setFrames)
+                // The Interval tab's drum is the sequence gap, app state like the stack.
+                INTERVAL_TAB -> interval.setGap(label)
                 "Built-in Timer" -> {
                     // The two timers are mutually exclusive (iOS setBuiltInTimer).
                     if (label == "On") {
@@ -1025,6 +1050,12 @@ internal fun MonitorScreen(
     // countdown/timer runs first; continuous drives latch the burst for the
     // duration of the hold.
     val photoShutterPressed: () -> Unit = pressed@{
+        // A press during a sequence stops it: at once while waiting, closing an open exposure,
+        // or after the release in flight (iOS).
+        if (interval.isRunning) {
+            interval.stop()
+            return@pressed
+        }
         // A press during a stack ends it after the frame or step in flight (iOS).
         if (focusStack.isRunning) {
             focusStack.cancel()
@@ -1104,6 +1135,22 @@ internal fun MonitorScreen(
     val bodyCaptures = remember(session) { NikonBodyCaptureFilter() }
     stillCapture.onReleaseEnded = { bodyCaptures.appReleaseCompleted(System.nanoTime() / 1_000_000L) }
     focusStack.onShotEnded = { bodyCaptures.appReleaseCompleted(System.nanoTime() / 1_000_000L) }
+    interval.onShotEnded = { bodyCaptures.appReleaseCompleted(System.nanoTime() / 1_000_000L) }
+    interval.onNote = { message -> commonControl.onNote(message) }
+    interval.cameraShutterLabel = { session.cameraProperties.value.shutterSpeed }
+    interval.applyShutter = { label -> session.applyControl(CameraControl.STILL_SHUTTER, label) }
+    stillCapture.cameraExposureSeconds = {
+        session.cameraProperties.value.shutterSpeed?.let(NikonIntervalSequence::exposureSeconds)
+    }
+    // A sequence reviews only its last frame, once it ends (iOS).
+    interval.onFinished = {
+        instantReview.onCaptureRunCompleted(
+            recordScope,
+            enabled = isPhotographyMode && assists.instantReview,
+            infoLine = photographyReviewInfoLine(cameraProperties),
+            focus = captureReviewFocus.get(),
+        )
+    }
     focusStack.onNote = { message -> commonControl.onNote(message) }
     // A stack reviews only its last frame, once it ends (iOS).
     focusStack.onFinished = {
@@ -1124,6 +1171,11 @@ internal fun MonitorScreen(
         session.events.collect { event ->
             NikonOpenCaptureCompletion.from(event)?.let { completion ->
                 focusStack.onOpenCaptureComplete(recordScope, completion)
+                interval.onOpenCaptureComplete(recordScope, completion)
+                return@collect
+            }
+            NikonCaptureSkip.from(event)?.let { skip ->
+                interval.onCaptureSkip(skip)
                 return@collect
             }
             if (event !is CameraSessionEvent.StillCaptureCompleted) return@collect
@@ -1133,7 +1185,8 @@ internal fun MonitorScreen(
                     now = System.nanoTime() / 1_000_000L,
                     isPhotography = prefersPhotographyChrome(snapshot),
                     instantReviewEnabled = assists.instantReview,
-                    appReleaseInFlight = stillCapture.isCapturing.value || focusStack.isRunning,
+                    appReleaseInFlight =
+                        stillCapture.isCapturing.value || focusStack.isRunning || interval.isRunning,
                 )
             if (action == NikonBodyCaptureSync.IGNORE) return@collect
             // A body capture reached the app: pulse the shutter button so it visibly registers
@@ -2755,6 +2808,10 @@ internal fun MonitorScreen(
                                             blockedReason =
                                                 if (cameraFocusShiftRunning) {
                                                     "The camera's own focus shift is running."
+                                                } else if (cameraIntervalTimerRunning) {
+                                                    "The camera's own interval timer is running."
+                                                } else if (intervalState.running) {
+                                                    "An interval sequence is running."
                                                 } else {
                                                     NikonFocusStack.blockedReason(
                                                         isPhotographyMode, cameraProperties.stillFocusMode)
@@ -2774,6 +2831,60 @@ internal fun MonitorScreen(
                                             onCancelStack = focusStack::cancel,
                                             onStartFocusShift = { focusStack.startCameraFocusShift(recordScope) },
                                             onStopFocusShift = { focusStack.stopCameraFocusShift(recordScope) },
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                            intervalFooter =
+                                if (isPhotographyMode) {
+                                    {
+                                        val intervalBlockedReason =
+                                            when {
+                                                focusStackProgress != null -> "A focus stack is running."
+                                                cameraFocusShiftRunning -> "Camera focus shift is running."
+                                                cameraIntervalTimerRunning -> "Camera interval timer is running."
+                                                else ->
+                                                    intervalSettings.blockedReason(
+                                                        isPhotographyMode,
+                                                        cameraProperties.exposureMode,
+                                                        offersTime =
+                                                            "Time" in
+                                                                cameraProperties.controlCapabilities
+                                                                    .options(CameraControl.STILL_SHUTTER),
+                                                    )
+                                            }
+                                        IntervalSequenceFooter(
+                                            settings = intervalSettings,
+                                            state = intervalState,
+                                            statusLabel = interval::statusLabel,
+                                            blockedReason = intervalBlockedReason,
+                                            cameraExposure =
+                                                cameraProperties.shutterSpeed
+                                                    ?.let(NikonIntervalSequence::exposureSeconds),
+                                            presets = intervalPresets,
+                                            showsCountdown = intervalShowsCountdown,
+                                            showsProgress = intervalShowsProgress,
+                                            redNightDisplay = redNightDisplay,
+                                            cameraIntervalTimer = cameraIntervalTimer,
+                                            cameraIntervalTimerRunning = cameraIntervalTimerRunning,
+                                            enabled = commandControlsEnabled && !stillCapturing,
+                                            onStep = interval::step,
+                                            onShutter = interval::setShutter,
+                                            onFinish = interval::setFinish,
+                                            onSpacing = interval::setSpacing,
+                                            onStart = { interval.start(recordScope, intervalBlockedReason) },
+                                            onPause = interval::pause,
+                                            onResume = interval::resume,
+                                            onStop = interval::stop,
+                                            onSavePreset = interval::savePreset,
+                                            onApplyPreset = interval::applyPreset,
+                                            onDeletePreset = interval::deletePreset,
+                                            onShowsCountdown = interval::setShowsCountdown,
+                                            onShowsProgress = interval::setShowsProgress,
+                                            onRedNightDisplay = interval::setRedNightDisplay,
+                                            onStartCameraTimer = { interval.startCameraIntervalTimer(recordScope) },
+                                            onStopCameraTimer = { interval.stopCameraIntervalTimer(recordScope) },
                                         )
                                     }
                                 } else {
@@ -2885,6 +2996,15 @@ internal fun MonitorScreen(
             )
         }
 
+        // Interval sequences and open Bulb or Time exposures (#459): progress, countdown and
+        // the open time, at the top of the picture.
+        ExposureClockBadge(
+            running = intervalState.running,
+            overlayLabel = interval::overlayLabel,
+            openShutterSince = stillOpenShutterSince,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 54.dp),
+        )
+
         // Post-capture instant playback cover (photography PLAY tool): the
         // just-captured still full-screen until the duration elapses or a tap.
         instantReviewState?.let { review ->
@@ -2944,6 +3064,8 @@ internal fun MonitorScreen(
             )
         }
 
+        // Red night display (#459): the whole monitor through a red filter.
+        if (redNightDisplay) RedNightDisplayOverlay(Modifier.matchParentSize())
     }
 }
 

@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,13 +30,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.opencapture.opencine.nikon.CameraControl
+import com.opencapture.opencine.nikon.NikonClockText
 import com.opencapture.opencine.nikon.NikonFocusStack
+import com.opencapture.opencine.nikon.NikonIntervalSequence
 import com.opencapture.opencine.nikon.NikonOpenCaptureInfo
 import com.opencapture.opencine.nikon.CameraPropertySnapshot
 import com.opencapture.openzcine.settings.PanelCloseButton
@@ -102,6 +109,9 @@ internal const val FOCUS_STACK_TAB = "Stack"
 /** The Stack tab's drum: 2 to 100 frames. */
 internal val FOCUS_STACK_FRAME_OPTIONS: List<String> = NikonFocusStack.FRAME_RANGE.map(Int::toString)
 
+/** The Drive picker's Interval tab title, which routes its picks to the sequence gap (#459). */
+internal const val INTERVAL_TAB = "Interval"
+
 /** Parses an App-timer label back to seconds ("Off" → 0). */
 internal fun photoTimerSeconds(label: String): Int =
     label.removeSuffix("s").toIntOrNull() ?: 0
@@ -163,6 +173,7 @@ internal fun photographyCaptureSettings(
     wbPicker: MonitorPickerPresentation?,
     photoTimerDelaySeconds: Int,
     focusStackFrames: Int = NikonFocusStack.DEFAULT_FRAMES,
+    intervalGap: String = NikonClockText.duration(NikonIntervalSequence.Settings().gapSeconds),
 ): List<MonitorCaptureSettingPresentation> {
     val exposureMode = properties.exposureMode
     val userProgram = properties.userModeProgram
@@ -412,6 +423,22 @@ internal fun photographyCaptureSettings(
                             ),
                         applyValueOnActivate = false,
                         showsFocusStack = true,
+                    ),
+                    // App-timed interval sequence (#459): the drum is the gap; shutter, finish,
+                    // delay, presets, Start and the body's own interval timer sit in the footer.
+                    MonitorPickerModePresentation(
+                        label = INTERVAL_TAB,
+                        request =
+                            CommandControlRequest(
+                                // The title routes this tab's picks to the sequence settings,
+                                // never a camera write.
+                                title = INTERVAL_TAB,
+                                control = CameraControl.STILL_DRIVE,
+                                currentValue = intervalGap,
+                                options = IntervalSequenceController.GAP_OPTIONS,
+                            ),
+                        applyValueOnActivate = false,
+                        showsInterval = true,
                     ),
                 ),
         )
@@ -819,6 +846,267 @@ internal fun FocusStackFooter(
                 color = LiveDesign.faint,
             )
         }
+    }
+}
+
+/**
+ * The Drive picker's Interval tab under its gap drum (#459; iOS `NikonIntervalFooter`): Start,
+ * Pause or Resume and Stop with the live status, then the sequence settings, presets, display
+ * options and, on bodies that have one, the camera's own interval timer.
+ */
+@Composable
+internal fun IntervalSequenceFooter(
+    settings: NikonIntervalSequence.Settings,
+    state: IntervalSequenceController.State,
+    statusLabel: () -> String?,
+    blockedReason: String?,
+    cameraExposure: Double?,
+    presets: List<NikonIntervalSequence.Preset>,
+    showsCountdown: Boolean,
+    showsProgress: Boolean,
+    redNightDisplay: Boolean,
+    cameraIntervalTimer: NikonOpenCaptureInfo?,
+    cameraIntervalTimerRunning: Boolean,
+    enabled: Boolean,
+    onStep: (NikonIntervalSequence.Field, Int) -> Unit,
+    onShutter: (NikonIntervalSequence.Shutter) -> Unit,
+    onFinish: (NikonIntervalSequence.Finish) -> Unit,
+    onSpacing: (NikonIntervalSequence.Spacing) -> Unit,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onStop: () -> Unit,
+    onSavePreset: () -> Unit,
+    onApplyPreset: (NikonIntervalSequence.Preset) -> Unit,
+    onDeletePreset: (String) -> Unit,
+    onShowsCountdown: (Boolean) -> Unit,
+    onShowsProgress: (Boolean) -> Unit,
+    onRedNightDisplay: (Boolean) -> Unit,
+    onStartCameraTimer: () -> Unit,
+    onStopCameraTimer: () -> Unit,
+) {
+    val running = state.running
+    val editable = enabled && !running
+    // The status line counts down between frames, so it redraws twice a second.
+    var now by remember { mutableStateOf(0L) }
+    LaunchedEffect(running) {
+        while (running) {
+            now++
+            kotlinx.coroutines.delay(500)
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val status = now.let { statusLabel() }
+        FocusStackRow(if (running) status.orEmpty().uppercase() else "SEQUENCE", enabled = true) {
+            if (running) {
+                FocusStackChip(
+                    if (state.paused) "RESUME" else "PAUSE",
+                    selected = false,
+                    enabled = !state.pauseRequested,
+                    tag = if (state.paused) "interval.resume" else "interval.pause",
+                    onClick = if (state.paused) onResume else onPause,
+                )
+                FocusStackChip("STOP", selected = false, enabled = true, tag = "interval.stop", onClick = onStop)
+            } else {
+                FocusStackChip(
+                    "START",
+                    selected = true,
+                    enabled = enabled && blockedReason == null,
+                    tag = "interval.start",
+                    onClick = onStart,
+                )
+            }
+        }
+        Text(
+            when {
+                running -> "Stop keeps the frames taken so far."
+                blockedReason != null -> blockedReason
+                else -> intervalEstimate(settings, cameraExposure)
+            },
+            style = chromeStyle(11f, FontWeight.Normal),
+            color = LiveDesign.faint,
+        )
+        Column(
+            Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FocusStackRow("SHUTTER", enabled = editable) {
+                NikonIntervalSequence.Shutter.entries.forEach { shutter ->
+                    FocusStackChip(
+                        shutter.label.uppercase(),
+                        selected = settings.shutter == shutter,
+                        enabled = editable,
+                        tag = "interval.shutter.${shutter.key}",
+                    ) { onShutter(shutter) }
+                }
+            }
+            if (settings.shutter.isOpenExposure) {
+                IntervalStepRow("OPEN", NikonIntervalSequence.Field.OPEN, settings, editable, onStep)
+            }
+            FocusStackRow("FINISH", enabled = editable) {
+                NikonIntervalSequence.Finish.entries.forEach { finish ->
+                    FocusStackChip(
+                        finish.label.uppercase(),
+                        selected = settings.finish == finish,
+                        enabled = editable,
+                        tag = "interval.finish.${finish.key}",
+                    ) { onFinish(finish) }
+                }
+            }
+            when (settings.finish) {
+                NikonIntervalSequence.Finish.SHOTS ->
+                    IntervalStepRow("SHOTS", NikonIntervalSequence.Field.SHOTS, settings, editable, onStep)
+                NikonIntervalSequence.Finish.DURATION ->
+                    IntervalStepRow("DURATION", NikonIntervalSequence.Field.DURATION, settings, editable, onStep)
+                NikonIntervalSequence.Finish.STOPPED -> Unit
+            }
+            FocusStackRow("SPACING", enabled = editable) {
+                NikonIntervalSequence.Spacing.entries.forEach { spacing ->
+                    FocusStackChip(
+                        spacing.label.uppercase(),
+                        selected = settings.spacing == spacing,
+                        enabled = editable,
+                        tag = "interval.spacing.${spacing.key}",
+                    ) { onSpacing(spacing) }
+                }
+            }
+            IntervalStepRow("START DELAY", NikonIntervalSequence.Field.DELAY, settings, editable, onStep)
+            FocusStackRow("PRESETS", enabled = true) {
+                FocusStackChip("SAVE", selected = false, enabled = true, tag = "interval.presets.save", onClick = onSavePreset)
+            }
+            presets.forEach { preset ->
+                FocusStackRow(preset.name.uppercase(), enabled = !running) {
+                    FocusStackChip(
+                        "LOAD",
+                        selected = false,
+                        enabled = !running,
+                        tag = "interval.preset.load",
+                    ) { onApplyPreset(preset) }
+                    FocusStackChip(
+                        "DELETE",
+                        selected = false,
+                        enabled = true,
+                        tag = "interval.preset.delete",
+                    ) { onDeletePreset(preset.name) }
+                }
+            }
+            IntervalSwitchRow("SHOW COUNTDOWN", showsCountdown, "interval.countdown", onShowsCountdown)
+            IntervalSwitchRow("SHOW PROGRESS", showsProgress, "interval.progress", onShowsProgress)
+            IntervalSwitchRow("RED NIGHT DISPLAY", redNightDisplay, "interval.redNight", onRedNightDisplay)
+            if (cameraIntervalTimer != null) {
+                FocusStackRow("CAMERA INTERVAL TIMER", enabled = enabled) {
+                    FocusStackChip(
+                        if (cameraIntervalTimerRunning) "STOP" else "START",
+                        selected = false,
+                        enabled = enabled && (cameraIntervalTimerRunning || !running),
+                        tag = if (cameraIntervalTimerRunning) "interval.camera.stop" else "interval.camera.start",
+                        onClick = if (cameraIntervalTimerRunning) onStopCameraTimer else onStartCameraTimer,
+                    )
+                }
+                Text(
+                    if (cameraIntervalTimerRunning) {
+                        "Running on the camera. Stop keeps the frames taken so far."
+                    } else {
+                        "Runs, or resumes, the camera's own interval timer with its menu settings" +
+                            if (cameraIntervalTimer.shots > 0) ": ${cameraIntervalTimer.shots} shots." else "."
+                    },
+                    style = chromeStyle(11f, FontWeight.Normal),
+                    color = LiveDesign.faint,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The sequence badge (frames taken and the time to the next frame, as the Interval tab's display
+ * options say) and, outside a sequence, how long a Bulb or Time exposure has been open (#459; iOS
+ * `ExposureClockBadge`). Never takes touches.
+ */
+@Composable
+internal fun ExposureClockBadge(
+    running: Boolean,
+    overlayLabel: () -> String?,
+    openShutterSince: Long?,
+    modifier: Modifier = Modifier,
+) {
+    if (!running && openShutterSince == null) return
+    var tick by remember { mutableStateOf(0L) }
+    LaunchedEffect(running, openShutterSince) {
+        while (true) {
+            tick++
+            kotlinx.coroutines.delay(500)
+        }
+    }
+    val text =
+        tick.let {
+            if (running) {
+                overlayLabel()
+            } else {
+                openShutterSince?.let { since ->
+                    "Open " + NikonClockText.elapsed((System.nanoTime() / 1_000_000 - since) / 1000.0)
+                }
+            }
+        } ?: return
+    Text(
+        text,
+        style = chromeStyle(12f, FontWeight.SemiBold, mono = true),
+        color = LiveDesign.text,
+        modifier =
+            modifier
+                .testTag("monitor.exposureClock")
+                .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+        maxLines = 1,
+    )
+}
+
+/**
+ * Red night display (#459): modulates what the monitor draws under it by red, keeping touches
+ * below. A feed on the GPU path draws in its own surface, which the filter does not reach.
+ * [verify-on-HW]
+ */
+@Composable
+internal fun RedNightDisplayOverlay(modifier: Modifier = Modifier) {
+    Box(modifier.drawBehind { drawRect(Color.Red, blendMode = BlendMode.Modulate) })
+}
+
+/** "About 38.1 s for 20 frames: a 0.7 s clip at 30 fps." (iOS `NikonIntervalFooter.estimate`). */
+internal fun intervalEstimate(settings: NikonIntervalSequence.Settings, cameraExposure: Double?): String {
+    val frames = settings.plannedFrames(cameraExposure) ?: return "Runs until you stop it."
+    val seconds = settings.estimatedSeconds(cameraExposure) ?: return "Runs until you stop it."
+    val clip = settings.clipSeconds(cameraExposure) ?: return "Runs until you stop it."
+    return "About ${NikonClockText.duration(seconds)} for $frames frame${if (frames == 1) "" else "s"}: " +
+        "a ${NikonClockText.duration(clip)} clip at 30 fps."
+}
+
+@Composable
+private fun IntervalStepRow(
+    title: String,
+    field: NikonIntervalSequence.Field,
+    settings: NikonIntervalSequence.Settings,
+    enabled: Boolean,
+    onStep: (NikonIntervalSequence.Field, Int) -> Unit,
+) {
+    val options = NikonIntervalSequence.options(field)
+    val value = settings.value(field)
+    FocusStackRow(title, enabled = enabled) {
+        TimerShotsStepButton("\u2212", enabled = enabled && value > options.first() + 1e-9) { onStep(field, -1) }
+        Text(
+            settings.label(field),
+            style = chromeStyle(15f, FontWeight.SemiBold, mono = true),
+            color = LiveDesign.text,
+            modifier = Modifier.width(84.dp).testTag("interval.${field.key}"),
+            maxLines = 1,
+        )
+        TimerShotsStepButton("+", enabled = enabled && value < options.last() - 1e-9) { onStep(field, 1) }
+    }
+}
+
+@Composable
+private fun IntervalSwitchRow(title: String, on: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+    FocusStackRow(title, enabled = true) {
+        FocusStackChip(if (on) "ON" else "OFF", selected = on, enabled = true, tag = tag) { onChange(!on) }
     }
 }
 

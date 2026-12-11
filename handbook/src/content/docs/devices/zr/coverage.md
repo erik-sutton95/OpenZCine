@@ -35,8 +35,11 @@ These are deliberately inert or conservative until a ZR confirms them:
 - **Record interruption.** `MovieRecordInterrupted` (`0xC105`) is surfaced
   without interpreting its error values.
 - **Open capture.** The body's focus shift (`0x9445` to `0x9447`, event
-  `0xC10F`) is offered on the Stack tab but has not run on a body yet; interval
-  capture is cataloged only.
+  `0xC10F`) is offered on the Stack tab and its interval timer (with
+  `CaptureSkip`, `0xC103`) on the Interval tab; neither has run on a body yet.
+- **Long exposures.** Bulb and Time frames are timed by the app (Time has no
+  documented host flow and has not run on a body). `ExtendedShutterSpeedsManual`
+  (`0xD16E`) and `RemainingExposureTime` (`0xD0BE`) are cataloged only.
 - **Large objects.** `GetObjectSize` and `GetPartialObjectEx` follow
   libgphoto2's decoders and have not been exercised on a ZR.
 
