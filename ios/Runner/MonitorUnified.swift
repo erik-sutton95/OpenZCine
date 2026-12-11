@@ -662,7 +662,9 @@ struct NikonMonitorShell: View {
             // Framing marks ride the picture in the camera's own orientation (FeedAlignedAssists).
             feedMarks: AnyView(EmptyView()),
             waiting: model.videoSource == .relay && model.relayFailureReason != nil
-                ? AnyView(RelayJoinRecovery()) : nil)
+                ? AnyView(RelayJoinRecovery()) : nil,
+            // The Focus Panel's focus pull, while the operator has it on (it takes the dial's place).
+            focusAccessory: model.focusPullAccessory)
     }
     private var connectionControl: AnyView? {
         if model.videoSource == .relay, model.relayHoldsControl || model.relayAllowsControlRequests

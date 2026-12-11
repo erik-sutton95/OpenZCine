@@ -1,6 +1,6 @@
 ---
 title: ZR focus drive and capture controls
-description: AF area moves, AF and MF drives, the focus dial, tracking release, stabilization and still release on the Nikon ZR.
+description: AF area moves, tap focus styles, movie AF speed, AF and MF drives, the focus dial, focus pull between AF points, tracking release, Focus Punch, stabilization and still release on the Nikon ZR.
 ---
 
 Part of the [Nikon ZR reference](../).
@@ -29,6 +29,34 @@ depends on the mode:
 An unknown mode keeps the earlier photo-only behavior. Each chrome reads and
 drives only its own focus mode: a stills-side focus event must not repaint the
 movie FOCUS readout or trigger an AF-S drive against a body in AF-C.
+
+The table is the **Auto** tap focus style, the default. The FOCUS popup's AF
+Mode tab offers two more, stored on the phone and never written to the body:
+
+| Style | After the area move |
+| --- | --- |
+| Auto | The table above |
+| Instant | `AfDrive` once in every AF mode, like a half-press |
+| Cinematic | Video AF-C and AF-F never drive, so the body racks to the point at its movie AF speed; AF-S still drives once |
+
+MF never drives in any style.
+
+## Movie AF speed and tracking
+
+Three custom-setting properties shape how continuous AF moves in video. The
+Nikon MTP spec gives every Z body the same codes, types and ranges, so the app
+offers fixed ladders instead of reading a descriptor:
+
+| Property | Type | Values | App |
+| --- | --- | --- | --- |
+| `MovieAfSpeed` `0xD17C` | INT8 | `-5` slow to `+5` fast, default `0` | FOCUS popup, AF Speed tab |
+| `MovieAfSpeedWhenToApply` `0xD17D` | UINT8 | `0` always, `1` only while recording | REC only switch under AF Speed |
+| `MovieAfTrackingSensitivity` `0xD17E` | UINT8 | `1` high to `7` low, default `4` | FOCUS popup, Tracking tab |
+
+The body refuses all three during video recording, so both tabs gray out for
+the take. It also refuses them in product review mode, which the app does not
+read; a refused write shows a notice and the readback stays. A body that does
+not answer one of them leaves its tab on the spec default.
 
 ## AF and MF drives
 
@@ -68,6 +96,40 @@ poll ceiling is reached, so tap-to-focus is not wedged. The still release that
 follows a dial pull uses the no-AF form so the pull is kept (see
 [still release](#still-release)).
 
+## Focus pull between AF points
+
+The FOCUS popup's **Focus pull** switch puts the Focus Panel on the picture in
+place of the focus dial. It is off by default. **Add points** turns taps on the
+picture into numbered marks (up to six; a seventh drops the oldest), and a mark
+can be dragged to a new spot. Each mark has a hold (0.5 to 8 s), and **NEW HOLD**
+sets the hold a new mark takes. While a pull runs, taps do not move the AF
+point and the marks cannot be edited.
+
+| Mode | Run |
+| --- | --- |
+| PULL | Pulls to mark 1; each **Next** pulls to the next mark |
+| SEQ | Pulls through every mark, holding each for its hold; **Next** cuts a hold short |
+
+The last mark has no hold: the pull ends when focus lands there. **Stop** waits
+for the command already sent, then ends the pull.
+
+How a mark lands depends on the body's focus mode when Run is pressed:
+
+| Focus mode | How each mark lands |
+| --- | --- |
+| Not read yet, or MF | Run is off; the panel says why |
+| Video AF-C, AF-F | `ChangeAfArea` without a drive; the body racks at its movie AF speed |
+| Video AF-S | Switches to AF-F for the pull, then puts AF-S back unless the mode was changed meanwhile |
+| Photo, any AF mode | `ChangeAfArea`, then `AfDrive` |
+
+A mark counts as landed when the live view header's focus driving byte (byte 41)
+reads not driving after it read driving, or after 0.4 s with no drive reported.
+A lens that never settles moves the pull on after 4 s. In photo mode on iOS an
+`Out_of_Focus` answer to the readiness poll marks the mark as missed and the pull
+continues; Android cannot report a miss yet. Movie AF speed (above) sets how
+fast a continuous pull racks. Not yet tested on camera hardware
+([OpenCine #437](https://github.com/erik-sutton95/OpenCine/issues/437)).
+
 ## Tracking release
 
 A focus reset that must recenter while subject tracking is engaged runs a
@@ -89,6 +151,30 @@ The decision reads the live-view header as well as the polled properties,
 because polled values can lag while tracking is already engaged.
 
 `ChangeAELock` (`0x9426`) is cataloged but not used by either app.
+
+## Focus Punch
+
+FOCUS has a Punch tab when the body lists `LiveViewZoomArea` (`0xD1BD`). Punch
+drives the camera's own live view magnifier, so the enlarged picture is sensor
+detail rather than an app crop of the live view frame.
+
+| Fact | Behavior |
+| --- | --- |
+| Value | The zoom area's width in whole-size coordinates; `0` is the entire display |
+| ZR steps | Monitor 2400, 1200, 600, 300 (50, 100, 200, 400%); the EVF widths map to the same steps |
+| Tab | Off plus one step per magnification the descriptor lists; a body that lists none has no tab |
+| Picture | The header's display area (offsets 20, 22) and centre (24, 26) place the AF boxes in the enlarged window; a tap maps back to whole-frame coordinates before `ChangeAfArea` |
+| Badge | PUNCH and the step at the top of the picture; one tap returns to the whole picture |
+| Recording | The tab grays out; REC first writes Off when the last header showed an enlarged frame, then retries the start once |
+
+The body does not magnify the picture it sends during a take, and it refuses to
+start recording while enlarged (`MovieRecProhibitionCondition` bit 12), which
+is why REC clears Punch first. The guard reads the header, so it also clears a
+magnifier engaged with the body's own zoom button.
+
+**Not yet verified on hardware:** the ZR descriptor and readback, whether the
+enlarged window follows an AF point moved in standby, and HDMI output in video
+mode, where the spec says the picture is not magnified.
 
 ## Stabilization
 
