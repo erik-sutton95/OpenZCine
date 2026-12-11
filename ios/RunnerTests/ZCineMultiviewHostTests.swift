@@ -143,6 +143,50 @@ final class ZCineMultiviewHostTests: XCTestCase {
         stage.coordinator.stop()
     }
 
+    func testATileShowsItsToneAndLevelsAndFalseColorReadsItsTone() async throws {
+        let network = Network()
+        let (stage, body) = try await liveStage(network)
+        // Segments of 14 on Live View's -60 dBFS meter: 7 is -30, 12 is about -8.6, 0 silence.
+        body.sound = PTPLiveViewSoundIndicator(
+            peakLeft: 12, peakRight: 7, currentLeft: 7, currentRight: 0)
+        try await waitUntil("the tone is read") { stage.links[0].recordingTone == .nLog }
+        try await waitUntil("the levels arrive") { stage.readings(slot: 0)?.audio != nil }
+        let readings = try XCTUnwrap(stage.readings(slot: 0))
+        XCTAssertEqual(readings.tone, "N-Log")
+        let audio = try XCTUnwrap(readings.audio)
+        XCTAssertEqual(audio.left.level, -30, accuracy: 0.001)
+        XCTAssertEqual(audio.left.peak ?? 0, -60 * 2 / 14, accuracy: 0.001)
+        XCTAssertEqual(audio.right.level, -60, accuracy: 0.001)
+        let tile = try XCTUnwrap(stage.coordinator.stageTile(0))
+        XCTAssertTrue(tile.formatLine.hasSuffix(" · N-Log"), tile.formatLine)
+        XCTAssertEqual(tile.audio, audio)
+        XCTAssertEqual(
+            stage.coordinator.toolAvailability.falseColorSlots, [0],
+            "FALSE and AUDIO are offered for the live tile")
+        XCTAssertEqual(stage.coordinator.toolAvailability.audioSlots, [0])
+
+        XCTAssertNil(stage.pictures[0].falseColor)
+        stage.coordinator.toggleFalseColor()
+        XCTAssertEqual(
+            stage.pictures[0].falseColor?.curve, .nikonNLog, "calibrated to the tile's N-Log")
+        XCTAssertEqual(stage.pictures[0].falseColor?.scale, .stops, "the operator's scale")
+        stage.coordinator.toggleFalseColor()
+        XCTAssertNil(stage.pictures[0].falseColor)
+
+        body.sound = nil
+        try await waitUntil("a header without levels clears the meter") {
+            stage.readings(slot: 0)?.audio == nil
+        }
+        stage.coordinator.stop()
+    }
+
+    func testFalseColorCurvesFollowEachRecordingTone() {
+        XCTAssertEqual(ZCineMultiview.curve(.nLog), .nikonNLog)
+        XCTAssertEqual(ZCineMultiview.curve(.log3G10), .redLog3G10)
+        XCTAssertEqual(ZCineMultiview.curve(.sdr), .srgb)
+        XCTAssertEqual(ZCineMultiview.curve(.hlg), .hlg)
+    }
+
     func testLiveViewBorrowsTheMemberAndItsTileResumesOnReturn() async throws {
         let network = Network()
         let (stage, body) = try await liveStage(network)

@@ -10,7 +10,8 @@ engineering. By participating you agree to our [Code of Conduct](CODE_OF_CONDUCT
 2. Install the meta-check tools: `just setup` (macOS / Homebrew).
 3. Run `just check` to confirm a green baseline.
 
-No vendor SDK is included or required — the camera protocol comes from public sources (see
+No vendor SDK is included or required. The camera protocol comes from the public standards,
+libgphoto2 and the Nikon MTP specifications, used as a reference (see
 [`docs/nikon-sdk.md`](docs/nikon-sdk.md)). **Never commit anything under `vendor/` or `ref/`.**
 
 ### Running the app without a camera
