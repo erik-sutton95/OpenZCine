@@ -5,6 +5,7 @@ import com.opencapture.openzcine.bridge.SwiftCore
 import com.opencapture.openzcine.lut.AndroidLutLibrary
 import com.opencapture.opencine.media.MonitorLUTCubeCache
 import com.opencapture.opencine.media.MonitorLUTCube
+import com.opencapture.opencine.media.MonitorLUTExposureCompensation
 import com.opencapture.opencine.media.MonitorZebraMidtoneTarget
 
 private const val TAG = "ZCFeedEffects"
@@ -115,7 +116,8 @@ internal class FeedEffectsRenderPlans(
         }
         val baseCube = baseCube(effects, renderConfiguration, lutLibrary)
         val limitsActive = effects.falseColor == FeedFalseColorScale.LIMITS
-        val readingCurveOrdinal = renderConfiguration.curveOrdinal + if (effects.falseColorRec709) 4 else 0
+        val readingCurveOrdinal = renderConfiguration.curveOrdinal +
+            if (effects.falseColorRec709) ExposureCurveOrdinals.READ_THROUGH_LOOK_OFFSET else 0
         val limitsPaint =
             if (limitsActive) {
                 cachedCube(
@@ -182,6 +184,7 @@ internal class FeedEffectsRenderPlans(
         return requireNotNull(
             SwiftCore.feedEffectsConfiguration(
                 cameraInput.codec,
+                cameraInput.movieTone,
                 cameraInput.isoWireValue,
                 cameraInput.baseIso,
                 cameraInput.stillsToneMode,
@@ -220,15 +223,20 @@ internal class FeedEffectsRenderPlans(
                         )
                     }
                 selection is FeedLutSelection.BuiltIn ->
-                    cachedCube(
-                        key = "lut:${selection.value.wireOrdinal}:$BUILT_IN_LUT_SIZE",
-                        size = BUILT_IN_LUT_SIZE,
-                    ) {
-                        SwiftCore.bakeLut(selection.value.wireOrdinal, BUILT_IN_LUT_SIZE)
+                    exposed(effects, configuration, "lut:${selection.value.wireOrdinal}") {
+                        cachedCube(
+                            key = "lut:${selection.value.wireOrdinal}:$BUILT_IN_LUT_SIZE",
+                            size = BUILT_IN_LUT_SIZE,
+                        ) {
+                            SwiftCore.bakeLut(selection.value.wireOrdinal, BUILT_IN_LUT_SIZE)
+                        }
                     }
                 selection is FeedLutSelection.Stored ->
                     lutLibrary?.packedCube(selection.value)?.let { packed ->
-                        MonitorLUTCube(packed.cubeSize, packed.rgba)
+                        val stored = MonitorLUTCube(packed.cubeSize, packed.rgba)
+                        // The library swaps the payload on a re-import, so its identity re-pulls.
+                        val identity = System.identityHashCode(packed.rgba)
+                        exposed(effects, configuration, "stored:${selection.value}:$identity") { stored }
                     }
                 else -> null
             }
@@ -236,6 +244,20 @@ internal class FeedEffectsRenderPlans(
             Log.w(TAG, "core returned no base cube for $effects; base look disabled")
         }
         return cube
+    }
+
+    /** The look with Match Exposure (#448) before it, in the recording curve; the plain cube at 0. */
+    private fun exposed(
+        effects: FeedEffects,
+        configuration: FeedEffectsRenderConfiguration,
+        key: String,
+        look: () -> MonitorLUTCube?,
+    ): MonitorLUTCube? {
+        val stops = MonitorLUTExposureCompensation.snap(effects.lutExposureStops)
+        if (stops == 0.0) return look()
+        return cubes.value("$key:ev$stops:${configuration.curveOrdinal}") {
+            look()?.compensatingExposure(stops, exposureCurveTransfer(configuration.curveOrdinal))
+        }
     }
 
     private fun cachedCube(key: String, size: Int, bake: () -> ByteArray?): MonitorLUTCube? =
