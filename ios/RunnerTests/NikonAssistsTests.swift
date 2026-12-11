@@ -1,7 +1,9 @@
 import MonitorPresentation
 import OpenCineAppKit
 import OpenCineApple
+import OpenCineHostedAccessibility
 import OpenCineMedia
+import SwiftUI
 import UIKit
 import XCTest
 
@@ -520,6 +522,43 @@ final class NikonAssistsTests: XCTestCase {
         state.set(.zebra, visible: true, context: .playback)
         state.set(.falseColor, visible: true, context: .playback)
         XCTAssertEqual(state.playbackTools.intersection([.falseColor, .zebra]), [.falseColor])
+    }
+
+    /// #469: Z builds its own scope menus, so each offers the plate opacity the four scopes share,
+    /// and the histogram offers the calibration band switches the waveform has.
+    func testZScopeMenusOfferTheSharedOpacityAndHistogramGuides() async throws {
+        let model = NativeAppModel(assist: relaunch())
+        let menus = NikonAssistMenuAdapter(model: model, compact: true)
+        func labels(_ view: some View) async throws -> [String] {
+            let scene = try XCTUnwrap(
+                UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let host = UIHostingController(rootView: AnyView(view.environment(model)))
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 420, height: 900)
+            window.rootViewController = host
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            for _ in 0..<50 {
+                host.view.layoutIfNeeded()
+                await Task.yield()
+            }
+            return HostedAccessibility.leaves(in: host.view).compactMap(\.accessibilityLabel)
+        }
+        let scopes: [(String, AnyView)] = [
+            ("WAVE", AnyView(menus.waveform)), ("PARADE", AnyView(menus.parade)),
+            ("VECTOR", AnyView(menus.vectorscope)), ("HISTO", AnyView(menus.histogram)),
+        ]
+        for (name, menu) in scopes {
+            let shown = try await labels(menu)
+            XCTAssertTrue(shown.contains { $0.hasPrefix("Opacity") }, "\(name): \(shown)")
+        }
+        let histogram = try await labels(menus.histogram)
+        for guide in ["Safe clip", "Safe crush", "Middle gray"] {
+            XCTAssertTrue(histogram.contains { $0.hasPrefix(guide) }, "\(guide): \(histogram)")
+        }
     }
 
     /// ZT-01: a LUT left on in video never grades the display-referred stills feed, and the
