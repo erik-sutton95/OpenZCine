@@ -1,5 +1,7 @@
 import Foundation
 import ImageCaptureCore
+import MonitorPresentation
+import OpenCineAppKit
 import OpenCineCore
 import OpenZCineCore
 import Testing
@@ -1860,5 +1862,59 @@ struct FailureHeadlineTests {
         model.connectToCamera(operatorRequested: true)
         #expect(model.lastConnectFailureReason == nil)
         #expect(model.lastConnectError == nil)
+    }
+}
+
+/// SIMULATED links and routes (OpenCine #477): the cameras page's line and the guide's badges.
+/// Nothing here reads a radio or a cable.
+@MainActor
+@Suite("Phone links and route badges")
+struct PhoneLinksAdoptionTests {
+    @Test("The line reads the path, the hotspot and Local Network")
+    func theLineReadsThePath() {
+        let named = NativeAppModel.phoneLinks(
+            usbCameras: 1, path: .init(wiFi: true, cellular: true, hotspot: false),
+            ssid: "Set-5G", localNetworkDenied: true)
+        #expect(named.status.text == "USB camera attached · Wi-Fi “Set-5G” · Local Network off")
+        #expect(named.status.attention)
+        let unnamed = NativeAppModel.phoneLinks(
+            usbCameras: 0, path: .init(wiFi: true, cellular: false, hotspot: false), ssid: nil,
+            localNetworkDenied: false)
+        #expect(unnamed.status.text == "On Wi-Fi")
+        let cellular = NativeAppModel.phoneLinks(
+            usbCameras: 0, path: .init(wiFi: false, cellular: true, hotspot: false), ssid: nil,
+            localNetworkDenied: false)
+        #expect(cellular.status == CamerasPageStatus(text: "Cellular only", attention: true))
+        let hotspot = NativeAppModel.phoneLinks(
+            usbCameras: 0, path: .init(wiFi: false, cellular: true, hotspot: true), ssid: nil,
+            localNetworkDenied: false)
+        #expect(hotspot.status.text == "Hotspot on")
+    }
+
+    @Test("Only a camera the app already sees on the cable counts as attached")
+    func aCableCameraCounts() async {
+        let model = NativeAppModel()
+        model.discoveredCameras = [
+            DiscoveredCamera(ip: "usb:phone-links-a", name: "ZR_3001234", source: .usb),
+            DiscoveredCamera(ip: "192.168.1.44", name: "Z8_4005555", source: .bonjour),
+        ]
+        // The first path update arrives from the system; until then the line stays hidden.
+        for _ in 0..<50 where InternetReachability.shared.links == nil {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(model.phoneLinks?.usbCameras == 1)
+    }
+
+    @Test("iOS names USB-C Best and preselects nothing before ImageCaptureCore asks")
+    func theGuideBadgesWithoutPreselect() {
+        typealias Method = NativeAppModel.FirstPairTransportMethod
+        #expect(Method.cableSight == .unknown)
+        #expect(Method.usbC.badge == "Best")
+        #expect(Method.phoneHotspot.badge == nil)
+        #expect(Method.cameraAccessPoint.badge == nil)
+        #expect(Method.wiFiNetwork.badge == nil)
+        #expect(
+            RouteBadges.preselected(Method.allCases.map(\.routeKind), cable: Method.cableSight)
+                == nil)
     }
 }

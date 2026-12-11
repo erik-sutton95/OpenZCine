@@ -68,6 +68,12 @@ flowchart TD
   camera list" row, for a watcher-only device). A fresh install therefore opens the same wizard as
   Pair a new camera, as `AppShell`'s pre-page over its pair route. Routes to
   [camera-ap-join.md](./camera-ap-join.md), not expanded here.
+  Each path option carries OpenCine's route badge (`RouteBadges`, OpenCine #477): USB-C reads
+  "Best"; the hotspot's "Suggested" needs the phone to know no camera is on the cable. iOS cannot
+  know that before a path is chosen (ImageCaptureCore lists a camera only after the camera control
+  prompt, which this guide never asks for up front, A2-09), so `FirstPairTransportMethod.cableSight`
+  is `.unknown`: USB-C shows "Best", nothing else is badged and nothing is preselected. Android sees
+  a camera on the cable without a prompt and highlights Cable Link > USB-C when one is attached.
 - 📝 Notes:
 
 ### HOME-01 — Your cameras home
@@ -83,6 +89,11 @@ flowchart TD
   saved-camera document (`OpenZCine.Cameras`), mirrored to the app's records
   (`OpenZCine.PTPIP.SavedCameras`), which the connect funnel keeps writing; every write is merged
   at once. Discovery for this page is passive (`NikonDiscovery` `.passive`).
+  Under the header one line names what the phone sees (`NativeAppModel.phoneLinks`, OpenCine
+  `PhoneLinks`, #477): a camera on the cable (only one ImageCaptureCore already lists), the Wi-Fi by
+  name where iOS gives it, the hotspot once a device has joined, "Cellular only" or "No Wi-Fi", and
+  "Local Network off". The dot turns amber when Local Network is off or nothing connects. The line
+  stays hidden until the first network path update, so launch never claims "No Wi-Fi".
 - 📝 Notes:
 
 ### HOME-02 — Hotspot recovery card

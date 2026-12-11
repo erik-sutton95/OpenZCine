@@ -44,6 +44,12 @@ public object ConnectedNetworkName {
     public fun read(context: Context): String? = currentSsids(context).firstNotNullOfOrNull(::sanitized)
 
     /**
+     * The joined network's name as the operator sees it, a camera's own access point included
+     * (the cameras page's line, OpenCine #477); null when it cannot be read.
+     */
+    public fun currentName(context: Context): String? = currentSsids(context).firstNotNullOfOrNull(::unquoted)
+
+    /**
      * Whether the phone is on a camera's own access point (camera access points isolate their
      * clients, so some joins cannot work from there). False when no name can be read.
      */
