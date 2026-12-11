@@ -100,17 +100,22 @@ public enum MonitorLUT: String, CaseIterable, Codable, Equatable, Sendable, Iden
 public enum LUTSelection: Equatable, Codable, Sendable {
     case builtIn(MonitorLUT)
     case stored(category: LUTCategory, fileName: String)
+    /// A relay viewer following its host's imported look: the cube the host shared, held in
+    /// ``HostSharedLUTStore`` under `generation`. Render-time only, never an operator's saved
+    /// pick: it encodes, but decodes back to the default look.
+    case sharedByHost(name: String, generation: Int)
 
     /// A stable key identifying this selection, for caching the rendered filter.
     public var cacheKey: String {
         switch self {
         case .builtIn(let look): "builtIn:\(look.rawValue)"
         case .stored(let category, let fileName): "stored:\(category.rawValue):\(fileName)"
+        case .sharedByHost(_, let generation): "sharedByHost:\(generation)"
         }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case builtIn, stored
+        case builtIn, stored, sharedByHost
     }
 
     /// Matches the synthesized shape for a single unlabeled associated value: `{"_0": <value>}`.
@@ -120,6 +125,10 @@ public enum LUTSelection: Equatable, Codable, Sendable {
 
     private enum StoredCodingKeys: String, CodingKey {
         case category, fileName
+    }
+
+    private enum SharedCodingKeys: String, CodingKey {
+        case name, generation
     }
 
     /// Custom decode (replacing synthesis) so a removed built-in look's raw value falls back to the
@@ -157,16 +166,22 @@ public enum LUTSelection: Equatable, Codable, Sendable {
             var inner = container.nestedContainer(keyedBy: StoredCodingKeys.self, forKey: .stored)
             try inner.encode(category, forKey: .category)
             try inner.encode(fileName, forKey: .fileName)
+        case .sharedByHost(let name, let generation):
+            var inner = container.nestedContainer(
+                keyedBy: SharedCodingKeys.self, forKey: .sharedByHost)
+            try inner.encode(name, forKey: .name)
+            try inner.encode(generation, forKey: .generation)
         }
     }
 }
 
 /// Resolves the selection to apply, from the assist-bar on/off state and the operator's choice.
 public enum LUTResolution {
-    /// The selection to apply, or `nil` when the `.lut` tool is off. On/off is the bar toggle alone.
+    /// The selection to apply, or `nil` when the `.lut` tool is off or the recording needs no
+    /// look (a following LUT on SDR or HLG, #426). On/off is the bar toggle alone.
     public static func active(
         visibleTools: Set<MonitorAssistTool>,
-        selected: LUTSelection
+        selected: LUTSelection?
     ) -> LUTSelection? {
         visibleTools.contains(.lut) ? selected : nil
     }

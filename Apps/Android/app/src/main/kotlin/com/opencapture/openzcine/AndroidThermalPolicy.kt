@@ -1,10 +1,15 @@
 package com.opencapture.openzcine
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.PowerManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -51,4 +56,31 @@ internal fun rememberAndroidThermalTier(): AndroidThermalTier {
         }
     }
     return androidThermalTierFor(thermalStatus)
+}
+
+/**
+ * Observes battery saver while this monitor is composed. It sheds scopes only (see
+ * `scopePeriodNanos`), so the shared thermal tier and the link's quality stay untouched.
+ */
+@Composable
+internal fun rememberAndroidPowerSave(): Boolean {
+    val context = LocalContext.current
+    val powerManager = remember(context) { context.getSystemService(PowerManager::class.java) }
+    var powerSave by remember(powerManager) { mutableStateOf(powerManager?.isPowerSaveMode == true) }
+    DisposableEffect(powerManager, context) {
+        val manager = powerManager
+        if (manager == null) {
+            onDispose {}
+        } else {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    powerSave = manager.isPowerSaveMode
+                }
+            }
+            context.registerReceiver(receiver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+            powerSave = manager.isPowerSaveMode
+            onDispose { context.unregisterReceiver(receiver) }
+        }
+    }
+    return powerSave
 }

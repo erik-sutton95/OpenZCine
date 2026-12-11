@@ -46,7 +46,7 @@ class StoredLutLibraryTest {
     }
 
     @Test
-    fun `active stored selection prefers prepared replacement then protected built in`() {
+    fun `active stored selection prefers prepared replacement then follows the recording`() {
         val deleted = requireNotNull(StoredLutSelection.fromPersisted("RED", "deleted-000000000001.cube"))
         val replacement = requireNotNull(StoredLutSelection.fromPersisted("RED", "red-000000000002.cube"))
         val active = FeedLutSelection.Stored(deleted)
@@ -55,10 +55,7 @@ class StoredLutLibraryTest {
             FeedLutSelection.Stored(replacement),
             reconciledLutSelectionAfterDeletion(active, deleted, replacement),
         )
-        assertEquals(
-            FeedLutSelection.BuiltIn(FeedLut.LOG3G10_709),
-            reconciledLutSelectionAfterDeletion(active, deleted, null),
-        )
+        assertNull(reconciledLutSelectionAfterDeletion(active, deleted, null))
 
         val protectedBuiltIn = FeedLutSelection.BuiltIn(FeedLut.MONO)
         assertEquals(

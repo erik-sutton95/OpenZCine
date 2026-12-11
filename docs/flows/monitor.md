@@ -93,6 +93,21 @@ flowchart TD
 - **Code:** `streamUntilStall` catch path, `startLiveView` outer loop.
 - 📝 Notes:
 
+### LIVE-RECORDING-01 - Link lost or app left while recording
+
+- **Status:** shipped (hardware behavior untested)
+- **Detail:** A Nikon body that records refuses OpenSession with Access_Denied until the take
+  ends (Nikon MTP spec (ZR), section 6.2). The shared recovery episode reads that refusal as the
+  take still rolling: it holds without spending its budget and asks every 5 s, and the card says
+  "Connection lost while recording. Camera still rolling. Reconnects when the take ends." A drop
+  while the header reported recording shows the same copy. Backgrounding while the camera
+  reports recording keeps the session and skips EndLiveView (field report: it can freeze the
+  body's monitor); on return, the first record state says "ZR is still recording." when the take
+  runs on. Closing the monitor mid-take leaves the same notice on the connect screen.
+- **Code:** `NativeAppModel.enterBackground`, `recoveryObservation`, `disconnect`;
+  Android `MonitorSessionRecoveryEffect` (`onCameraRecording`).
+- 📝 Notes: confirm the refusal over PTP-IP and the background guard on a ZR.
+
 ### LIVE-05 — Stream watchdog
 
 - **Status:** shipped
@@ -121,6 +136,11 @@ flowchart TD
 - **Detail:** Default `displayMode == .live`. AF/focus boxes drawn over the feed
   (`LiveFocusBoxOverlay`). Recording state from `cameraState.recordState` (also driven by camera
   events `0xC10A` / `0xC108`). Vertical swipe on feed: down → clean, up → live.
+  The feed turns with the body's orientation byte (839) while Auto-Rotate Feed is on
+  (`displayedFeedRotation`). The tool tray's TURN chip (shared `MonitorRotationOverride`, stored
+  under `monitorDisplay.feedRotation.v1`) steps Auto, 0, 90, 180 and 270 degrees and holds the turn
+  over the byte and the switch; the whole feed stack turns, so tap focus, pinch zoom and the AF
+  boxes follow. Playback's shared ROT button turns a clip 90 degrees per tap for the session.
 - 📝 Notes:
 
 ### MONITOR-02 — DISP Clean
@@ -164,10 +184,13 @@ flowchart TD
 ### MONITOR-12 — REC border tally
 
 - **Status:** shipped
-- **Screen:** Red stroke border on the physical-screen layer (bezel to bezel), shadow glow.
-- **Code:** `RecordingBorderModule` in `MonitorExperience.swift`.
-- **Detail:** Shown when `cameraState.recordState == .recording` (camera-authoritative, including
-  body-side record start).
+- **Screen:** Red stroke border on the physical-screen layer (bezel to bezel), shadow glow and a
+  slow pulse. Settings > Display > Panel > Recording Border turns it off (on by default).
+- **Code:** OpenCine `MonitorRecordingBorder`, mounted by the shared `MonitorScreen` under
+  `MonitorOperatorLiveSurface` (iOS and Android); the switch is the display owner's
+  `recordingBorder`, stored under `monitorDisplay.recordingBorder.v1`.
+- **Detail:** Follows the header's record state: the camera's report (including body-side record
+  start), or what a relay viewer or the demo forwards.
 - 📝 Notes:
 
 ### MONITOR-05 — Capture pickers
@@ -214,7 +237,8 @@ flowchart TD
   `ScopeAssistSampling`. Android: `ScopeView.kt` (`FloatingScopePanels` on the shared
   `MonitorMovableScopePanel`, centres and sizes in the shared `MonitorAssistState`).
 - **Detail:** CPU path: `ScopeSampler` downsamples clean frame → bins/points at thermally throttled
-  intervals. Opt-in `ZC_GPU_SCOPES=1`: GPU atomic histogram (`GPUScopeSampler`); waveform/parade
+  intervals. Low Power Mode (iOS) and battery saver (Android, `rememberAndroidPowerSave`) slow the
+  scopes like a serious thermal state; the picture keeps its rate and the link tier is untouched. Opt-in `ZC_GPU_SCOPES=1`: GPU atomic histogram (`GPUScopeSampler`); waveform/parade
   scatter from `scopeScatterFrame` via Metal (`ScopeScatterView`). Traffic lights derived from
   shared sample bundle. The first launch on the shared stores copies the Nikon scope options, sizes
   and landscape positions once; Android moves its saved scope centres into the shared assist state
@@ -249,7 +273,10 @@ flowchart TD
 - **Code:** `LiveFeedModule` gestures, `LiveFocusBoxOverlay`, `NativeAppRoot.setFocusPoint`,
   `toggleFocusPointLock`, `resetFocusPoint`, `session.changeAfArea` at safe point.
 - **Detail:** Focus commands queued to safe point like record. Lock is app-only (visual); camera
-  still drives AF boxes from live-view header metadata.
+  still drives AF boxes from live-view header metadata. The tool tray's AF chip (shared Touch AF
+  switch, stored under `monitorDisplay.touchFocus.v1`, on by default) turns tap and hold focus on
+  the picture off; swipes still change DISP. iOS passes it as `MonitorPictureFocusInteraction.touch`,
+  Android folds it into `FocusFeedGestureContext.focusAvailable`.
 - 📝 Notes:
 
 ### MONITOR-10 — Interface lock
