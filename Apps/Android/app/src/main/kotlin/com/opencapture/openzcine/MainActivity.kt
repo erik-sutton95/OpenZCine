@@ -245,6 +245,9 @@ class MainActivity : ComponentActivity() {
             OperatorSettings(applicationContext).also { settings ->
                 debugPortraitAspect?.let { settings.portraitFeedAspect = it }
             }
+        // The cache keeps to the operator's limit; a delivery run reading originals holds eviction.
+        root.mediaCacheStore.limitBytes = { operatorSettings.cacheLimit.bytes }
+        root.mediaCacheStore.evictionAllowed = { !root.mediaDeliveryCoordinator.isActive }
         // Screenshot affordance: open the Edit view straight away (zc.demo.chromeEdit).
         val debugChromeEdit = DemoHarness.chromeEditMode(intent) ?: MonitorReview.chromeEdit(localReview)
         // Camera-monitor chrome owns the whole panel, like the iOS shell: the shared launch draws

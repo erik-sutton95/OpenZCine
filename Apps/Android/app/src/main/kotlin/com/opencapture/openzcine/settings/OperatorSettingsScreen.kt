@@ -110,6 +110,7 @@ import com.opencapture.openzcine.media.MediaCacheClearResult
 import com.opencapture.openzcine.media.MediaCacheStore
 import com.opencapture.openzcine.relay.RelayCameraSession
 import com.opencapture.openzcine.relay.RelayWatchUiState
+import com.opencapture.opencine.media.MediaCacheLimit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -249,8 +250,18 @@ internal fun OperatorSettingsScreen(
     var clearReceipt by remember(cacheOwner) { mutableStateOf<String?>(null) }
     val storageState = remember(mediaCacheStore) { MediaCacheSettingsState(mediaCacheStore) }
     DisposableEffect(cacheOwner) { onDispose { cacheCurrent = false } }
+    // A new limit evicts at once; the revision makes Settings count the cache again.
+    var cacheRevision by remember(cacheOwner) { mutableStateOf(0L) }
+    val cacheLimitScope = rememberCoroutineScope()
+    val setCacheLimit: (MediaCacheLimit) -> Unit = { limit ->
+        settings.cacheLimit = limit
+        cacheLimitScope.launch {
+            withContext(Dispatchers.IO) { mediaCacheStore.enforceLimit() }
+            if (cacheCurrent) cacheRevision += 1
+        }
+    }
     val cacheSource = MonitorSettingsCacheSource(
-        MonitorSettingsCacheIdentity(mediaCacheStore.rootDirectory.toString(), cacheOwner.toString()), 0,
+        MonitorSettingsCacheIdentity(mediaCacheStore.rootDirectory.toString(), cacheOwner.toString()), cacheRevision,
         isCurrent = { cacheCurrent },
         count = { withContext(Dispatchers.IO) { storageState.refresh().usage.totalBytes } },
         clear = {
@@ -346,7 +357,8 @@ internal fun OperatorSettingsScreen(
         cache = MonitorSettingsCachePresentation(cacheSource, formatBytes = { cacheSizeLabel(context, it) },
             checking = stringResource(R.string.status_calculating), readFailure = stringResource(R.string.cache_read_failed),
             clearFailure = stringResource(R.string.cache_clear_failed), scopeHelp = stringResource(R.string.help_storage_cache),
-            clearHelp = stringResource(R.string.help_storage_clear_cache), summaryColor = LiveDesign.good),
+            clearHelp = stringResource(R.string.help_storage_clear_cache), summaryColor = LiveDesign.good,
+            cacheLimit = settings.cacheLimit, setCacheLimit = setCacheLimit),
         account = account,
         support = supportSource(systemSettingsActions, onReportProblem),
         diagnostics = MonitorSettingsDiagnosticsSource(

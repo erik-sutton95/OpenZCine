@@ -14,6 +14,7 @@ import com.opencapture.opencine.appkit.MonitorDisplayPreferences
 import com.opencapture.opencine.appkit.MonitorDisplaySection
 import com.opencapture.opencine.cameracontrols.PortraitFeedAspect
 import com.opencapture.opencine.appkit.MonitorOperatorPreferences
+import com.opencapture.opencine.media.MediaCacheLimit
 import com.opencapture.opencine.media.MonitorDesqueezeDirection
 import com.opencapture.opencine.nikon.TouchFocusStyle
 
@@ -260,6 +261,16 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
             touchFocusStyleState.value = new
             preferences.edit().putString(TOUCH_FOCUS_STYLE_KEY, new.name).apply()
         }
+    private val cacheLimitState = mutableStateOf(
+        MediaCacheLimit.fromStored(preferences.getInt(CACHE_LIMIT_KEY, 0).takeIf { it > 0 }))
+
+    /** Settings > Storage > Cache Limit: the media cache's cap, 40 GB until the operator picks one. */
+    public var cacheLimit: MediaCacheLimit
+        get() = cacheLimitState.value
+        set(new) {
+            cacheLimitState.value = new
+            preferences.edit().putInt(CACHE_LIMIT_KEY, new.gigabytes).apply()
+        }
 
     /**
      * Writes a stream-settings pick onto the setup it was made on, when there is a live one.
@@ -378,6 +389,7 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
         const val QUALITY_BIAS_KEY = "link.qualityBias.v1"
         const val PORTRAIT_FEED_ASPECT_KEY = "display.portraitFeedAspect.v1"
         const val TOUCH_FOCUS_STYLE_KEY = "controls.touchFocusStyle.v1"
+        const val CACHE_LIMIT_KEY = "cache.limitGigabytes"
         const val REMOTE_SHUTTER_KEY = "OpenZCine.RemoteShutter"
         // Settings > Display offers the REC border, Touch AF and device battery switches (each on
         // by default), and the tray's TURN chip holds the picture's turn, stored like iOS.
