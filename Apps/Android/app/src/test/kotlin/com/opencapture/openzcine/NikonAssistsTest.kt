@@ -47,6 +47,27 @@ class NikonAssistsTest {
 
     private val NikonAssists.live: FeedEffects get() = feedEffects(shared::isOn)
 
+    /** S13-015 / S13-023: every strip kind maps to an offered readout tile, in the strips' order, and the
+     * switches hide only the tiles they name. iOS mirror: RunnerTests readout switch coverage. SIMULATED. */
+    @Test fun `readout switches cover both strips and hide only their own tile`() {
+        assertEquals(NIKON_VIDEO_READOUT_TILES, listOf(MonitorPickerKind.ISO, MonitorPickerKind.SHUTTER,
+            MonitorPickerKind.IRIS, MonitorPickerKind.WHITE_BALANCE, MonitorPickerKind.FOCUS).map { it.readoutTile })
+        for (kind in MonitorPickerKind.entries) {
+            val tile = kind.readoutTile ?: continue
+            assertTrue(tile in NIKON_PHOTO_READOUT_TILES || tile in NIKON_VIDEO_READOUT_TILES, kind.name)
+        }
+        assertNull(MonitorPickerKind.RESOLUTION.readoutTile)
+        val layout = com.opencapture.opencine.appkit.MonitorInterfaceLayoutModel(
+            com.opencapture.opencine.appkit.MonitorInterfaceLayoutStore(assist, "SIMULATED.interface"),
+            NIKON_VIDEO_READOUT_TILES, NIKON_PHOTO_READOUT_TILES)
+        layout.toggle(com.opencapture.opencine.appkit.MonitorReadoutTile.RELEASE_MODE, photo = true)
+        val photoKinds = listOf(MonitorPickerKind.MODE, MonitorPickerKind.ISO, MonitorPickerKind.DRIVE,
+            MonitorPickerKind.WHITE_BALANCE)
+        assertEquals(listOf(MonitorPickerKind.MODE, MonitorPickerKind.ISO, MonitorPickerKind.WHITE_BALANCE),
+            layout.shown(photoKinds, photo = true) { it.readoutTile })
+        assertEquals(photoKinds, layout.shown(photoKinds, photo = false) { it.readoutTile })
+    }
+
     /** S11-061: a monitor preset carries the look, instant review's options and the level style, and
      * putting the look back leaves LUT's on or off to the preset's shared assist part. */
     @Test fun `monitor preset parts put the look review options and level style back`() {

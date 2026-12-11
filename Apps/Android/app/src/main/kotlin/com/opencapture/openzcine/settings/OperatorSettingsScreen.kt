@@ -186,6 +186,9 @@ internal fun OperatorSettingsScreen(
     cameraPresets: CameraSettingsPresetsModel? = null,
     /** Monitor presets, first on the Display tab ([com.opencapture.openzcine.nikonMonitorPresets]). */
     monitorPresets: com.opencapture.opencine.appkit.MonitorSetupPresetsModel? = null,
+    /** Readout switches and camera values size ([com.opencapture.openzcine.nikonInterfaceLayout]); the card's
+     *  Reset On-Screen Tool Positions clears [assists]' panel places either way. */
+    interfaceLayout: com.opencapture.opencine.appkit.MonitorInterfaceLayoutModel? = null,
     onClose: () -> Unit,
 ) {
     val cameraProperties = if (session == null) null else session.cameraProperties.collectAsState().value
@@ -382,6 +385,8 @@ internal fun OperatorSettingsScreen(
         cameraPresets = cameraPresets,
         liveStream = liveStream,
         monitorPresets = monitorPresets,
+        interfaceLayout = interfaceLayout,
+        resetPositions = { assists.shared.resetPanelPositions() },
     )
     // Seeds the session once per requested landing tab, before the first frame draws.
     remember(operatorSession, initialTab) { initialTab?.also { operatorSession.settingsTab = it } }

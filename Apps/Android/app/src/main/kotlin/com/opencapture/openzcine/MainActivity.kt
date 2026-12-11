@@ -252,6 +252,8 @@ class MainActivity : ComponentActivity() {
         // The cache keeps to the operator's limit; a delivery run reading originals holds eviction.
         root.mediaCacheStore.limitBytes = { operatorSettings.cacheLimit.bytes }
         root.mediaCacheStore.evictionAllowed = { !root.mediaDeliveryCoordinator.isActive }
+        // The readout tiles shown and the camera values size, shared by the monitor and Settings > Display.
+        val interfaceLayout = nikonInterfaceLayout(applicationContext)
         // Screenshot affordance: open the Edit view straight away (zc.demo.chromeEdit).
         val debugChromeEdit = DemoHarness.chromeEditMode(intent) ?: MonitorReview.chromeEdit(localReview)
         // Camera-monitor chrome owns the whole panel, like the iOS shell: the shared launch draws
@@ -974,7 +976,8 @@ class MainActivity : ComponentActivity() {
                     // Monitor presets over this monitor's owners (Settings > Display).
                     val monitorPresets = remember(monitorOperatorSession, monitorAssist) {
                         if (monitorOperatorSession != null && monitorAssist != null)
-                            nikonMonitorPresets(applicationContext, monitorOperatorSession, monitorAssist, operatorSettings)
+                            nikonMonitorPresets(applicationContext, monitorOperatorSession, monitorAssist, operatorSettings,
+                                interfaceLayout)
                         else null
                     }
                     val monitorState = monitored?.state?.collectAsState()?.value
@@ -1178,6 +1181,7 @@ class MainActivity : ComponentActivity() {
                                 assists = assist,
                                 operatorSettings = operatorSettings,
                                 monitorPresetsApplied = monitorPresets?.appliedCount ?: 0,
+                                interfaceLayout = interfaceLayout,
                                 lutLibrary = lutLibrary,
                                 frameioController = frameioController,
                                 // Media already owned this gate. Settings also
@@ -1328,6 +1332,7 @@ class MainActivity : ComponentActivity() {
                                         assists = assist,
                                         operatorSession = operatorSession,
                                         monitorPresets = monitorPresets,
+                                        interfaceLayout = interfaceLayout,
                                         editsLiveView = true,
                                         settings = operatorSettings,
                                         mediaCacheStore = mediaCacheStore,
@@ -1491,8 +1496,10 @@ class MainActivity : ComponentActivity() {
                             assists = standaloneAssist,
                             operatorSession = standaloneSession,
                             monitorPresets = remember(standaloneSession) {
-                                nikonMonitorPresets(applicationContext, standaloneSession, standaloneAssist, operatorSettings)
+                                nikonMonitorPresets(applicationContext, standaloneSession, standaloneAssist, operatorSettings,
+                                    interfaceLayout)
                             },
+                            interfaceLayout = interfaceLayout,
                             settings = operatorSettings,
                             mediaCacheStore = mediaCacheStore,
                             frameioController = frameioController,

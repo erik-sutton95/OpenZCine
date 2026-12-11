@@ -1404,6 +1404,50 @@ final class RunnerTests: XCTestCase {
             PreferencesStore.loadAssistConfiguration().selectedLUT, .builtIn(.monochrome))
     }
 
+    /// S13-015 / S13-023: every value either strip shows maps to an offered readout tile, and a
+    /// monitor preset carries the operator's switches. S13-009: the reset clears the scope panels'
+    /// places. SIMULATED values; no camera.
+    @MainActor
+    func testReadoutSwitchesCoverBothStripsAndResetClearsPanelPlaces() {
+        let keys = ["monitorPresets.v1", "monitorInterfaceLayout.v1", NikonScopePanels.waveformKey]
+        let originals = keys.map { UserDefaults.standard.object(forKey: $0) }
+        defer {
+            for (key, value) in zip(keys, originals) {
+                if let value {
+                    UserDefaults.standard.set(value, forKey: key)
+                } else {
+                    UserDefaults.standard.removeObject(forKey: key)
+                }
+            }
+        }
+        for key in keys { UserDefaults.standard.removeObject(forKey: key) }
+        for value in CameraDisplayState.preview.values {
+            let tile = CameraPicker.forValueLabel(value.label)?.readoutTile
+            XCTAssertTrue(tile.map(CameraPicker.videoReadoutTiles.contains) ?? false, value.label)
+        }
+        for value in PTPCameraPropertySnapshot(captureSelector: .photo).photographyCaptureValues {
+            let tile = CameraPicker.forValueLabel(value.label, photography: true)?.readoutTile
+            XCTAssertTrue(tile.map(CameraPicker.photoReadoutTiles.contains) ?? false, value.label)
+        }
+        let model = NativeAppModel()
+        model.interfaceLayout.toggle(.whiteBalance, photo: false)
+        model.interfaceLayout.toggle(.imageArea, photo: true)
+        let preset = model.monitorPresets.saveNew(name: "SIMULATED quiet strip")
+        model.interfaceLayout.toggle(.whiteBalance, photo: false)
+        model.interfaceLayout.toggle(.imageArea, photo: true)
+        model.monitorPresets.apply(preset.id)
+        XCTAssertFalse(model.interfaceLayout.isShown(.whiteBalance, photo: false))
+        XCTAssertTrue(model.interfaceLayout.isShown(.whiteBalance, photo: true))
+        XCTAssertFalse(model.interfaceLayout.isShown(.imageArea, photo: true))
+
+        let waveform = model.scopePanels.operatorStores.waveform
+        waveform.drag(to: .init(x: 120, y: 90), slot: .landscape)
+        waveform.endDrag(canvas: .init(x: 0, y: 0, width: 800, height: 400))
+        XCTAssertNotNil(waveform.storedCenter(in: .landscape))
+        model.scopePanels.operatorStores.resetPositions()
+        XCTAssertNil(waveform.storedCenter(in: .landscape))
+    }
+
     @MainActor
     func testDeletingNonselectedStoredLUTPreservesSelection() throws {
         let root = FileManager.default.temporaryDirectory
