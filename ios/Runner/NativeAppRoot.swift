@@ -24,6 +24,8 @@ import os
 
 import struct MonitorPresentation.MonitorEdgeInsets
 import enum MonitorPresentation.MonitorMediaLayout
+import enum MonitorPresentation.MonitorScopeCanvasSlot
+import struct MonitorPresentation.MonitorScopeStoredCenter
 import enum MonitorPresentation.MonitorSettingsTab
 import enum MonitorPresentation.MonitorStorageReadoutFormat
 import enum MonitorPresentation.MonitorThumbnailSize
@@ -429,6 +431,18 @@ enum PreferencesStore {
 
     static func saveTouchFocusStyle(_ style: NikonTouchFocusStyle) {
         UserDefaults.standard.set(style.label, forKey: touchFocusStyleKey)
+    }
+
+    private static let focusPullEnabledKey = "focusPullEnabled"
+
+    /// Whether the Focus Panel's focus pull is on (FOCUS popup switch, default off). While on, the
+    /// pull panel takes the focus dial's place on the picture.
+    static func loadFocusPullEnabled() -> Bool {
+        UserDefaults.standard.object(forKey: focusPullEnabledKey) as? Bool ?? false
+    }
+
+    static func saveFocusPullEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: focusPullEnabledKey)
     }
 
     static func loadMediaThumbnailSize() -> MonitorThumbnailSize {
@@ -2697,8 +2711,8 @@ final class NativeAppModel {
             // No Z body has a motion service, so the model declares no gimbal.
             return controlCapabilities.gimbal.isOffered
         case .focusAccessory:
-            // The app composes no on-picture focus accessory, so its Focus Panel row stays hidden.
-            return false
+            // The focus pull panel, while the operator has focus pull on.
+            return focusPullEnabled
         }
     }
     /// Operator Setup rail tab; the shared display owner also keeps each tab's scroll offset
@@ -8897,6 +8911,8 @@ final class NativeAppModel {
             await runFocusResetStep(step, session: session)
             return
         }
+        // A running focus pull sends its next command here; while it waits it lets the rest run.
+        if await serviceFocusPull(session: session) { return }
         // AF-point taps are interactive — service them first so focus follows the finger promptly.
         if let point = pendingFocusPoint {
             pendingFocusPoint = nil
@@ -9411,6 +9427,7 @@ final class NativeAppModel {
     /// source of truth for each (no property polling, no extra traffic; all decoded from the
     /// header the app already reads).
     private func applyLiveViewHeaderState(_ frame: PTPLiveViewFrame) {
+        observeFocusPullFrame(frame.focus)
         // Body rotation (byte 839) → vertical mode. Guarded write: this runs per frame and an
         // unconditional set would invalidate the whole feed layout 30×/s.
         if liveFeedRotation != frame.rotation { liveFeedRotation = frame.rotation }
@@ -10729,6 +10746,15 @@ final class NativeAppModel {
             flippedVertically: liveFeedMirroredVertically)
         let normalizedX = cameraPoint.x
         let normalizedY = cameraPoint.y
+        // Focus pull: an armed Add points takes the tap as a mark; a running pull keeps the point.
+        if focusPullAddingPoints {
+            addFocusPullMark(x: normalizedX, y: normalizedY)
+            return
+        }
+        if focusPullRun != nil {
+            showMonitorNotice("Stop the focus pull to move the AF point.")
+            return
+        }
         let coordinateHeight =
             liveViewFocus?.coordinateHeight ?? lastFocusCoordinateSpace?.height
             ?? Int((Double(coordinateWidth) * feedSize.height / feedSize.width).rounded())
@@ -11375,6 +11401,34 @@ final class NativeAppModel {
     var touchFocusStyle: NikonTouchFocusStyle = PreferencesStore.loadTouchFocusStyle() {
         didSet { PreferencesStore.saveTouchFocusStyle(touchFocusStyle) }
     }
+
+    /// Focus pull between AF points (#437): the switch, the operator's marks and PULL or SEQ.
+    var focusPullEnabled: Bool = PreferencesStore.loadFocusPullEnabled() {
+        didSet {
+            PreferencesStore.saveFocusPullEnabled(focusPullEnabled)
+            if !focusPullEnabled {
+                focusPullAddingPoints = false
+                focusPullExpanded = false
+                stopFocusPull()
+            }
+        }
+    }
+    var focusPullPlan = NikonFocusPullPlan()
+    var focusPullMode: NikonFocusPullMode = .sequence
+    /// The setup editor is open (the transport otherwise).
+    var focusPullExpanded = false
+    /// Taps on the picture add marks instead of moving the AF point.
+    var focusPullAddingPoints = false
+    /// The running pull's status and missed marks, published only when they change; the run itself
+    /// takes every live view frame and stays out of observation.
+    var focusPullStatus: NikonFocusPullRun.Status?
+    var focusPullMissed: [Int] = []
+    @ObservationIgnored var focusPullRun: NikonFocusPullRun?
+    /// `DeviceReady` polls left for a driven mark's AF answer (photo pulls).
+    @ObservationIgnored var focusPullAFPolls = 0
+    /// Where the operator dragged the Focus Panel, per orientation, for this session.
+    var focusPullPanelCenter: MonitorScopeStoredCenter?
+    var focusPullPanelPortraitCenter: MonitorScopeStoredCenter?
 
     /// The live-view focus scrub drives the lens focus-by-wire motor with a remote drive. The
     /// camera permits that ONLY in an AF focus mode — in MF the lens ring has exclusive control
@@ -15872,6 +15926,274 @@ extension NativeAppModel {
 extension LiveHDRDisplay {
     /// The app's one HDR display owner (A2-31), as in Pocket and Insta.
     static let app = LiveHDRDisplay()
+}
+
+/// Focus pull between AF points (#437): the Focus Panel's marks and transport, and the pull the
+/// control safe point runs one command at a time (`NikonFocusPullRun`).
+extension NativeAppModel {
+    /// How the body would land marks in its current focus mode, on the active side.
+    var focusPullRoute: NikonFocusPullRoute {
+        NikonFocusPullRoute.resolve(
+            focusMode: cameraPropertySnapshot.activeFocusMode(photography: isPhotographyMode),
+            photography: isPhotographyMode)
+    }
+
+    /// Why Run is off, or nil when a pull can start.
+    var focusPullUnavailable: String? {
+        if videoSource == .relay { return "Focus pull runs on the phone connected to the camera." }
+        if isDemoSession || cameraSession == nil { return "Focus pull needs a connected camera." }
+        if case .unavailable(let reason) = focusPullRoute { return reason }
+        return nil
+    }
+
+    var focusPullRunning: Bool { focusPullRun != nil }
+
+    var focusPullPanelState: MonitorFocusPullPanelState {
+        let active: Int? =
+            switch focusPullStatus {
+            case .moving(let index), .landing(let index), .holding(let index),
+                .waitingForNext(let index):
+                index
+            default: nil
+            }
+        let marks = focusPullPlan.points.enumerated().map { index, point in
+            MonitorFocusPullPanelState.Mark(
+                id: point.id, hold: NikonFocusPullPlan.holdLabel(point.hold),
+                active: index == active, missed: focusPullMissed.contains(index))
+        }
+        return MonitorFocusPullPanelState(
+            modes: NikonFocusPullMode.allCases.map(\.label),
+            mode: NikonFocusPullMode.allCases.firstIndex(of: focusPullMode) ?? 1,
+            marks: marks, holds: NikonFocusPullPlan.holdOptions.map(NikonFocusPullPlan.holdLabel),
+            newHold: NikonFocusPullPlan.holdLabel(focusPullPlan.newHold),
+            addingPoints: focusPullAddingPoints, running: focusPullRunning,
+            status: Self.focusPullStatusLine(
+                focusPullStatus, marks: marks.count, mode: focusPullMode),
+            unavailable: focusPullRunning ? nil : focusPullUnavailable,
+            capacity: NikonFocusPullPlan.maxPoints)
+    }
+
+    var focusPullActions: MonitorFocusPullPanelActions {
+        MonitorFocusPullPanelActions(
+            selectMode: { [weak self] index in
+                guard let self, NikonFocusPullMode.allCases.indices.contains(index) else { return }
+                self.focusPullMode = NikonFocusPullMode.allCases[index]
+            },
+            setAddingPoints: { [weak self] in self?.focusPullAddingPoints = $0 },
+            setHold: { [weak self] id, label in
+                guard let hold = NikonFocusPullPlan.hold(label: label) else { return }
+                self?.focusPullPlan.setHold(hold, for: id)
+            },
+            setNewHold: { [weak self] label in
+                guard let hold = NikonFocusPullPlan.hold(label: label) else { return }
+                self?.focusPullPlan.setNewHold(hold)
+            },
+            remove: { [weak self] in self?.focusPullPlan.remove($0) },
+            clear: { [weak self] in self?.focusPullPlan.removeAll() },
+            run: { [weak self] in self?.startFocusPull() },
+            next: { [weak self] in self?.focusPullNext() },
+            stop: { [weak self] in self?.stopFocusPull() },
+            expand: { [weak self] in self?.focusPullExpanded = $0 })
+    }
+
+    /// The Focus Panel on the shared live surface, while the operator has focus pull on.
+    var focusPullAccessory: MonitorOperatorFocusAccessoryViews? {
+        guard focusPullEnabled else { return nil }
+        let state = focusPullPanelState
+        let actions = focusPullActions
+        return MonitorOperatorFocusAccessoryViews(
+            isExpanded: focusPullExpanded, active: focusPullRunning,
+            expanded: { _ in AnyView(MonitorFocusPullSetup(state: state, actions: actions)) },
+            compact: AnyView(MonitorFocusPullTransport(state: state, actions: actions)),
+            storePosition: { [weak self] center, slot in
+                if slot == .portrait {
+                    self?.focusPullPanelPortraitCenter = center
+                } else {
+                    self?.focusPullPanelCenter = center
+                }
+            },
+            position: focusPullPanelCenter, positionPortrait: focusPullPanelPortraitCenter)
+    }
+
+    static func focusPullStatusLine(
+        _ status: NikonFocusPullRun.Status?, marks: Int, mode: NikonFocusPullMode
+    ) -> String {
+        switch status {
+        case nil, .finished?:
+            if marks == 0 { return "Add points, then tap the picture to place marks." }
+            return mode == .pull
+                ? "\(marks) marks. Run pulls to mark 1; Next pulls to each after."
+                : "\(marks) marks. Run pulls through them with each hold."
+        case .preparing?: return "Switching to AF-F for the pull."
+        case .moving(let index)?: return "Pulling to mark \(index + 1) of \(marks)."
+        case .landing(let index)?: return "Landing mark \(index + 1) of \(marks)."
+        case .holding(let index)?:
+            return "Holding mark \(index + 1) of \(marks). Next skips the hold."
+        case .waitingForNext(let index)?: return "On mark \(index + 1) of \(marks). Next pulls on."
+        case .restoring?: return "Putting AF-S back."
+        }
+    }
+
+    func addFocusPullMark(x: Double, y: Double) {
+        guard !focusPullRunning else { return }
+        focusPullPlan.add(x: x, y: y)
+    }
+
+    /// A dragged mark's drop point on the presented picture of `size`, mapped back to the camera.
+    func moveFocusPullMark(_ id: Int, to point: CGPoint, in size: CGSize) {
+        guard !focusPullRunning,
+            let unit = focusPullUnitPoint(point, in: size)
+        else { return }
+        focusPullPlan.move(id, x: unit.x, y: unit.y)
+    }
+
+    /// A mark's centre on the presented (de-squeezed, possibly mirrored) picture of `size`.
+    func focusPullScreenPoint(_ point: NikonFocusPullPoint, in size: CGSize) -> CGPoint {
+        let feed = desqueezedRect(CGRect(origin: .zero, size: size), liveDesqueeze)
+        let x =
+            liveFeedMirrored ? feed.maxX - point.x * feed.width : feed.minX + point.x * feed.width
+        let y =
+            liveFeedMirroredVertically
+            ? feed.maxY - point.y * feed.height : feed.minY + point.y * feed.height
+        return CGPoint(x: x, y: y)
+    }
+
+    private func focusPullUnitPoint(_ point: CGPoint, in size: CGSize) -> CGPoint? {
+        let feed = desqueezedRect(CGRect(origin: .zero, size: size), liveDesqueeze)
+        guard feed.width > 0, feed.height > 0 else { return nil }
+        let x = (point.x - feed.minX) / feed.width
+        let y = (point.y - feed.minY) / feed.height
+        return CGPoint(x: liveFeedMirrored ? 1 - x : x, y: liveFeedMirroredVertically ? 1 - y : y)
+    }
+
+    func startFocusPull() {
+        guard focusPullRun == nil, focusPullUnavailable == nil,
+            let run = NikonFocusPullRun(
+                plan: focusPullPlan, route: focusPullRoute, mode: focusPullMode)
+        else { return }
+        cancelManualFocusDrive()
+        focusPullAddingPoints = false
+        focusPullExpanded = false
+        focusPullRun = run
+        focusPullMissed = []
+        publishFocusPull()
+    }
+
+    func focusPullNext() {
+        focusPullRun?.handle(.nextMark, now: ProcessInfo.processInfo.systemUptime)
+        publishFocusPull()
+    }
+
+    func stopFocusPull() {
+        focusPullRun?.handle(.cancel, now: ProcessInfo.processInfo.systemUptime)
+        publishFocusPull()
+    }
+
+    /// Each live view header's focus-driving status lands the mark the pull waits on.
+    func observeFocusPullFrame(_ focus: PTPLiveViewFocusInfo?) {
+        guard focusPullRun != nil else { return }
+        focusPullRun?.handle(
+            .frame(driving: focus?.focusDriving), now: ProcessInfo.processInfo.systemUptime)
+        publishFocusPull()
+    }
+
+    private func publishFocusPull() {
+        let status = focusPullRun?.status
+        if focusPullStatus != status { focusPullStatus = status }
+        let missed = focusPullRun?.missed ?? focusPullMissed
+        if focusPullMissed != missed { focusPullMissed = missed }
+    }
+
+    /// One step of a running pull at the control safe point. True when it used the safe point.
+    func serviceFocusPull(session: NativeCameraSession) async -> Bool {
+        guard var run = focusPullRun else { return false }
+        if focusPullAFPolls > 0 {
+            focusPullAFPolls -= 1
+            let readiness = try? await session.pollStillReleaseReadiness()
+            switch readiness {
+            case .inProgress? where focusPullAFPolls > 0:
+                return true
+            case .failed(let code)?:
+                // Out_of_Focus: the mark is missed but the pull holds and moves on.
+                focusPullRun?.handle(
+                    .afResult(landed: code != .outOfFocus),
+                    now: ProcessInfo.processInfo.systemUptime)
+            default:
+                focusPullRun?.handle(
+                    .afResult(landed: true), now: ProcessInfo.processInfo.systemUptime)
+            }
+            focusPullAFPolls = 0
+            publishFocusPull()
+            return true
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        let action = run.next(now: now, focusMode: cameraPropertySnapshot.focusMode)
+        focusPullRun = run
+        publishFocusPull()
+        switch action {
+        case .wait:
+            return false
+        case .finished(let outcome):
+            focusPullRun = nil
+            publishFocusPull()
+            if case .failed(let reason) = outcome {
+                showMonitorNotice("Focus pull stopped: \(reason)")
+            }
+            return false
+        case .setFocusMode(let mode), .restoreFocusMode(let mode):
+            guard let write = PTPCameraPropertyWrite.request(control: .focusMode, label: mode)
+            else {
+                focusPullRun?.handle(.commandFailed("\(mode) could not be encoded."), now: now)
+                publishFocusPull()
+                return true
+            }
+            await performFocusPullCommand {
+                try await session.writeCameraProperty(write)
+                // The restore check reads the focus mode back; do not wait a poll for it.
+                self.cameraPropertySnapshot = self.cameraPropertySnapshot.applying(
+                    property: write.property, data: write.data)
+            }
+            return true
+        case .moveArea(_, let x, let y, let drive):
+            guard
+                let space = liveViewFocus.map({ ($0.coordinateWidth, $0.coordinateHeight) })
+                    ?? lastFocusCoordinateSpace.map({ ($0.width, $0.height) })
+            else {
+                focusPullRun?.handle(
+                    .commandFailed("Focus pull needs the live picture's focus coordinates."),
+                    now: now)
+                publishFocusPull()
+                return true
+            }
+            let cameraX = UInt32(max(0, min(Double(space.0), (x * Double(space.0)).rounded())))
+            let cameraY = UInt32(max(0, min(Double(space.1), (y * Double(space.1)).rounded())))
+            await performFocusPullCommand {
+                self.focusManuallyDialed = false
+                try await session.changeAfArea(x: cameraX, y: cameraY)
+                if drive {
+                    try await session.afDrive()
+                    // The AF answer arrives over the next safe points, one DeviceReady poll each,
+                    // so the feed never stalls behind a drive.
+                    self.focusPullAFPolls = 8
+                }
+            }
+            return true
+        }
+    }
+
+    /// Runs one pull command and reports its answer; a driven mark reports later from DeviceReady.
+    private func performFocusPullCommand(_ command: () async throws -> Void) async {
+        do {
+            try await command()
+            if focusPullAFPolls == 0 {
+                focusPullRun?.handle(.commandSucceeded, now: ProcessInfo.processInfo.systemUptime)
+            }
+        } catch {
+            let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            focusPullRun?.handle(.commandFailed(reason), now: ProcessInfo.processInfo.systemUptime)
+        }
+        publishFocusPull()
+    }
 }
 extension NativeAppModel {
     var gyroSettingsAvailable: Bool {
