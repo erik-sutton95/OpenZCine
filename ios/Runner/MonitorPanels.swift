@@ -1344,6 +1344,9 @@ struct OperatorSettingsPanel: View {
             $0 != .hdmiCapture || UVCVideoSource.isSupportedHardware
         }
     }
+    static let autoUSBConnectHelp =
+        "When a saved USB-C camera is plugged in and it is the only one, the app connects to it while it is waiting on the cameras page. Off, a plugged-in camera is listed and you tap to connect."
+
     private var linkSource: MonitorSettingsLinkSource {
         .init(
             transport: transportLabel,
@@ -1550,6 +1553,20 @@ struct OperatorSettingsPanel: View {
                             model.setQualityBias(bias)
                         }
                     },
+                ]))
+        groups.append(
+            .init(
+                id: "connection", title: "Connection",
+                properties: [
+                    .init(
+                        id: "connection.autoUSB", title: "Auto USB Connect",
+                        help: Self.autoUSBConnectHelp,
+                        value: .toggle(
+                            .init(
+                                value: Binding(
+                                    get: { model.autoUSBConnectEnabled },
+                                    set: { model.autoUSBConnectEnabled = $0 }),
+                                help: "", feedback: settingsFeedback)))
                 ]))
         return groups
     }

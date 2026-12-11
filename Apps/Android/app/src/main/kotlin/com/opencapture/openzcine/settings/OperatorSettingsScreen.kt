@@ -322,6 +322,9 @@ internal fun OperatorSettingsScreen(
                 settings.qualityBias.name, select = { id -> LiveViewQualityBias.entries.firstOrNull { it.name == id }?.let {
                     settings.qualityBias = it; emitHaptic()
                 } }),
+            autoUsbConnectChoice(settings.autoUsbConnectEnabled, stringResource(R.string.settings_auto_usb_connect),
+                stringResource(R.string.help_link_auto_usb_connect), stringResource(R.string.settings_auto_usb_connect_off),
+                stringResource(R.string.settings_auto_usb_connect_on), emitHaptic),
         ),
         controlHolder = if (session is RelayCameraSession) MonitorSettingsReadoutSource(
             stringResource(R.string.sharing_control_held_by), stringResource(R.string.help_link_held_by),
@@ -578,3 +581,16 @@ private fun clearResultLabel(context: Context, result: MediaCacheClearResult): S
                 cacheSizeLabel(context, result.preservedIncompleteBytes),
             )
     }
+
+/**
+ * Auto USB Connect as an Off / On pair on the Link tab (the shared Link section takes choice rows), over
+ * [OperatorSettings.autoUsbConnectEnabled]. Choice ids are the stored value.
+ */
+internal fun autoUsbConnectChoice(
+    toggle: OperatorSettings.Toggle, title: String, help: String, off: String, on: String, emitHaptic: () -> Unit,
+): MonitorSettingsChoiceSource =
+    MonitorSettingsChoiceSource(title, help,
+        listOf(MonitorDisplayChoice(false.toString(), off), MonitorDisplayChoice(true.toString(), on)),
+        toggle.value.toString(), select = { id ->
+            id.toBooleanStrictOrNull()?.let { if (it != toggle.value) { toggle.value = it; emitHaptic() } }
+        }, segmented = true)

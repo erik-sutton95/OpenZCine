@@ -27,6 +27,8 @@ class OperatorSettingsTest {
         assertFalse(settings.mfDriveScrubEnabled.value)
         // Focus pull is opt-in too: on, it takes the focus dial's place.
         assertFalse(settings.focusPullEnabled.value)
+        // Auto USB Connect is opt-in on a fresh install: plugging in a camera only lists it.
+        assertFalse(settings.autoUsbConnectEnabled.value)
         assertEquals(MonitorLevelStyle.HORIZON, settings.levelStyle)
         assertEquals(LiveViewStreamPreset.QUALITY, settings.streamPreset)
         assertEquals(LiveViewQualityBias.BALANCED, settings.qualityBias)
@@ -44,6 +46,20 @@ class OperatorSettingsTest {
         assertEquals(false, reloaded.hapticsEnabled.value)
         assertEquals(true, reloaded.mfDriveScrubEnabled.value)
         assertEquals(true, reloaded.focusPullEnabled.value)
+    }
+
+    @Test
+    fun `the Auto USB Connect choice writes the setting through`() {
+        val settings = OperatorSettings(store)
+        var haptics = 0
+        val choice = autoUsbConnectChoice(settings.autoUsbConnectEnabled, "Auto USB Connect", "help", "Off", "On") { haptics++ }
+        assertEquals("false", choice.selection)
+        assertEquals(listOf("Off", "On"), choice.choices.map { it.title })
+        choice.select("true")
+        assertTrue(OperatorSettings(store).autoUsbConnectEnabled.value)
+        assertEquals(1, haptics)
+        choice.select("true")
+        assertEquals(1, haptics, "picking the current value is no change")
     }
 
     @Test

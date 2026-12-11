@@ -474,6 +474,18 @@ enum PreferencesStore {
         UserDefaults.standard.set(enabled, forKey: focusPullEnabledKey)
     }
 
+    private static let autoUSBConnectEnabledKey = "autoUSBConnectEnabled"
+
+    /// Auto USB Connect (Link settings, **default off**; Android `autoUsbConnectEnabled`). Off,
+    /// plugging in a camera only lists it; on, ``USBAutoConnectPolicy`` connects a saved cable setup.
+    static func loadAutoUSBConnectEnabled(storage: UserDefaults = .standard) -> Bool {
+        storage.object(forKey: autoUSBConnectEnabledKey) as? Bool ?? false
+    }
+
+    static func saveAutoUSBConnectEnabled(_ enabled: Bool, storage: UserDefaults = .standard) {
+        storage.set(enabled, forKey: autoUSBConnectEnabledKey)
+    }
+
     static func loadMediaThumbnailSize() -> MonitorThumbnailSize {
         guard let raw = UserDefaults.standard.string(forKey: mediaThumbnailSizeKey),
             let size = MonitorThumbnailSize(rawValue: raw)
@@ -4574,6 +4586,9 @@ final class NativeAppModel {
         // released by whichever comes first: this attempt finishing, or a teardown replacing it
         // (`clearCameraSessionState`), so a failed or cancelled attempt never blocks the retry.
         guard !isEstablishingConnection else { return }
+        if host.hasPrefix(DiscoveredCamera.usbHostKeyPrefix) {
+            usbAutoConnectHandledHosts.insert(host)
+        }
         relayJoinGeneration &+= 1
         // An auto-reconnect behind a preserved monitor keeps the operator on the frozen frame with
         // the RECOV badge — the full-screen connection progress is for operator-initiated connects.
@@ -7081,9 +7096,19 @@ final class NativeAppModel {
             }
         }
 
-        // Plugging in a USB-C camera only LISTS it — connecting is always the operator's tap.
-        // (An auto-reconnect-on-plug used to live here; removed by request, it fought the
-        // deliberate connect flow now that USB establishment is fast.)
+        // Plugging in a USB-C camera only LISTS it and connecting is the operator's tap, unless
+        // the operator turned Auto USB Connect on (default off): then a saved cable setup that is
+        // the one attached camera connects while the app is idle, once per attachment.
+        usbAutoConnectHandledHosts = USBAutoConnectPolicy.attachedHandledHosts(
+            usbAutoConnectHandledHosts, cameras: cameras)
+        if let auto = USBAutoConnectPolicy.candidate(
+            enabled: autoUSBConnectEnabled, isIdle: isIdleForAutoUSBConnect, cameras: cameras,
+            savedCameras: savedCameras, handledHosts: usbAutoConnectHandledHosts)
+        {
+            logConnection("auto-usb-connect → \(auto.camera.ip)/\(auto.camera.displayName)")
+            connectToCamera(auto.camera, setup: auto.setup)
+            return
+        }
 
         guard !cameras.isEmpty else {
             if !isConnected {
@@ -12675,6 +12700,27 @@ final class NativeAppModel {
     var focusPullPanelCenter: MonitorScopeStoredCenter?
     var focusPullPanelPortraitCenter: MonitorScopeStoredCenter?
 
+    // MARK: - Auto USB Connect
+
+    /// Operator setting on the Link tab (persisted, default off): a saved cable setup connects by
+    /// itself when it is the one USB camera attached and the app is idle (``USBAutoConnectPolicy``).
+    var autoUSBConnectEnabled: Bool = PreferencesStore.loadAutoUSBConnectEnabled() {
+        didSet { PreferencesStore.saveAutoUSBConnectEnabled(autoUSBConnectEnabled) }
+    }
+
+    /// Cable bodies already dialled during their current attachment, by any path: a deliberate
+    /// disconnect with the cable still in never brings Auto USB Connect back onto the body, and
+    /// unplugging it re-arms the next plug-in (``USBAutoConnectPolicy/attachedHandledHosts(_:cameras:)``).
+    @ObservationIgnored private var usbAutoConnectHandledHosts: Set<String> = []
+
+    /// Nothing in progress and nothing over the cameras page: no session, attempt, recovery,
+    /// armed watch, pairing reconnect, progress card, Multiview, demo or cover.
+    private var isIdleForAutoUSBConnect: Bool {
+        !isConnected && !isEstablishingConnection && !isDemoSession && multiview == nil
+            && pendingSetupIntent == nil && pendingPairedReconnectHost == nil
+            && !isConnectionProgressPresented && !isMonitorPresented && shell.cover == nil
+    }
+
     /// The live-view focus scrub drives the lens focus-by-wire motor with a remote drive. The
     /// camera permits that ONLY in an AF focus mode — in MF the lens ring has exclusive control
     /// and the body refuses every drive with Invalid_Status ("the focus mode is MF"). So the
@@ -18097,3 +18143,35 @@ struct MediaProjectionMemo {
         }
     }
 #endif
+
+/// Auto USB Connect (Android `usbAutoConnectCandidate`): the plugged-in camera the app may connect
+/// without a tap. Only with the setting on and the app idle; only when exactly one USB camera is
+/// attached (a second leaves the choice to the operator); only a body with a saved cable setup
+/// (an unknown one is listed); once per attachment.
+enum USBAutoConnectPolicy {
+    struct Candidate {
+        let camera: DiscoveredCamera
+        let setup: PTPIPSavedCameraRecord
+    }
+
+    static func candidate(
+        enabled: Bool, isIdle: Bool, cameras: [DiscoveredCamera],
+        savedCameras: [PTPIPSavedCameraRecord], handledHosts: Set<String>
+    ) -> Candidate? {
+        guard enabled, isIdle else { return nil }
+        let attached = cameras.filter { $0.source == .usb }
+        guard attached.count == 1, let camera = attached.first,
+            !handledHosts.contains(camera.ip),
+            let setup = CameraStartupPolicy.savedCamera(
+                forDiscovered: camera, in: savedCameras.filter(\.isUSBTransport))
+        else { return nil }
+        return Candidate(camera: camera, setup: setup)
+    }
+
+    /// The handled hosts still attached: a body that left the USB list re-arms.
+    static func attachedHandledHosts(_ handled: Set<String>, cameras: [DiscoveredCamera]) -> Set<
+        String
+    > {
+        handled.intersection(cameras.lazy.filter { $0.source == .usb }.map(\.ip))
+    }
+}

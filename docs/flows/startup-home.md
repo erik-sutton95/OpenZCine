@@ -12,7 +12,7 @@ flowchart TD
   START-01 -->|saved cameras exist| HOME-01["HOME-01\nYour cameras home\n(LinkExperience)"]
   HOME-01 --> HOME-03["HOME-03\nBackground rediscovery loop"]
   HOME-03 -->|hotspot camera unreachable| HOME-02["HOME-02\nHotspot recovery card"]
-  HOME-03 -->|saved USB camera plugged| HOME-05["HOME-05\nUSB auto-reconnect"]
+  HOME-03 -->|saved USB camera plugged, Auto USB Connect on| HOME-05["HOME-05\nAuto USB Connect"]
   HOME-01 -->|tap Connect| HOME-04["HOME-04\nConnect saved camera"]
   HOME-05 --> HOME-06
   HOME-04 --> HOME-06["HOME-06\nWi-Fi join if needed\n(progress sheet)"]
@@ -107,8 +107,8 @@ flowchart TD
   `NativeCameraDiscovery.swift`, core `SavedCameraAvailabilityPolicy`.
 - **Detail:** Bonjour + subnet probe on a loop; empty scans back off 0.85s → 4s cap. Resolves each
   saved row via host/name match. Updates `connectionMessage` for recovery copy when hotspot-related.
-  Does **not** auto-connect Wi‑Fi saved cameras — operator must tap Connect (USB is the exception,
-  HOME-05).
+  Does **not** auto-connect Wi‑Fi saved cameras: the operator taps Connect. A saved USB-C camera
+  connects by itself only with Auto USB Connect on (HOME-05, default off).
   USB is browsed only after an operator choice on the cable path (the wizard's Cable Link, a saved
   USB-C setup, an armed USB-C watch): starting ImageCaptureCore asks for camera control, which iOS
   shows as the Camera prompt (`discoveryBrowsesUSB`, A2-09).
@@ -126,16 +126,19 @@ flowchart TD
   `connectToCamera` — impatient re-taps coalesce.
 - 📝 Notes:
 
-### HOME-05 — USB auto-reconnect
+### HOME-05 — Auto USB Connect
 
-- **Status:** shipped
-- **Screen:** Inline status copy on the home screen ("Camera detected on USB-C. Reconnecting…") while
-  the progress sheet runs.
-- **Code:** `NativeAppRoot.applyDiscoveryResults` (USB branch),
-  `CameraStartupPolicy.savedCamera(forDiscovered:)`.
-- **Detail:** When `startupMode == .savedCameras`, a plugged-in saved USB body triggers
-  `connectToCamera` once per plug-in (`attemptedUSBAutoReconnectHostKeys` re-arms on unplug). No
-  operator tap required.
+- **Status:** shipped (opt-in, OpenCine #478)
+- **Screen:** Settings › Link › Connection › Auto USB Connect (default off). On, the progress card
+  runs as for a tapped Connect.
+- **Code:** `NativeAppRoot.applyDiscoveryResults` (USB branch), `USBAutoConnectPolicy`,
+  `PreferencesStore.loadAutoUSBConnectEnabled`; Android `usbAutoConnectCandidate` in
+  `SavedCameraConnector.kt`, `OperatorSettings.autoUsbConnectEnabled`.
+- **Detail:** Off, plugging in a camera only lists it. On, a body with a saved USB-C setup connects
+  when it is the only USB camera attached and the app is idle (no session, attempt, armed watch,
+  progress card, Multiview or cover). Once per attachment: a body dialled by any path stays handled
+  while attached, so a deliberate Disconnect with the cable in does not reconnect it; unplugging
+  re-arms it. An unsaved body is only listed.
 - 📝 Notes:
 
 ### HOME-06 — Wi-Fi join if needed
