@@ -34,8 +34,9 @@ These are deliberately inert or conservative until a ZR confirms them:
   ([`CameraWarningStatus.swift`](https://github.com/erik-sutton95/OpenZCine/blob/main/Sources/OpenZCineCore/CameraWarningStatus.swift)).
 - **Record interruption.** `MovieRecordInterrupted` (`0xC105`) is surfaced
   without interpreting its error values.
-- **Open capture.** Interval and focus-shift capture (`0x9445` to `0x9447`) are
-  cataloged but unverified.
+- **Open capture.** The body's focus shift (`0x9445` to `0x9447`, event
+  `0xC10F`) is offered on the Stack tab but has not run on a body yet; interval
+  capture is cataloged only.
 - **Large objects.** `GetObjectSize` and `GetPartialObjectEx` follow
   libgphoto2's decoders and have not been exercised on a ZR.
 

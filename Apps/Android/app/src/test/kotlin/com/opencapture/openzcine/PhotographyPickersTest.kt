@@ -374,10 +374,16 @@ class PhotographyPickersTest {
     fun `drive picker mirrors the iOS timer tab exclusivity`() {
         val idle = settings().first { it.kind == MonitorPickerKind.DRIVE }.picker
         assertNotNull(idle)
-        assertEquals(listOf("Drive", "Built-in Timer", "App-timer"), idle.modes.map { it.label })
+        assertEquals(listOf("Drive", "Built-in Timer", "App-timer", "Stack"), idle.modes.map { it.label })
         assertFalse(idle.modes[0].disabled)
         assertTrue(idle.modes[1].showsTimerShots)
         assertTrue(idle.modes[2].showsTimerShots)
+        // The Stack tab (#458): the frame drum, 2 to 100, with the stack footer under it.
+        assertTrue(idle.modes[3].showsFocusStack)
+        assertFalse(idle.modes[3].showsTimerShots)
+        assertEquals("5", idle.modes[3].request.currentValue)
+        assertEquals("2", idle.modes[3].request.options.first())
+        assertEquals("100", idle.modes[3].request.options.last())
         // Quick and Self-timer never appear in the Drive drum.
         assertFalse("Quick" in idle.modes[0].request.options)
         assertFalse("Self-timer" in idle.modes[0].request.options)
@@ -407,7 +413,9 @@ class PhotographyPickersTest {
         val pickers = settings(unknown).mapNotNull { it.picker } + photographyTopBarPickers(unknown).values
         val seeded =
             pickers.flatMap { picker -> picker.modes.map { "${picker.kind}/${it.label}" to it.request.currentValue } }
-                .filter { (tab, current) -> current.isNotEmpty() && tab != "DRIVE/App-timer" }
+                .filter { (tab, current) ->
+                    current.isNotEmpty() && tab != "DRIVE/App-timer" && tab != "DRIVE/Stack"
+                }
         assertEquals(emptyList(), seeded)
     }
 
@@ -425,6 +433,8 @@ class PhotographyPickersTest {
         assertEquals("App-timer", titleFor(2, "10s"))
         assertEquals("Built-in Timer", titleFor(1, "Off"))
         assertEquals("DRIVE", titleFor(0, "Single"))
+        // The Stack tab's frame count is app state, never a drive write.
+        assertEquals(FOCUS_STACK_TAB, titleFor(3, "12"))
     }
 
     @Test

@@ -238,6 +238,38 @@ release busy), `0xA201` (silent release busy) and `0xA202` (movie frame release
 busy); `DeviceReady` is classified while a release is in flight.
 
 Shots released on the body itself register in the app from the event poll
-(`ObjectAdded`, `CaptureComplete`), not from the PTP-IP event socket. The
-interval and focus-shift operations `0x9445` to `0x9447` exist on generation 3
-bodies and remain `[verify-on-HW]`.
+(`ObjectAdded`, `CaptureComplete`), not from the PTP-IP event socket.
+
+## Focus stacking
+
+The Drive picker's **Stack** tab takes a focus stack from the app: a frame,
+a lens step, another frame, and so on. Its drum sets the frames (2 to 100,
+default 5); the footer sets the **Step** (1, 2, 4, 8, 16 or 32, default 4)
+and the **Direction** (Near or Infinity, default Infinity) and holds **Start
+Stack**. While a stack runs the footer counts frames and **Cancel Stack**
+(or a shutter press) ends it after the frame or step in flight; frames taken
+stay on the card.
+
+- The lens moves with `MfDrive` (`0x9204`, p1 `1` toward near, `2` toward
+  infinity), 10 pulses per step unit, so step 4 is 40 pulses
+  `[verify-on-HW]`. The body accepts it in AF-S and AF-C only, so the stack
+  asks for one of those; MF hands focus to the lens ring and AF-F refocuses
+  between frames.
+- Every frame is the plain release (`0xFFFFFFFF`, no AF step), so it keeps
+  the focus the drive set.
+- When `DeviceReady` answers `MfDrive_Step_End` (`0xA00C`) the lens has
+  reached the end of its travel: the stack takes one frame there and stops.
+  A refused drive is tried three times, half a second apart, before the stack
+  stops.
+- Only the last frame goes to instant review.
+
+On bodies with the open capture operations (ZR, Z9, Z8, Z6III, Zf, Z5II,
+Z50II) the tab also offers the **camera focus shift**: the body's own run,
+started with `InitiateOpenCaptureV` (`0x9445`, CaptureSort `2`) and stopped
+with `TerminateOpenCaptureV` (`0x9446`). The body uses its menu settings for
+shots, step width and interval; no property sets them remotely. The app reads
+the shot count with `GetOpenCaptureInfo` (`0x9447`) and announces the end from
+`OpenCaptureComplete` (`0xC10F`, with the card or buffer full as the reason
+when that stopped it). The camera refuses it in video mode, at Bulb or Time,
+and with HDR, bracketing, pixel shift or high-speed frame capture on
+`[verify-on-HW]`.

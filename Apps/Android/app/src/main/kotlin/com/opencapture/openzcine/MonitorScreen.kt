@@ -138,6 +138,8 @@ import com.opencapture.openzcine.bridge.AndroidLinkHealthMonitor
 import com.opencapture.openzcine.bridge.AndroidLiveViewController
 import com.opencapture.opencine.nikon.NikonHiResZoom
 import com.opencapture.opencine.nikon.NikonBodyCaptureFilter
+import com.opencapture.opencine.nikon.NikonOpenCaptureCompletion
+import com.opencapture.opencine.nikon.NikonFocusStack
 import com.opencapture.opencine.nikon.NikonBodyCaptureSync
 import com.opencapture.opencine.nikon.NikonOpenCineSession
 import com.opencapture.opencine.nikon.controlCapabilities
@@ -377,6 +379,12 @@ internal fun MonitorScreen(
     // and hold-to-burst with the remote-mode bracket). [verify-on-HW]
     val stillCapture = remember(session) { StillCaptureController(session) }
     val stillCapturing by stillCapture.isCapturing.collectAsState()
+    // Focus stacking from the Drive picker's Stack tab (#458), plus the body's own focus shift.
+    val focusStack = remember(session) { FocusStackController(session) }
+    val focusStackSettings by focusStack.settings.collectAsState()
+    val focusStackProgress by focusStack.progress.collectAsState()
+    val cameraFocusShift by focusStack.cameraFocusShift.collectAsState()
+    val cameraFocusShiftRunning by focusStack.cameraFocusShiftRunning.collectAsState()
     // Post-capture instant playback (PLAY view-assist tool).
     val instantReview = remember(session) { InstantReviewController(session) }
     // The AF boxes on the latest presented frame, captured into the review a release produces.
@@ -792,7 +800,10 @@ internal fun MonitorScreen(
     // presentation (identical popup, writes routed to the stills properties
     // by the facade's selector).
     val photographySettings =
-        remember(cameraProperties, captureSettings, photoTimerDelaySeconds, isPhotographyMode) {
+        remember(
+            cameraProperties, captureSettings, photoTimerDelaySeconds, isPhotographyMode,
+            focusStackSettings.frames,
+        ) {
             if (!isPhotographyMode) {
                 emptyList()
             } else {
@@ -803,9 +814,19 @@ internal fun MonitorScreen(
                             .firstOrNull { it.kind == MonitorPickerKind.WHITE_BALANCE }
                             ?.picker,
                     photoTimerDelaySeconds = photoTimerDelaySeconds,
+                    focusStackFrames = focusStackSettings.frames,
                 )
             }
         }
+    // The Stack tab offers the body's own focus shift only where GetOpenCaptureInfo answers.
+    LaunchedEffect(activeMonitorPickerKind == MonitorPickerKind.DRIVE, sessionState) {
+        if (
+            activeMonitorPickerKind == MonitorPickerKind.DRIVE &&
+            sessionState is CameraSessionState.Connected
+        ) {
+            focusStack.refreshCameraFocusShift()
+        }
+    }
     val photographyTopPickers =
         remember(cameraProperties, isPhotographyMode) {
             if (isPhotographyMode) photographyTopBarPickers(cameraProperties) else emptyMap()
@@ -935,6 +956,8 @@ internal fun MonitorScreen(
     val applyPhotographyControl: (CommandControlRequest, String) -> Unit =
         applyPhotography@{ request, label ->
             when (request.title) {
+                // The Stack tab's drum is the frame count, app state like the app timer.
+                FOCUS_STACK_TAB -> label.toIntOrNull()?.let(focusStack::setFrames)
                 "Built-in Timer" -> {
                     // The two timers are mutually exclusive (iOS setBuiltInTimer).
                     if (label == "On") {
@@ -1002,6 +1025,11 @@ internal fun MonitorScreen(
     // countdown/timer runs first; continuous drives latch the burst for the
     // duration of the hold.
     val photoShutterPressed: () -> Unit = pressed@{
+        // A press during a stack ends it after the frame or step in flight (iOS).
+        if (focusStack.isRunning) {
+            focusStack.cancel()
+            return@pressed
+        }
         // A second press cancels a running countdown (or the remaining shot run), matching the body.
         if (photoTimer.cancel()) return@pressed
         if (photoTimerDelaySeconds > 0 && !stillCapturing) {
@@ -1075,6 +1103,17 @@ internal fun MonitorScreen(
     // path, so captures the app didn't initiate resolve the same way.
     val bodyCaptures = remember(session) { NikonBodyCaptureFilter() }
     stillCapture.onReleaseEnded = { bodyCaptures.appReleaseCompleted(System.nanoTime() / 1_000_000L) }
+    focusStack.onShotEnded = { bodyCaptures.appReleaseCompleted(System.nanoTime() / 1_000_000L) }
+    focusStack.onNote = { message -> commonControl.onNote(message) }
+    // A stack reviews only its last frame, once it ends (iOS).
+    focusStack.onFinished = {
+        instantReview.onCaptureRunCompleted(
+            recordScope,
+            enabled = isPhotographyMode && assists.instantReview,
+            infoLine = photographyReviewInfoLine(cameraProperties),
+            focus = captureReviewFocus.get(),
+        )
+    }
     LaunchedEffect(session) {
         // Debounce the body-capture sync: the GetEventEx poll surfaces a burst as many
         // ObjectAdded/CaptureComplete events (and the same shot can arrive on both the poll and
@@ -1083,6 +1122,10 @@ internal fun MonitorScreen(
         // second half) from a body shot: syncing them cancelled the app's review mid-read and
         // left its blurred thumb on screen.
         session.events.collect { event ->
+            NikonOpenCaptureCompletion.from(event)?.let { completion ->
+                focusStack.onOpenCaptureComplete(recordScope, completion)
+                return@collect
+            }
             if (event !is CameraSessionEvent.StillCaptureCompleted) return@collect
             val snapshot = session.cameraProperties.value
             val action =
@@ -1090,7 +1133,7 @@ internal fun MonitorScreen(
                     now = System.nanoTime() / 1_000_000L,
                     isPhotography = prefersPhotographyChrome(snapshot),
                     instantReviewEnabled = assists.instantReview,
-                    appReleaseInFlight = stillCapture.isCapturing.value,
+                    appReleaseInFlight = stillCapture.isCapturing.value || focusStack.isRunning,
                 )
             if (action == NikonBodyCaptureSync.IGNORE) return@collect
             // A body capture reached the app: pulse the shutter button so it visibly registers
@@ -2703,6 +2746,39 @@ internal fun MonitorScreen(
                             // The stills SHUTTER picker has no movie TV-lock hold.
                             onShutterLongPress =
                                 if (isPhotographyMode) null else shutterLongPressToggle,
+                            focusStackFooter =
+                                if (isPhotographyMode) {
+                                    {
+                                        FocusStackFooter(
+                                            settings = focusStackSettings,
+                                            progress = focusStackProgress,
+                                            blockedReason =
+                                                if (cameraFocusShiftRunning) {
+                                                    "The camera's own focus shift is running."
+                                                } else {
+                                                    NikonFocusStack.blockedReason(
+                                                        isPhotographyMode, cameraProperties.stillFocusMode)
+                                                },
+                                            cameraFocusShift = cameraFocusShift,
+                                            cameraFocusShiftRunning = cameraFocusShiftRunning,
+                                            enabled = commandControlsEnabled && !stillCapturing,
+                                            onAdjustStep = focusStack::adjustStep,
+                                            onDirection = focusStack::setDirection,
+                                            onStartStack = {
+                                                focusStack.start(
+                                                    recordScope,
+                                                    NikonFocusStack.blockedReason(
+                                                        isPhotographyMode, cameraProperties.stillFocusMode),
+                                                )
+                                            },
+                                            onCancelStack = focusStack::cancel,
+                                            onStartFocusShift = { focusStack.startCameraFocusShift(recordScope) },
+                                            onStopFocusShift = { focusStack.stopCameraFocusShift(recordScope) },
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                             timerShotsCount = photoTimerShotCount,
                             onAdjustTimerShots =
                                 if (isPhotographyMode) {

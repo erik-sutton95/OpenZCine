@@ -153,6 +153,16 @@ All notable changes to this project are documented here. The format is based on
   the count back to 00:00:00:00. The tabs lock during a take, and all but Rec TC while Rec TC is
   off, because the camera refuses those changes (OpenCine #453).
 
+### Added: focus stacking
+
+- Photo mode: the Drive picker has a Stack tab. Set the frames (2 to 100), the step (1, 2, 4, 8,
+  16 or 32) and the direction (Near or Infinity), then Start Stack: the app takes a frame, moves
+  the lens one step and repeats, stopping at the frame count or at the end of the lens travel.
+  Cancel Stack or a shutter press ends it; the frames taken stay on the card. Needs AF-S or AF-C
+  (erik-sutton95/OpenCine#458).
+- On the ZR, Z9, Z8, Z6III, Zf, Z5II and Z50II the Stack tab can also start and stop the camera's
+  own focus shift, which uses the camera menu's shots, step width and interval.
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of
