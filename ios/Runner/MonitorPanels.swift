@@ -837,11 +837,13 @@ struct DrumSideAdjustButton: View {
                 get: {
                     MonitorPeakingOptions(
                         color: model.assist.peakingColor,
-                        sensitivity: model.assist.peakingSensitivity)
+                        sensitivityPercent: model.assist.peakingSensitivityPercent,
+                        monoBackground: model.assist.peakingMonoBackground)
                 },
                 set: {
                     model.assist.peakingColor = $0.color
-                    model.assist.peakingSensitivity = $0.sensitivity
+                    model.assist.peakingSensitivityPercent = $0.sensitivityPercent
+                    model.assist.peakingMonoBackground = $0.monoBackground
                     model.assist.persist()
                 }),
             colors: SettingsPalette.peaking.compactMap { dot in
@@ -852,6 +854,8 @@ struct DrumSideAdjustButton: View {
             sensitivityHelp:
                 "Higher sensitivity catches finer edges but can get noisy on detailed scenes.",
             colorHelp: "Choose the edge color that stays readable over your typical scene.",
+            monoBackgroundHelp:
+                "Shows the picture in black and white while peaking is on, so the edges stand out. Your LUT stays selected.",
             compact: compact, feedback: selectionFeedback)
     }
 
@@ -1042,6 +1046,7 @@ enum SettingsPalette {
         .init(name: "Blue", color: LiveDesign.info),
         .init(name: "Red", color: LiveDesign.rec),
         .init(name: "Green", color: LiveDesign.good),
+        .init(name: "Yellow", color: LiveDesign.peakingYellow),
     ]
 }
 

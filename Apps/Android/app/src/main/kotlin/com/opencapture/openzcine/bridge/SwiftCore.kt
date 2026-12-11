@@ -168,7 +168,7 @@ object SwiftCore {
         iso: Long,
         baseIso: String?,
         stillsToneMode: String?,
-        peakingSensitivity: Int,
+        peakingSensitivityPercent: Int,
         peakingColor: Int,
         highlightEnabled: Boolean,
         highlightIre: Float,

@@ -158,7 +158,7 @@
     public func swiftCoreFeedEffectsConfiguration(
         env: UnsafeMutablePointer<JNIEnv?>, this _: jobject?, codec: jstring?,
         movieTone: jstring?, iso: jlong, baseISO: jstring?, stillsToneMode: jstring?,
-        peakingSensitivity: jint, peakingColor: jint,
+        peakingSensitivityPercent: jint, peakingColor: jint,
         highlightEnabled: jboolean, highlightIRE: jfloat, highlightColor: jint,
         midtoneEnabled: jboolean, midtoneIRE: jfloat, midtoneColor: jint
     ) -> jfloatArray? {
@@ -167,7 +167,7 @@
                 codec: swiftString(env, codec), movieTone: swiftString(env, movieTone),
                 iso: Int64(iso), baseISO: swiftString(env, baseISO),
                 stillsToneMode: swiftString(env, stillsToneMode),
-                peakingSensitivityOrdinal: Int(peakingSensitivity),
+                peakingSensitivityPercent: Int(peakingSensitivityPercent),
                 peakingColorOrdinal: Int(peakingColor),
                 highlightEnabled: highlightEnabled != 0, highlightIRE: Double(highlightIRE),
                 highlightColorOrdinal: Int(highlightColor), midtoneEnabled: midtoneEnabled != 0,
