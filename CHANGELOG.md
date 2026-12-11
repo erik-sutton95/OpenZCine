@@ -153,6 +153,22 @@ All notable changes to this project are documented here. The format is based on
   the count back to 00:00:00:00. The tabs lock during a take, and all but Rec TC while Rec TC is
   off, because the camera refuses those changes (OpenCine #453).
 
+### Added: interval sequences
+
+- Photo mode: the Drive picker has an Interval tab. Set the gap (the drum), the shutter (the
+  camera's speed, Bulb or Time, held open by the app for 0.1 s to 24 h), the finish (a shot count,
+  a duration or until stopped), gap or interval spacing and a start delay, then Start. Pause,
+  Resume and Stop sit beside the status and countdown; a shutter press stops it. The estimate gives
+  the time and the clip length at 30 fps (erik-sutton95/OpenCine#459).
+- Presets keep the settings under a name made from them. A badge at the top of the monitor shows
+  the frames taken and the countdown, as the display options say, and how long a Bulb or Time
+  exposure has been open. Red night display turns the monitor red. The phone stays awake while a
+  sequence runs.
+- On the ZR, Z9, Z8, Z6III, Zf, Z5II and Z50II the Interval tab can also start, resume and stop the
+  camera's own interval timer, which uses the camera menu's settings.
+- The SHUTTER picker offers Time where the body lists it, and a long shutter speed no longer times
+  out the release.
+
 ### Added: focus stacking
 
 - Photo mode: the Drive picker has a Stack tab. Set the frames (2 to 100), the step (1, 2, 4, 8,

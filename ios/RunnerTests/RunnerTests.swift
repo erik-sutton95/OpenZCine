@@ -3692,7 +3692,8 @@ extension RunnerTests {
         XCTAssertNotNil(model.focusStackBlockedReason, "no camera, no photo mode: blocked")
         model.isDemoSession = true
         let modes = model.pickerModes(for: .stillDrive)
-        XCTAssertEqual(modes.map(\.title), ["Drive", "Built-in Timer", "App-timer", "Stack"])
+        XCTAssertEqual(
+            modes.map(\.title), ["Drive", "Built-in Timer", "App-timer", "Stack", "Interval"])
         XCTAssertEqual(modes[3].options.first, "2")
         XCTAssertEqual(modes[3].options.last, "100")
         XCTAssertEqual(model.pickerModeValue(.stillDrive, mode: 3), "5")
@@ -3733,6 +3734,87 @@ extension RunnerTests {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertEqual(model.focusStackRun?.outcome, .cancelled(frames: 1))
+    }
+
+    /// The Drive picker's Interval tab (#459): the drum sets the gap, settings hold while a
+    /// sequence runs, and a sequence runs to its shot count.
+    @MainActor
+    func testIntervalTabSetsTheGapAndRunsASequenceToItsShotCount() async throws {
+        let model = NativeAppModel()
+        XCTAssertNotNil(model.intervalBlockedReason, "no camera, no photo mode: blocked")
+        model.isDemoSession = true
+        let modes = model.pickerModes(for: .stillDrive)
+        XCTAssertEqual(modes[4].title, "Interval")
+        XCTAssertEqual(modes[4].options.first, "0 s")
+        XCTAssertEqual(modes[4].options.last, "1 d")
+        XCTAssertEqual(model.pickerModeValue(.stillDrive, mode: 4), "2 s")
+
+        model.applyPicker(.stillDrive, mode: 4, value: "0 s")
+        XCTAssertEqual(model.pickerModeValue(.stillDrive, mode: 4), "0 s")
+        for _ in 0..<4 { model.stepInterval(.shots, by: -1) }
+        XCTAssertEqual(model.intervalSettings.shots, 3)
+
+        model.startIntervalSequence()
+        XCTAssertTrue(model.isIntervalRunning)
+        model.applyPicker(.stillDrive, mode: 4, value: "5 s")
+        model.stepInterval(.shots, by: 1)
+        XCTAssertEqual(model.intervalSettings.gapSeconds, 0, "settings hold while running")
+        XCTAssertEqual(model.intervalSettings.shots, 3)
+        for _ in 0..<100 where model.isIntervalRunning {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(
+            model.intervalRun?.outcome,
+            NikonIntervalOutcome(reason: .completed, frames: 3, failedReleases: 0))
+        XCTAssertFalse(model.isStillCapturing)
+    }
+
+    /// Pause waits for the frame in flight, Resume continues with a frame, and a shutter press
+    /// stops the sequence after the release in flight.
+    @MainActor
+    func testIntervalSequencePausesResumesAndStopsOnAShutterPress() async throws {
+        let model = NativeAppModel()
+        model.isDemoSession = true
+        model.setInterval(finish: .stopped)
+        model.applyPicker(.stillDrive, mode: 4, value: "1 s")
+        model.startIntervalSequence()
+        model.pauseIntervalSequence()
+        for _ in 0..<100 where model.intervalRun?.isPaused != true {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(model.intervalRun?.isPaused, true)
+        XCTAssertEqual(model.intervalRun?.framesTaken, 1)
+
+        model.resumeIntervalSequence()
+        XCTAssertEqual(model.intervalRun?.isPaused, false)
+        model.shutterButtonPressed()
+        for _ in 0..<100 where model.isIntervalRunning {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(
+            model.intervalRun?.outcome,
+            NikonIntervalOutcome(reason: .stopped, frames: 2, failedReleases: 0))
+    }
+
+    /// A preset is saved under its settings' summary, survives a new model, loads back and
+    /// deletes.
+    @MainActor
+    func testIntervalPresetsSaveUnderTheirSummaryAndReadBack() {
+        let key = NativeAppModel.intervalPresetsKey
+        UserDefaults.standard.removeObject(forKey: key)
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        let model = NativeAppModel()
+        model.setInterval(shutter: .bulb)
+        model.saveIntervalPreset()
+        let name = "Bulb 3 min, 20 frames, 2 s gap"
+        XCTAssertEqual(model.intervalPresets.map(\.name), [name])
+
+        let reopened = NativeAppModel()
+        XCTAssertEqual(reopened.intervalSettings.shutter, .camera)
+        reopened.applyIntervalPreset(reopened.intervalPresets[0])
+        XCTAssertEqual(reopened.intervalSettings.shutter, .bulb)
+        reopened.deleteIntervalPreset(named: name)
+        XCTAssertTrue(NativeAppModel().intervalPresets.isEmpty)
     }
 
     // MARK: - Controls that must be able to act
