@@ -20,6 +20,8 @@ import com.opencapture.monitorui.MonitorWaveformMode
 import com.opencapture.monitorui.MonitorZebraUnit
 import com.opencapture.opencine.appkit.MonitorAssistDefaults
 import com.opencapture.opencine.appkit.MonitorAssistState
+import com.opencapture.opencine.appkit.MonitorInterfaceLayoutModel
+import com.opencapture.opencine.appkit.MonitorInterfaceLayoutStore
 import com.opencapture.opencine.appkit.MonitorSetupPart
 import com.opencapture.opencine.appkit.MonitorSetupPresetStore
 import com.opencapture.opencine.appkit.MonitorSetupPresetsModel
@@ -95,12 +97,25 @@ internal fun nikonMonitorPresets(
     session: com.opencapture.opencine.appkit.MonitorOperatorSessionModel,
     assists: NikonAssists,
     settings: com.opencapture.openzcine.settings.OperatorSettings,
+    interfaceLayout: MonitorInterfaceLayoutModel? = null,
 ): MonitorSetupPresetsModel {
     val assist = context.getSharedPreferences(ASSIST_PREFERENCES, Context.MODE_PRIVATE)
     return MonitorSetupPresetsModel(MonitorSetupPresetStore(assist, MONITOR_PRESETS_KEY),
         session.setupParts + MonitorToolUsagePreferences(assist, TOOL_USAGE_KEY).setupPart +
-            nikonPresetParts(assists, settings))
+            nikonPresetParts(assists, settings) + listOfNotNull(interfaceLayout?.setupPart))
 }
+
+/**
+ * The readout tiles shown and the camera values size (Settings > Display > Readouts and Layout), one per
+ * app. Only the tiles a Z body's strips carry are offered. iOS: `NativeAppModel.interfaceLayout`.
+ */
+internal fun nikonInterfaceLayout(context: Context): MonitorInterfaceLayoutModel =
+    MonitorInterfaceLayoutModel(
+        MonitorInterfaceLayoutStore(context.getSharedPreferences(ASSIST_PREFERENCES, Context.MODE_PRIVATE),
+            INTERFACE_LAYOUT_KEY),
+        NIKON_VIDEO_READOUT_TILES, NIKON_PHOTO_READOUT_TILES)
+
+private const val INTERFACE_LAYOUT_KEY = "monitorInterfaceLayout.v1"
 
 /** This app's own monitor preset parts, over [assists] and the operator [settings]. */
 internal fun nikonPresetParts(

@@ -1,5 +1,6 @@
 package com.opencapture.openzcine
 
+import com.opencapture.opencine.appkit.MonitorReadoutTile
 import com.opencapture.opencine.cameracontrols.CaptureCodecColorSectionView
 import com.opencapture.opencine.cameracontrols.CaptureCodecColorTabs
 import com.opencapture.opencine.cameracontrols.PrefToggle
@@ -95,6 +96,40 @@ internal enum class MonitorPickerKind {
  * white balance and focus are ridden. A landscape photo monitor shows the setup values in the
  * status row's trailing corner (Core `MonitorStatusCorner`; iOS `CameraPicker.captureGroup`).
  */
+/**
+ * The shared readout tile this picker's value shows as, for the operator's show or hide switches
+ * (Settings > Display > Readouts and Layout). Resolution and codec are video status chips (the Format
+ * and Codec sections). iOS: `CameraPicker.readoutTile`.
+ */
+internal val MonitorPickerKind.readoutTile: MonitorReadoutTile?
+    get() = when (this) {
+        MonitorPickerKind.MODE -> MonitorReadoutTile.MODE
+        MonitorPickerKind.ISO -> MonitorReadoutTile.ISO
+        MonitorPickerKind.SHUTTER -> MonitorReadoutTile.SHUTTER
+        MonitorPickerKind.IRIS -> MonitorReadoutTile.APERTURE
+        MonitorPickerKind.WHITE_BALANCE -> MonitorReadoutTile.WHITE_BALANCE
+        MonitorPickerKind.FOCUS -> MonitorReadoutTile.FOCUS
+        MonitorPickerKind.DRIVE -> MonitorReadoutTile.RELEASE_MODE
+        MonitorPickerKind.METER -> MonitorReadoutTile.METERING
+        MonitorPickerKind.PROFILE -> MonitorReadoutTile.PICTURE_CONTROL
+        MonitorPickerKind.SIZE -> MonitorReadoutTile.IMAGE_AREA
+        MonitorPickerKind.QUALITY -> MonitorReadoutTile.PHOTO_QUALITY
+        MonitorPickerKind.RESOLUTION, MonitorPickerKind.CODEC -> null
+    }
+
+/** The tiles the movie strip shows, in its order ([monitorCaptureSettings]). iOS: `CameraPicker.videoReadoutTiles`. */
+internal val NIKON_VIDEO_READOUT_TILES: List<MonitorReadoutTile> = listOf(MonitorReadoutTile.ISO,
+    MonitorReadoutTile.SHUTTER, MonitorReadoutTile.APERTURE, MonitorReadoutTile.WHITE_BALANCE, MonitorReadoutTile.FOCUS)
+
+/**
+ * The tiles the photo strip shows ([photographyCaptureSettings]; the photo timer rides in DRIVE), then the
+ * image area and quality chips of the photo status row. iOS: `CameraPicker.photoReadoutTiles`.
+ */
+internal val NIKON_PHOTO_READOUT_TILES: List<MonitorReadoutTile> = listOf(MonitorReadoutTile.MODE,
+    MonitorReadoutTile.ISO, MonitorReadoutTile.SHUTTER, MonitorReadoutTile.APERTURE, MonitorReadoutTile.RELEASE_MODE,
+    MonitorReadoutTile.FOCUS, MonitorReadoutTile.WHITE_BALANCE, MonitorReadoutTile.METERING,
+    MonitorReadoutTile.PICTURE_CONTROL, MonitorReadoutTile.IMAGE_AREA, MonitorReadoutTile.PHOTO_QUALITY)
+
 internal val MonitorPickerKind.captureGroup: com.opencapture.monitorui.MonitorCaptureReadoutGroup
     get() = when (this) {
         MonitorPickerKind.MODE, MonitorPickerKind.DRIVE, MonitorPickerKind.METER,

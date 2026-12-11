@@ -384,7 +384,7 @@ struct NikonMonitorShell: View {
             showsBottomBars: model.chromeSectionMounts(.toolBar)
                 || model.chromeSectionMounts(.cameraValues),
             topControlInset: context.topControlInset, valueCount: readouts.count,
-            chrome: chromeStyle)
+            chrome: chromeStyle, interfaceScale: model.interfaceLayout.scale)
     }
     private var readouts: [Readout] {
         let values =
@@ -393,7 +393,11 @@ struct NikonMonitorShell: View {
         return values.compactMap { value in
             guard
                 let picker = CameraPicker.forValueLabel(
-                    value.label, photography: model.isPhotographyMode)
+                    value.label, photography: model.isPhotographyMode),
+                // The operator's readout switches (Settings > Display > Readouts and Layout).
+                picker.readoutTile.map({
+                    model.interfaceLayout.isShown($0, photo: model.isPhotographyMode)
+                }) ?? true
             else { return nil }
             // A held shutter adjusts its reported circuit; where it cannot, the hold toggles the
             // camera lock (baseline). A program-owned stills value has nothing to adjust.
@@ -434,7 +438,9 @@ struct NikonMonitorShell: View {
         let formatLabel = nikonRecordingFormatLabel(recordingLabel, imageArea: imageArea)
         let header = model.headerLiveStatus
         var format: [Readout] = []
-        if model.chromeSectionMounts(.format) {
+        if model.chromeSectionMounts(.format),
+            !photo || model.interfaceLayout.isShown(.imageArea, photo: true)
+        {
             format.append(
                 .init(
                     id: .picker(photo ? .stillSize : .resolution), title: "Format",
@@ -444,7 +450,9 @@ struct NikonMonitorShell: View {
                             ? model.cameraState.resolutionFrameRate : formatLabel ?? "--",
                     section: .format))
         }
-        if model.chromeSectionMounts(.codec) {
+        if model.chromeSectionMounts(.codec),
+            !photo || model.interfaceLayout.isShown(.photoQuality, photo: true)
+        {
             format.append(
                 .init(
                     id: .picker(photo ? .stillQuality : .codec), title: "Codec",

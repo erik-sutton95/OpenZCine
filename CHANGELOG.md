@@ -14,6 +14,17 @@ All notable changes to this project are documented here. The format is based on
   or delete it. A preset never holds the recording format and applying one never writes to the
   camera (OpenCine #472).
 
+### Added: Readouts and Layout in Settings > Display
+
+- iOS and Android: a switch per camera value tile hides or shows it, kept apart for video and for
+  photos. Kelvin and tint stay inside the WB tile. In photo mode Image Area and Photo Quality also
+  hide the SIZE and QUAL chips at the top.
+- iOS and Android: Camera Values Size scales the camera values along the bottom from 70 to 160 % in
+  5 % steps. The record button, the side buttons and the status row keep their size.
+- iOS and Android: Reset On-Screen Tool Positions puts every scope, the meters, the ND and traffic
+  light panels and the false colour key back where they start, in both orientations.
+- A monitor preset keeps these switches and the size (OpenCine #473).
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of

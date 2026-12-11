@@ -1,5 +1,6 @@
 package com.opencapture.openzcine
 
+import com.opencapture.opencine.appkit.MonitorReadoutTile
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -282,6 +283,8 @@ internal fun MonitorScreen(
     operatorSettings: OperatorSettings,
     /** Counts applied monitor presets: the tool bar re-reads its saved order after each. */
     monitorPresetsApplied: Int = 0,
+    /** The operator's readout switches; null shows every tile ([nikonInterfaceLayout]). */
+    interfaceLayout: com.opencapture.opencine.appkit.MonitorInterfaceLayoutModel? = null,
     lutLibrary: AndroidLutLibrary? = null,
     /**
      * Shared camera-AP → internet hop owner (Frame.io + RED download). Required
@@ -1309,7 +1312,10 @@ internal fun MonitorScreen(
                 liveFeedPresentation.sourceWidth.toFloat() / liveFeedPresentation.sourceHeight
             else if (isPhotographyMode) photographyFeedAspect(cameraProperties.imageArea) else 16f / 9f)
                 .let { if (isVerticalFeed) 1f / it else it }
-        val nativeSettings = if (isPhotographyMode) photographySettings else captureSettings
+        // The operator's readout switches (Settings > Display > Readouts and Layout) hide whole tiles.
+        val nativeSettings = (if (isPhotographyMode) photographySettings else captureSettings).let { all ->
+            interfaceLayout?.shown(all, isPhotographyMode) { it.kind.readoutTile } ?: all
+        }
         // The shared field-monitor entry (iOS `LiveMonitorLayout.fieldMonitor`): picture, chrome and scope
         // clearance are common policy; this adapter supplies only the window's facts.
         val geometry = monitorOperatorFieldLayout(
@@ -1317,7 +1323,7 @@ internal fun MonitorScreen(
                 safeTop, safeBottom, 1f,
                 safeLeading > 0f || safeTrailing > 0f),
             assists.shared, mounted, portraitAspect, portraitFeedAspectRatio, isVerticalFeed,
-            valueCount = nativeSettings.size)
+            valueCount = nativeSettings.size, interfaceScale = interfaceLayout?.scale ?: 1f)
         val fieldLayout = checkNotNull(geometry.layout.field)
         val isPortraitFill = isPortrait && fieldLayout.fillsPicture
         // Raster/overlay fit: the rotated 9:16 picture pillarboxes inside the fill frame:
@@ -2026,11 +2032,15 @@ internal fun MonitorScreen(
                 .firstOrNull { it.token == readoutRetention.resolution }?.imageArea,
         )
         val headerReadouts = listOfNotNull(
-            if (!mounted(MonitorDisplaySection.FORMAT)) null else MonitorOperatorLiveReadout(resolutionKind.name,
+            if (!mounted(MonitorDisplaySection.FORMAT) || isPhotographyMode &&
+                interfaceLayout?.isShown(MonitorReadoutTile.IMAGE_AREA, true) == false) null
+            else MonitorOperatorLiveReadout(resolutionKind.name,
                 MONITOR_FORMAT_READOUT_TITLE,
                 if (isPhotographyMode) cameraProperties.stillSizeAreaLabel() else if (isDemoSession || relayedState != null) readoutRetention.resolution else formatLabel,
                 MonitorDisplaySection.FORMAT, action = { openSharedPicker(resolutionKind) }),
-            if (!mounted(MonitorDisplaySection.CODEC)) null else MonitorOperatorLiveReadout(codecKind.name, "Codec",
+            if (!mounted(MonitorDisplaySection.CODEC) || isPhotographyMode &&
+                interfaceLayout?.isShown(MonitorReadoutTile.PHOTO_QUALITY, true) == false) null
+            else MonitorOperatorLiveReadout(codecKind.name, "Codec",
                 if (isPhotographyMode) cameraProperties.stillQualityCompactLabel() else if (isDemoSession || relayedState != null) readoutRetention.codec else recordingFormat?.codec?.let(com.opencapture.opencine.nikon.MonitorTextFormat::codecCompactLabel),
                 MonitorDisplaySection.CODEC, action = { openSharedPicker(codecKind) }))
         val quickPickers = nativeSettings.mapNotNull { setting -> setting.picker?.let { setting.kind to it } }.toMap() +
