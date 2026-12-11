@@ -299,11 +299,10 @@ struct MediaBrowserView: View {
         }
         let request = MonitorMediaGalleryOpen(
             record: record, playlist: playlist, admission: library.actionToken)
-        guard playing != nil || photo != nil || series != nil else { return open(request) }
+        guard playing != nil || photo != nil else { return open(request) }
         pendingFollow = request
         playing = nil
         photo = nil
-        series = nil
     }
     private func presentPendingFollow() {
         guard let request = pendingFollow else { return }
