@@ -913,6 +913,12 @@ final class NativeAppModel {
     /// error, or a reason the funnel surfaced without one (a camera Wi-Fi join).
     var lastConnectError: (any Error)?
     var lastConnectFailureReason: ConnectionFailure.Reason?
+
+    /// The current attempt is over the cable (its host is a `usb:` key): the failure card names it.
+    var connectionAttemptIsUSB: Bool {
+        cameraHost.trimmingCharacters(in: .whitespacesAndNewlines)
+            .hasPrefix(DiscoveredCamera.usbHostKeyPrefix)
+    }
     @ObservationIgnored lazy var nikonPort = NativeNikonPort(model: self)
     /// Held for the Nikon port's connect in flight: releasing the model releases it, which ends
     /// that attempt (observation never reports a deallocation).
@@ -4207,6 +4213,10 @@ final class NativeAppModel {
         // An auto-reconnect behind a preserved monitor keeps the operator on the frozen frame with
         // the RECOV badge — the full-screen connection progress is for operator-initiated connects.
         if !preservingMonitorSurface {
+            // The card reads the cause of THIS attempt: a join refused on the last one must not
+            // head a timeout on this one.
+            lastConnectError = nil
+            lastConnectFailureReason = nil
             // A fresh operator connect starts a fresh storm ledger (`SessionDropStormGuard`).
             recoveryEpisode.resetStorm()
             beginConnectionProgress(
@@ -7357,6 +7367,15 @@ final class NativeAppModel {
                 }
             }
             guard let device = USBCameraDeviceBrowser.shared.device(forHostKey: host) else {
+                // Typed for the card's headline (#477): USB access turned off is one tap from its
+                // fix in Settings; otherwise the phone simply does not see the camera.
+                if USBCameraDeviceBrowser.shared.isControlAuthorizationDenied {
+                    self?.lastConnectFailureReason = .permission(.usb)
+                    throw NativeCameraSessionError.connectionFailed(
+                        "USB camera access is off for OpenZCine. Allow it in Settings, then try again."
+                    )
+                }
+                self?.lastConnectFailureReason = .notFound
                 throw NativeCameraSessionError.connectionFailed(
                     "The camera isn't plugged in. Connect it to this device with a USB-C cable, then try again."
                 )

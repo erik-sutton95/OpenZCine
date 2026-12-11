@@ -221,7 +221,7 @@ internal class AppNikonConnectPort(
                             .copy(actions = listOf(RecoveryAction.OpenSettings, RecoveryAction.Retry)),
                     )
                 } else {
-                    failure(ConnectionFailure.Reason.Other, "connect.failed", error.message.orEmpty())
+                    failure(error.reason, "connect.failed", error.message.orEmpty(), usb = record.transport == SavedCameraTransport.USB_C)
                 }
             }
         onPaired(paired)
@@ -238,8 +238,25 @@ internal class AppNikonConnectPort(
     /** A fresh presence sweep: the list's held rows can predate the phone that went live. */
     override suspend fun currentHolder(host: String): String? = connector.currentHolder(host)
 
-    private fun failure(reason: ConnectionFailure.Reason, code: String, message: String): NikonConnectException {
-        val failure = NikonIntegration.failure(reason, code, message)
+    /**
+     * The card for a failed connect, headed by its cause (OpenCine #477). A cable that did not open
+     * adds the USB power delivery tip. Android asks for USB access per attachment in a system
+     * prompt that Settings does not hold, so that card offers Retry, which asks again.
+     */
+    private fun failure(reason: ConnectionFailure.Reason, code: String, message: String, usb: Boolean = false): NikonConnectException {
+        val tip =
+            if (usb && (reason == ConnectionFailure.Reason.Other || reason == ConnectionFailure.Reason.TimedOut)) {
+                " " + copy.text(R.string.conn_usb_power_delivery_tip)
+            } else {
+                ""
+            }
+        val headed = NikonIntegration.failure(reason, code, message + tip, usb)
+        val failure =
+            if (reason == ConnectionFailure.Reason.Permission(ConnectionFailure.Permission.USB)) {
+                headed.copy(actions = listOf(RecoveryAction.Retry))
+            } else {
+                headed
+            }
         return NikonConnectException(
             if (offersDiagnostics) {
                 failure.copy(actions = failure.actions + RecoveryAction.Integration(DIAGNOSTICS, "Share diagnostics"))

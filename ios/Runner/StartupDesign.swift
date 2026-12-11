@@ -188,10 +188,12 @@ enum StartupWizardContent {
                         ? [
                             "Plug the camera into this device with USB-C",
                             "Confirm any connection prompt on the camera",
+                            "Turn off USB power delivery in its setup menu",
                         ]
                         : [
                             "Plug the camera into this device with a USB-C cable",
                             "If the camera shows a connection prompt, confirm it",
+                            "Turn off USB power delivery in the camera's setup menu, or this device ends up powering the camera",
                         ]
                 ),
                 CameraPairingInstruction(

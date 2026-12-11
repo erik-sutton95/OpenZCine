@@ -90,6 +90,7 @@
     <string name="pairing_prepare_usb_1">In the camera\'s setup menu, set USB to MTP/PTP.</string>
     <string name="pairing_prepare_usb_2">Connect the USB-C cable between the camera and your phone.</string>
     <string name="pairing_prepare_usb_3">Leave the camera switched on. No network profile is needed.</string>
+    <string name="pairing_prepare_usb_4">Turn off USB power delivery in the camera\'s setup menu, or your phone ends up powering the camera.</string>
     <string name="pairing_option_hdmi">Best picture, no control</string>
     <string name="pairing_path_hdmi">HDMI via capture cable</string>
     <string name="pairing_prepare_hdmi_1">Connect the capture cable\'s HDMI end to the camera\'s HDMI output.</string>
@@ -159,6 +160,7 @@
     <string name="conn_failed_detail">Check your network and try again.</string>
     <!-- Saved-setup reconnect failures (SavedCameraConnector). -->
     <string name="conn_usb_not_ready">Connect your saved USB-C camera and approve Android access before reconnecting.</string>
+    <string name="conn_usb_power_delivery_tip">If USB power delivery is on in the camera\'s setup menu, turn it off: with it on, this phone powers the camera.</string>
     <string name="conn_wifi_off_detail">Joining the camera\'s Wi‑Fi needs Wi‑Fi turned on. Turn on Wi‑Fi, then try again.</string>
     <string name="conn_ap_ssid_missing">This camera needs its Wi‑Fi network name. Pair it again to refresh the profile.</string>
     <string name="conn_ap_key_missing">The Wi‑Fi key for %1$s is not available on this phone. Pair again to save it.</string>

@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed: a failed connect names its cause
+
+- iOS and Android: the failure card on the Cameras page is headed by what went wrong instead of
+  "Couldn't connect": "The camera refused the pairing", "Local Network access is off", "Camera in
+  use", "The Wi-Fi password was refused", "Couldn't join the camera's Wi-Fi" and so on. A cable
+  attempt names the cable: "The phone doesn't see the camera on USB", "USB camera access is off",
+  "Couldn't open the camera over USB". The detail line below is unchanged (OpenCine #477).
+- iOS: when the camera's USB access is off the card offers Open Settings first, then Try again.
+  Android asks for USB access again (its prompt is not in Settings), so Try again connects once it
+  is approved (OpenCine #477).
+- iOS and Android: a cable that does not open adds a tip to turn off USB power delivery in the
+  camera's setup menu, and the USB-C pairing steps ask for it up front: with it on, the phone powers
+  the camera and drains fast (OpenCine #477).
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of

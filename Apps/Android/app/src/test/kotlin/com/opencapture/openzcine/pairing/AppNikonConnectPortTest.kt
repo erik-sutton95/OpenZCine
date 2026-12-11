@@ -17,6 +17,14 @@ import com.opencapture.opencine.nikon.NikonSighting
 import com.opencapture.openzcine.transport.CameraListDiscovery
 import com.opencapture.openzcine.transport.DiscoveredCamera
 import kotlinx.coroutines.flow.emptyFlow
+import com.opencapture.opencine.nikon.CameraConnectionFailure
+import com.opencapture.opencine.nikon.UsbPtpOpenResult
+import com.opencapture.openzcine.R
+import com.opencapture.openzcine.transport.UsbPtpCamera
+import com.opencapture.openzcine.transport.UsbPtpCameraAccess
+import com.opencapture.openzcine.transport.UsbPtpCameraSource
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -36,13 +44,13 @@ class AppNikonConnectPortTest {
 
     private val connectCopy = PortCopy { id, args -> "$id ${args.joinToString()}".trim() }
 
-    private fun environment() =
+    private fun environment(usbCameraSource: UsbPtpCameraSource? = null) =
         PairingEnvironment(
             joinCameraAp = { _, _ -> true },
             releaseCameraAp = {},
             hotspotCameras = emptyFlow(),
             createSession = { FakeCameraSession(CameraIdentity("ZR_3001234", "ZR", "3001234")) },
-            usbCameraSource = null,
+            usbCameraSource = usbCameraSource,
             createUsbSession = { error("no USB here") },
             credentials =
                 object : PairingCredentials {
@@ -92,6 +100,81 @@ class AppNikonConnectPortTest {
             }.failure
         assertEquals(ConnectionFailure.Reason.RadioOff(ConnectionFailure.Radio.WIFI), failure.reason)
         assertEquals(listOf(RecoveryAction.OpenSettings, RecoveryAction.Retry), failure.actions)
+    }
+
+    private val cable = SavedCameraRecord("usb:camera-a", "ZR_3001234", SavedCameraTransport.USB_C, 3_000, null)
+
+    /** USB cameras the test attaches; remembers which ones were asked for access. */
+    private class AttachedUsbCameras : UsbPtpCameraSource {
+        val asked = mutableListOf<UsbPtpCamera>()
+        override val cameras = MutableStateFlow(emptyList<UsbPtpCamera>())
+
+        override fun refresh() = Unit
+
+        override fun requestPermission(camera: UsbPtpCamera) {
+            asked += camera
+        }
+
+        override fun open(camera: UsbPtpCamera): UsbPtpOpenResult = UsbPtpOpenResult.Rejected("Rejected", "usb.open.claim")
+
+        override fun close() = Unit
+    }
+
+    private fun TestScope.cablePort(connector: SavedCameraConnector) =
+        AppNikonConnectPort(
+            connectCopy, connector, { listOf(cable) }, { null }, onPaired = {}, onForget = {},
+            onExplicitUsbReconnect = {}, scope = backgroundScope, offersDiagnostics = false,
+        )
+
+    @Test
+    fun noCameraOnTheCableSaysThePhoneCantSeeIt() = runTest {
+        val usb = AttachedUsbCameras()
+        val connector = SavedCameraConnector(environment(usb), { true }, { false }, backgroundScope, connectCopy)
+        val failure =
+            assertFailsWith<NikonConnectException> {
+                cablePort(connector).connect(NikonConnectRequest.Saved("usb:camera-a", RouteKind.USB))
+            }.failure
+        assertEquals(ConnectionFailure.Reason.NotFound, failure.reason)
+        assertEquals("The phone doesn't see the camera on USB", failure.title)
+    }
+
+    @Test
+    fun usbAccessOffAsksAgainAndOffersRetry() = runTest {
+        val usb = AttachedUsbCameras()
+        val waiting = UsbPtpCamera("token-a", "Nikon ZR", UsbPtpCameraAccess.NEEDS_PERMISSION, null)
+        val connector = SavedCameraConnector(environment(usb), { true }, { false }, backgroundScope, connectCopy)
+        connector.usbCameras.value = listOf(waiting)
+        val failure =
+            assertFailsWith<NikonConnectException> {
+                cablePort(connector).connect(NikonConnectRequest.Saved("usb:camera-a", RouteKind.USB))
+            }.failure
+        assertEquals(ConnectionFailure.Reason.Permission(ConnectionFailure.Permission.USB), failure.reason)
+        assertEquals("USB camera access is off", failure.title)
+        assertEquals(listOf(RecoveryAction.Retry), failure.actions, "Android's USB prompt is not in Settings; Retry asks again")
+        assertEquals(listOf(waiting), usb.asked)
+    }
+
+    @Test
+    fun aCableThatWontOpenAddsThePowerDeliveryTip() = runTest {
+        val usb = AttachedUsbCameras()
+        val connector = SavedCameraConnector(environment(usb), { true }, { false }, backgroundScope, connectCopy)
+        connector.usbCameras.value = listOf(UsbPtpCamera("token-a", "Nikon ZR", UsbPtpCameraAccess.READY, "usb:camera-a"))
+        val failure =
+            assertFailsWith<NikonConnectException> {
+                cablePort(connector).connect(NikonConnectRequest.Saved("usb:camera-a", RouteKind.USB))
+            }.failure
+        assertEquals("Couldn't open the camera over USB", failure.title)
+        assertTrue(failure.message.endsWith("${R.string.conn_usb_power_delivery_tip}"), failure.message)
+    }
+
+    @Test
+    fun aTypedSessionFailureNamesItsCause() {
+        assertEquals(ConnectionFailure.Reason.NotApproved, CameraConnectionFailure.REJECTED_INITIATOR.reason())
+        assertEquals(ConnectionFailure.Reason.TimedOut, CameraConnectionFailure.TIMEOUT.reason())
+        assertEquals(ConnectionFailure.Reason.LinkLost, CameraConnectionFailure.CONNECTION_CLOSED.reason())
+        assertEquals(ConnectionFailure.Reason.NotFound, CameraConnectionFailure.UNREACHABLE.reason())
+        assertEquals(ConnectionFailure.Reason.HeldElsewhere, CameraConnectionFailure.BUSY.reason())
+        assertEquals(ConnectionFailure.Reason.Other, null.reason())
     }
 
     @Test
