@@ -837,10 +837,10 @@ final class RunnerTests: XCTestCase {
                     && $0.accessibilityTraits.contains(.button)
             }.map { NSCoder.string(for: $0.accessibilityFrame) })
         XCTAssertEqual(comparisonFrames.count, 1, "The actual inspector owns one comparison")
-        XCTAssertFalse(
+        XCTAssertTrue(
             inspectorElements.contains {
                 $0.accessibilityLabel == "Exposure" && $0.accessibilityTraits.contains(.adjustable)
-            }, "The actual Nikon inspector must hide unsupported LUT exposure")
+            }, "The actual Nikon inspector offers Match Exposure before the LUT (#448)")
         // Capture the settled drawer rather than its intentionally clipped reveal frame.
         let revealed = expectation(description: "Actual inspector drawer reveal completed")
         DispatchQueue.main.asyncAfter(deadline: .now() + MonitorMotion.drawerDuration + 0.1) {
@@ -5014,7 +5014,7 @@ final class SharedLUTPickerCompatibilityTests: XCTestCase {
         }
     }
 
-    func testSettingsLookSheetHasExactlyOneComparisonAndNoUnsupportedExposure() async throws {
+    func testSettingsLookSheetHasExactlyOneComparisonAndMatchExposure() async throws {
         let model = NativeAppModel()
         let previousSplit = model.assist.splitComparison
         model.assist.splitComparison = false
@@ -5040,7 +5040,8 @@ final class SharedLUTPickerCompatibilityTests: XCTestCase {
             XCTAssertEqual(
                 comparisonFrames.count, 1,
                 "A sheet has one shared comparison; an embedded picker has none")
-            XCTAssertFalse(hosted.labels.contains("Exposure"))
+            XCTAssertTrue(
+                hosted.labels.contains("Exposure"), "Match Exposure before the LUT (#448)")
             if size.width > size.height {
                 let comparison = try XCTUnwrap(
                     HostedAccessibility.elements(in: hosted.host.view).first {
@@ -5205,7 +5206,7 @@ final class SharedLUTPickerCompatibilityTests: XCTestCase {
         XCTAssertEqual(model.redDownloadHost, .playback)
     }
 
-    func testProductionPickerDelegatesComparisonToInspectorAndDeclaresExposureUnavailable()
+    func testProductionPickerDelegatesComparisonToInspectorAndOffersMatchExposure()
         async throws
     {
         let model = NativeAppModel()
@@ -5222,9 +5223,9 @@ final class SharedLUTPickerCompatibilityTests: XCTestCase {
             hosted.labels.filter { $0 == "50 / 50 split" }.count, 0,
             "The actual embedded picker must leave its single comparison to the shared inspector footer"
         )
-        XCTAssertFalse(
+        XCTAssertTrue(
             model.assist.looks.appliesLUTExposure,
-            "Nikon rendering does not consume lutExposureStops, so the provider must hide Exposure")
+            "Z's native graph pulls lutExposureStops before the cube, so Exposure shows (#448)")
     }
 
     func testTheOriginalGenericPickerStillRendersItsSuppliedFooter() async throws {
