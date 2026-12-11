@@ -31,9 +31,15 @@ import Testing
             == "stored:Custom:X.cube")
 }
 
-@Test func assistConfigurationDefaultsToAStartingLook() {
-    // The ZR's native feed is Log3G10 — the camera-matched conversion leads.
-    #expect(AssistConfiguration.defaults.selectedLUT == .builtIn(.log3G10Rec709))
+@Test func assistConfigurationDefaultsToTheRecordingsOwnConversion() {
+    // #426: Log3G10 to Rec.709 fits R3D NE only; every other recording starts on its own look.
+    let defaults = AssistConfiguration.defaults
+    #expect(defaults.lutFollowsRecording)
+    #expect(
+        defaults.effectiveLUT(tone: nil, codec: "R3D NE", redLUTs: []) == .builtIn(.log3G10Rec709))
+    #expect(
+        defaults.effectiveLUT(tone: .nLog, codec: "N-RAW", redLUTs: []) == .builtIn(.nLogRec709))
+    #expect(defaults.effectiveLUT(tone: nil, codec: nil, redLUTs: []) == .builtIn(.nLogRec709))
 }
 
 @Test func selectedLUTSurvivesJSONRoundTrip() throws {

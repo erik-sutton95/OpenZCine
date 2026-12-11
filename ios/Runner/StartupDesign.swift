@@ -603,6 +603,10 @@ struct StartupFirstPairWizardView: View {
                 }
                 .padding(12)
         #endif
+        case .discoverAndPair where transport == .wiFiNetwork:
+            // Connect by IP from the first pass (#445): the set's Wi-Fi may hide the camera.
+            NikonCameraAddressEntry()
+                .frame(maxWidth: .infinity, alignment: .leading)
         case .prepareCamera, .connectNetwork, .discoverAndPair:
             EmptyView()
         }

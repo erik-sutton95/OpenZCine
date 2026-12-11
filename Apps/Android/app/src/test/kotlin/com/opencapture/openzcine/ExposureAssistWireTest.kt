@@ -1,5 +1,6 @@
 package com.opencapture.openzcine
 
+import com.opencapture.opencine.media.MonitorTransfer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -60,12 +61,22 @@ class ExposureAssistWireTest {
     }
 
     @Test
+    fun `an SDR movie maps to the Rec 709 transfer the shared assists read`() {
+        // #425: Swift resolves an SDR movie tone to ordinal 4, never N-Log.
+        val sdr = ExposureAssistMapping.parse(floatArrayOf(4f, 0f, 104f, 255f))
+        assertEquals(ExposureCurveOrdinals.REC709, sdr.curveOrdinal)
+        assertEquals(MonitorTransfer.REC709, sdr.transfer)
+        assertEquals(MonitorTransfer.HDR, ExposureAssistMapping.parse(floatArrayOf(3f, 0f, 108f, 255f)).transfer)
+        assertEquals(MonitorTransfer.NLOG, ExposureAssistMapping.parse(floatArrayOf(1f, 16f, 85f, 234f)).transfer)
+    }
+
+    @Test
     fun `camera mapping rejects malformed or nonfinite Swift payloads`() {
         assertFailsWith<IllegalArgumentException> {
             ExposureAssistMapping.parse(floatArrayOf(0f, 0f, 85f))
         }
         assertFailsWith<IllegalArgumentException> {
-            ExposureAssistMapping.parse(floatArrayOf(4f, 0f, 85f, 180f))
+            ExposureAssistMapping.parse(floatArrayOf(5f, 0f, 85f, 180f))
         }
         assertFailsWith<IllegalArgumentException> {
             ExposureAssistMapping.parse(floatArrayOf(0f, 0f, Float.NaN, 180f))
