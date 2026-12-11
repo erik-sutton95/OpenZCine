@@ -27,11 +27,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.opencapture.opencine.nikon.CameraControl
+import com.opencapture.opencine.nikon.NikonFocusStack
+import com.opencapture.opencine.nikon.NikonOpenCaptureInfo
 import com.opencapture.opencine.nikon.CameraPropertySnapshot
 import com.opencapture.openzcine.settings.PanelCloseButton
 import com.opencapture.opencine.cameracontrols.chromeClickable
@@ -91,6 +94,12 @@ internal object StillPickerPolicy {
 /** The Timer tab's display value ("Off" / "5s") — iOS `photoTimerLabel`. */
 internal fun photoTimerLabel(delaySeconds: Int): String =
     if (delaySeconds > 0) "${delaySeconds}s" else "Off"
+
+/** The Drive picker's Stack tab title, which routes its picks to the stack settings. */
+internal const val FOCUS_STACK_TAB = "Stack"
+
+/** The Stack tab's drum: 2 to 100 frames. */
+internal val FOCUS_STACK_FRAME_OPTIONS: List<String> = NikonFocusStack.FRAME_RANGE.map(Int::toString)
 
 /** Parses an App-timer label back to seconds ("Off" → 0). */
 internal fun photoTimerSeconds(label: String): Int =
@@ -152,6 +161,7 @@ internal fun photographyCaptureSettings(
     properties: CameraPropertySnapshot,
     wbPicker: MonitorPickerPresentation?,
     photoTimerDelaySeconds: Int,
+    focusStackFrames: Int = NikonFocusStack.DEFAULT_FRAMES,
 ): List<MonitorCaptureSettingPresentation> {
     val exposureMode = properties.exposureMode
     val userProgram = properties.userModeProgram
@@ -381,6 +391,22 @@ internal fun photographyCaptureSettings(
                         applyValueOnActivate = false,
                         disabled = builtInTimerOn,
                         showsTimerShots = true,
+                    ),
+                    // App-driven focus stacking (#458): the drum is the frame count; step,
+                    // direction, Start Stack and the body's own focus shift sit in the footer.
+                    MonitorPickerModePresentation(
+                        label = "Stack",
+                        request =
+                            CommandControlRequest(
+                                // The title routes this tab's picks to the stack settings,
+                                // never a camera write.
+                                title = FOCUS_STACK_TAB,
+                                control = CameraControl.STILL_DRIVE,
+                                currentValue = focusStackFrames.toString(),
+                                options = FOCUS_STACK_FRAME_OPTIONS,
+                            ),
+                        applyValueOnActivate = false,
+                        showsFocusStack = true,
                     ),
                 ),
         )
@@ -661,6 +687,163 @@ private fun TimerShotsStepButton(
             symbol,
             style = chromeStyle(13f, FontWeight.Bold),
             color = if (enabled) LiveDesign.accent else LiveDesign.faint,
+        )
+    }
+}
+
+/**
+ * The Drive picker's Stack tab footer (#458; iOS `NikonFocusStackFooter`): the step ladder, the
+ * direction, Start or Cancel Stack with its progress, and the body's own focus shift when it has
+ * one. [blockedReason] explains a stack that cannot start; null lets it start.
+ */
+@Composable
+internal fun FocusStackFooter(
+    settings: NikonFocusStack.Settings,
+    progress: FocusStackController.Progress?,
+    blockedReason: String?,
+    cameraFocusShift: NikonOpenCaptureInfo?,
+    cameraFocusShiftRunning: Boolean,
+    enabled: Boolean,
+    onAdjustStep: (Int) -> Unit,
+    onDirection: (NikonFocusStack.Direction) -> Unit,
+    onStartStack: () -> Unit,
+    onCancelStack: () -> Unit,
+    onStartFocusShift: () -> Unit,
+    onStopFocusShift: () -> Unit,
+) {
+    val running = progress != null
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FocusStackRow("STEP", enabled = enabled && !running) {
+            TimerShotsStepButton("−", enabled = enabled && !running && settings.step > 1) { onAdjustStep(-1) }
+            Text(
+                "${settings.step}",
+                style = chromeStyle(17f, FontWeight.SemiBold, mono = true),
+                color = LiveDesign.text,
+                modifier = Modifier.width(28.dp),
+                maxLines = 1,
+            )
+            TimerShotsStepButton("+", enabled = enabled && !running && settings.step < 32) { onAdjustStep(1) }
+        }
+        FocusStackRow("DIRECTION", enabled = enabled && !running) {
+            NikonFocusStack.Direction.entries.forEach { direction ->
+                FocusStackChip(
+                    direction.label.uppercase(),
+                    selected = settings.direction == direction,
+                    enabled = enabled && !running,
+                    tag = "focusStack.direction.${direction.name.lowercase()}",
+                ) { onDirection(direction) }
+            }
+        }
+        FocusStackRow(
+            if (running) "STACKING ${progress?.label.orEmpty()}" else "STACK",
+            enabled = true,
+        ) {
+            if (running) {
+                FocusStackChip(
+                    if (progress?.cancelling == true) "CANCELLING" else "CANCEL STACK",
+                    selected = false,
+                    enabled = progress?.cancelling != true,
+                    tag = "focusStack.cancel",
+                    onClick = onCancelStack,
+                )
+            } else {
+                FocusStackChip(
+                    "START STACK",
+                    selected = true,
+                    enabled = enabled && blockedReason == null,
+                    tag = "focusStack.start",
+                    onClick = onStartStack,
+                )
+            }
+        }
+        Text(
+            when {
+                running -> "Cancel keeps the frames taken so far."
+                blockedReason != null -> blockedReason
+                else ->
+                    "Takes ${settings.frames} frames, moving the lens ${settings.step} between them. " +
+                        "Stops early at the focus limit."
+            },
+            style = chromeStyle(11f, FontWeight.Normal),
+            color = LiveDesign.faint,
+        )
+        if (cameraFocusShift != null) {
+            FocusStackRow("CAMERA FOCUS SHIFT", enabled = enabled) {
+                FocusStackChip(
+                    if (cameraFocusShiftRunning) "STOP" else "START",
+                    selected = false,
+                    enabled = enabled && (cameraFocusShiftRunning || !running),
+                    tag = if (cameraFocusShiftRunning) "focusShift.stop" else "focusShift.start",
+                    onClick = if (cameraFocusShiftRunning) onStopFocusShift else onStartFocusShift,
+                )
+            }
+            Text(
+                if (cameraFocusShiftRunning) {
+                    "Running on the camera. Stop keeps the frames taken so far."
+                } else {
+                    "Runs the camera's own focus shift with its menu settings" +
+                        if (cameraFocusShift.shots > 0) ": ${cameraFocusShift.shots} shots." else "."
+                },
+                style = chromeStyle(11f, FontWeight.Normal),
+                color = LiveDesign.faint,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FocusStackRow(
+    title: String,
+    enabled: Boolean,
+    content: @Composable () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(LiveDesign.background.copy(alpha = 0.28f), ChromeShape)
+            .border(1.dp, LiveDesign.hairline, ChromeShape)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .alpha(if (enabled) 1f else 0.35f),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            style = chromeStyle(12f, FontWeight.SemiBold).copy(letterSpacing = 1.sp),
+            color = LiveDesign.muted,
+            maxLines = 1,
+        )
+        Box(Modifier.weight(1f))
+        content()
+    }
+}
+
+@Composable
+private fun FocusStackChip(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .testTag(tag)
+            .background(
+                if (selected) LiveDesign.accent.copy(alpha = 0.18f) else LiveDesign.background.copy(alpha = 0.4f),
+                ChromeShape,
+            )
+            .border(1.dp, if (selected) LiveDesign.accent else LiveDesign.hairline, ChromeShape)
+            .chromeClickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .alpha(if (enabled) 1f else 0.4f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = chromeStyle(12f, FontWeight.SemiBold).copy(letterSpacing = 0.5.sp),
+            color = if (selected) LiveDesign.accent else LiveDesign.text,
+            maxLines = 1,
         )
     }
 }

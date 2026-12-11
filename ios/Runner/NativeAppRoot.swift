@@ -5853,6 +5853,7 @@ final class NativeAppModel {
         isStillCapturing = false
         remoteModeHeldForBurst = false
         cancelStillTimer()
+        resetFocusStack()
         instantReviewFetchTask?.cancel()
         instantReviewFetchTask = nil
     }
@@ -8595,6 +8596,8 @@ final class NativeAppModel {
                 } else if let recordState = event.inferredRecordState {
                     recordEventSinceCommand = true
                     applyCameraRecordState(isRecording: recordState == .recording)
+                } else if let completion = event.openCaptureCompletion {
+                    noteOpenCaptureCompletion(completion)
                 } else {
                     noteCameraAnnouncedPropertyChange(event)
                 }
@@ -8636,7 +8639,9 @@ final class NativeAppModel {
         case .devicePropChanged:
             noteCameraAnnouncedPropertyChange(event)
         case .unknown:
-            break
+            if let completion = event.openCaptureCompletion {
+                noteOpenCaptureCompletion(completion)
+            }
         }
     }
 
@@ -10949,6 +10954,221 @@ final class NativeAppModel {
         photoTimerShotCount = min(9, max(1, photoTimerShotCount + delta))
     }
 
+    // MARK: Focus stacking (#458)
+
+    /// The Stack tab's drum: 2 to 100 frames.
+    nonisolated static let focusStackFrameOptions = NikonFocusStackSettings.frameRange.map(
+        String.init)
+
+    /// The operator's stack choices; app state for this session, like the app timer.
+    private(set) var focusStackSettings = NikonFocusStackSettings()
+    /// The stack being taken, nil when idle. Its progress drives the Stack footer.
+    private(set) var focusStackRun: NikonFocusStackRun?
+    /// The frame the running stack is releasing; its readiness ends in `finishStillRelease`.
+    @ObservationIgnored private var focusStackShotInFlight = false
+    /// The lens step the running stack sends at the next safe point.
+    @ObservationIgnored private var focusStackPendingDrive: (towardNear: Bool, pulses: UInt32)?
+    /// When a paused stack retries its refused drive.
+    @ObservationIgnored private var focusStackResumeAt: Date?
+    /// The body's own focus shift state (GetOpenCaptureInfo); nil when the body has none.
+    private(set) var cameraFocusShiftInfo: NikonOpenCaptureInfo?
+    /// This app started the body's focus shift and has not seen it end.
+    private(set) var cameraFocusShiftRunning = false
+
+    var isFocusStackRunning: Bool { focusStackRun?.isRunning == true }
+
+    /// Why Start Stack is unavailable now, or nil.
+    var focusStackBlockedReason: String? {
+        if isDemoSession { return nil }
+        if cameraFocusShiftRunning { return "The camera's own focus shift is running." }
+        return NikonFocusStackSettings.blockedReason(
+            isPhotography: isPhotographyMode, focusMode: cameraPropertySnapshot.stillFocusMode)
+    }
+
+    func setFocusStack(frames: Int) {
+        guard !isFocusStackRunning else { return }
+        focusStackSettings = NikonFocusStackSettings(
+            frames: frames, step: focusStackSettings.step,
+            direction: focusStackSettings.direction)
+    }
+
+    /// Steps along the 1, 2, 4, 8, 16, 32 ladder.
+    func adjustFocusStackStep(by delta: Int) {
+        guard !isFocusStackRunning else { return }
+        focusStackSettings = NikonFocusStackSettings(
+            frames: focusStackSettings.frames,
+            step: NikonFocusStackSettings.step(after: focusStackSettings.step, by: delta),
+            direction: focusStackSettings.direction)
+    }
+
+    func setFocusStack(direction: NikonFocusStackDirection) {
+        guard !isFocusStackRunning else { return }
+        focusStackSettings = NikonFocusStackSettings(
+            frames: focusStackSettings.frames, step: focusStackSettings.step,
+            direction: direction)
+    }
+
+    /// Starts an app-driven stack: a frame, a lens step, repeat. Each frame releases without
+    /// the AF step so it keeps the focus the drive set. [verify-on-HW]
+    func startFocusStack() {
+        guard !isFocusStackRunning, !isStillCapturing, stillTimerTask == nil else { return }
+        if let reason = focusStackBlockedReason {
+            showMonitorNotice(reason)
+            return
+        }
+        guard isDemoSession || cameraSession != nil else {
+            showMonitorNotice("Connect a camera before stacking.")
+            return
+        }
+        var run = NikonFocusStackRun(settings: focusStackSettings)
+        let first = run.start()
+        focusStackRun = run
+        performFocusStackAction(first)
+    }
+
+    /// Ends the stack after the frame or lens step in flight; frames taken are kept.
+    func cancelFocusStack() {
+        guard var run = focusStackRun, run.isRunning else { return }
+        run.cancel()
+        focusStackRun = run
+        if focusStackResumeAt != nil {
+            focusStackResumeAt = nil
+            advanceFocusStack { $0.pauseEnded() }
+        }
+    }
+
+    private func advanceFocusStack(
+        _ step: (inout NikonFocusStackRun) -> NikonFocusStackRun.Action?
+    ) {
+        guard var run = focusStackRun else { return }
+        let action = step(&run)
+        focusStackRun = run
+        performFocusStackAction(action)
+    }
+
+    private func performFocusStackAction(_ action: NikonFocusStackRun.Action?) {
+        switch action {
+        case nil:
+            return
+        case .shoot:
+            focusStackShotInFlight = true
+            if isDemoSession {
+                isStillCapturing = true
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(250))
+                    self?.finishStillRelease(message: nil)
+                }
+                return
+            }
+            isStillCapturing = true
+            pendingStillCapture = true
+            capturedFocusForReview = liveViewFocus
+        case .drive(let towardNear, let pulses):
+            if isDemoSession {
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(150))
+                    self?.advanceFocusStack { $0.driveEnded(.moved) }
+                }
+                return
+            }
+            focusStackPendingDrive = (towardNear, pulses)
+        case .pause:
+            focusStackResumeAt = Date().addingTimeInterval(NikonFocusStackRun.retryPauseSeconds)
+        case .finished(let outcome):
+            focusStackPendingDrive = nil
+            focusStackResumeAt = nil
+            focusStackShotInFlight = false
+            showMonitorNotice(outcome.message)
+        }
+    }
+
+    /// Runs the stack's queued lens step or ends its retry pause at a safe point. Returns true
+    /// when it used the safe point.
+    private func serviceFocusStackWork(session: NativeCameraSession) async -> Bool {
+        if let drive = focusStackPendingDrive {
+            focusStackPendingDrive = nil
+            let outcome = await session.mfDrive(towardNear: drive.towardNear, pulses: drive.pulses)
+            guard cameraSession === session else { return true }
+            advanceFocusStack { $0.driveEnded(NikonFocusStackDrive(outcome)) }
+            return true
+        }
+        if let resumeAt = focusStackResumeAt, Date() >= resumeAt {
+            focusStackResumeAt = nil
+            advanceFocusStack { $0.pauseEnded() }
+        }
+        return false
+    }
+
+    /// Clears a stack on session teardown; the frames already taken stay on the card.
+    private func resetFocusStack() {
+        focusStackRun = nil
+        focusStackShotInFlight = false
+        focusStackPendingDrive = nil
+        focusStackResumeAt = nil
+        cameraFocusShiftInfo = nil
+        cameraFocusShiftRunning = false
+    }
+
+    /// Reads the body's own focus shift state for the Stack tab (gen-3 bodies only).
+    func refreshCameraFocusShift() async {
+        guard !isDemoSession, let session = cameraSession,
+            session.operationPolicy.supportsOpenCapture
+        else {
+            cameraFocusShiftInfo = nil
+            return
+        }
+        let info = await session.openCaptureInfo(.focusShift)
+        guard cameraSession === session else { return }
+        cameraFocusShiftInfo = info
+        if let info, !info.isRunning(.focusShift) { cameraFocusShiftRunning = false }
+    }
+
+    /// Starts the body's own focus shift with its menu settings (shots, step width, interval).
+    func startCameraFocusShift() {
+        guard !isFocusStackRunning, let session = cameraSession else { return }
+        Task { @MainActor [weak self] in
+            do {
+                let start = try await session.startOpenCapture(.focusShift)
+                guard let self, cameraSession === session else { return }
+                cameraFocusShiftRunning = true
+                showMonitorNotice(start.message)
+            } catch {
+                self?.showMonitorNotice(
+                    (error as? NikonOpenCaptureRefusal)?.message(for: .focusShift)
+                        ?? NikonOpenCaptureSort.focusShift.refusalMessage(rawResponseCode: 0x2002))
+                // A refusal may mean the body already runs one; read what it reports. A start is
+                // not re-read: the body may not report the run the moment it accepts it.
+                await self?.refreshCameraFocusShift()
+            }
+        }
+    }
+
+    /// Asks the body to stop its focus shift; frames taken are kept.
+    func stopCameraFocusShift() {
+        guard let session = cameraSession else { return }
+        Task { @MainActor [weak self] in
+            do {
+                try await session.stopOpenCapture()
+            } catch {
+                let refusal = error as? NikonOpenCaptureRefusal
+                self?.showMonitorNotice(
+                    "Stopping the camera focus shift failed"
+                        + (refusal?.rawResponseCode.map {
+                            " (0x\(String(format: "%04X", $0)))."
+                        } ?? "."))
+            }
+        }
+    }
+
+    /// `OpenCaptureComplete`: the body's run ended. Only a run this app started is announced;
+    /// the frames themselves arrived as ObjectAdded events.
+    private func noteOpenCaptureCompletion(_ completion: NikonOpenCaptureCompletion) {
+        guard cameraFocusShiftRunning else { return }
+        cameraFocusShiftRunning = false
+        showMonitorNotice(completion.message(for: .focusShift))
+        Task { @MainActor [weak self] in await self?.refreshCameraFocusShift() }
+    }
+
     /// The drive that was active before the Built-in timer engaged, restored on Off.
     @ObservationIgnored private var driveBeforeBuiltInTimer: String?
 
@@ -11106,6 +11326,12 @@ final class NativeAppModel {
     /// the release until `shutterButtonReleased`. [verify-on-HW: continuous latch-until-
     /// terminate per body]
     func shutterButtonPressed() {
+        if isFocusStackRunning {
+            // A press during a stack ends it after the frame or step in flight, as a second
+            // press ends the app timer.
+            cancelFocusStack()
+            return
+        }
         if stillTimerTask != nil {
             // Second press cancels a running countdown (or the remaining shot run),
             // matching body behaviour.
@@ -12078,6 +12304,7 @@ final class NativeAppModel {
             }
             return true
         }
+        if await serviceFocusStackWork(session: session) { return true }
         if let work = pendingStillCaptureWork {
             pendingStillCaptureWork = nil
             do {
@@ -12110,12 +12337,14 @@ final class NativeAppModel {
                 // Preserve the dial-set focus: fire without AF driving when the operator drove
                 // focus with the dial and hasn't tapped to AF since (an AF release would re-focus
                 // at the box and undo the manual pull).
+                // A stack frame always skips the AF step: the lens drive set its focus.
+                let preserveFocus = focusManuallyDialed || focusStackShotInFlight
                 if let admission = work.admission {
                     try await session.initiateStillCapture(
-                        preserveFocus: focusManuallyDialed, admission: admission)
+                        preserveFocus: preserveFocus, admission: admission)
                     guard cameraSession === session else { return true }
                 } else {
-                    try await session.initiateStillCapture(preserveFocus: focusManuallyDialed)
+                    try await session.initiateStillCapture(preserveFocus: preserveFocus)
                 }
                 stillReleaseAwaitingReady = true
                 stillReleaseStartedAt = Date()
@@ -12169,7 +12398,9 @@ final class NativeAppModel {
                     publishCameraDisplayState()
                 }
                 await readAndApplyCameraProperty(session: session, property: .exposureRemaining)
-                scheduleInstantReview(session: session)
+                // A running stack reviews only its last frame; reviews between frames would
+                // take the channel the next lens step needs.
+                if !isFocusStackRunning { scheduleInstantReview(session: session) }
             case .inProgress:
                 stillReleaseIsOpenShutter = false
                 // Self-timer waits up to 20 s and bursts can run long; only give up well
@@ -12205,6 +12436,12 @@ final class NativeAppModel {
         stillReleaseIsOpenShutter = false
         stillReleaseStartedAt = nil
         isStillCapturing = false
+        if focusStackShotInFlight {
+            // A stack frame ended: the stack decides what comes next and words any failure.
+            focusStackShotInFlight = false
+            advanceFocusStack { $0.shotEnded(succeeded: message == nil) }
+            return
+        }
         // Every failed release ends here — the refusal, the timeout, and both throw paths — so this
         // is the one place the operator has to be told. It used to write `connectionMessage`, which
         // the monitor never renders (see `showMonitorNotice`), leaving a refused shutter silent.
@@ -12728,6 +12965,7 @@ final class NativeAppModel {
                 return cameraPropertySnapshot.stillCaptureMode == StillDriveMode.selfTimer.label
                     ? "On" : "Off"
             case 2: return photoTimerLabel
+            case 3: return String(focusStackSettings.frames)
             default: break
             }
         }
@@ -12774,6 +13012,8 @@ final class NativeAppModel {
             // countdown, never a camera write. (The shots stepper lives inside both tabs.)
             if mode == 1 {
                 setBuiltInTimer(on: value == "On")
+            } else if mode == 3 {
+                setFocusStack(frames: Int(value) ?? focusStackSettings.frames)
             } else {
                 setPhotoTimer(label: value)
             }
@@ -14690,6 +14930,11 @@ enum CameraPicker: String, CaseIterable, Identifiable {
                 PickerMode(title: "Built-in Timer", options: ["Off", "On"], base: "Off"),
                 PickerMode(
                     title: "App-timer", options: StillPickerLadders.appTimerOptions, base: "Off"),
+                // App-driven focus stacking (#458): the drum is the frame count; step,
+                // direction, Start and the body's own focus shift sit in the tab's footer.
+                PickerMode(
+                    title: "Stack", options: NativeAppModel.focusStackFrameOptions,
+                    base: String(NikonFocusStackSettings.defaultFrames)),
             ]
         case .stillISO:
             // Auto hands sensitivity to the body (the drum tracks its live pick, locked);
