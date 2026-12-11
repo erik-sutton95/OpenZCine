@@ -5,6 +5,7 @@ New and changed
 - Settings > Display > Panel > Device Battery shows or hides this phone's own battery beside the camera's.
 - The LUT split divider can be dragged across the picture, or set in the Look inspector, and remembers where you left it.
 - Low Power Mode slows the scopes the same way a hot phone does. The picture keeps its frame rate.
+- The tool tray's TURN chip holds the live picture at 0, 90, 180 or 270 degrees for a vertical or upside-down rig, and playback has a ROT button that turns a clip 90 degrees per tap.
 
 Fixes
 
@@ -14,6 +15,6 @@ What to test
 
 - Start a take from the phone and from the camera: a red frame should surround the monitor while the camera records and clear when it stops. Turn Recording Border off and check the frame stays away.
 - Turn AF off in the tool tray: tapping or holding the picture should no longer move or lock focus, and swiping still hides the chrome. Turn ROT on and turn the phone: the screen should stay put until ROT is off.
-- Turn Device Battery off: only the camera battery should remain in the status bar.
+- Turn Device Battery off: only the camera battery should remain in the status bar. Turn on Low Power Mode with scopes open: the scopes should update more slowly while the picture stays smooth.
 - With a LUT and split comparison on, drag the divider and use Center in the Look inspector. Relaunch and check it stays put.
-- Turn on Low Power Mode with scopes open: the scopes should update more slowly while the picture stays smooth.
+- Tap TURN through each angle with the camera level and on its side: the picture should hold the chosen angle, and tap focus and pinch zoom should land where you touch. Play a vertical clip and tap ROT until it stands upright.

@@ -121,6 +121,11 @@ flowchart TD
 - **Detail:** Default `displayMode == .live`. AF/focus boxes drawn over the feed
   (`LiveFocusBoxOverlay`). Recording state from `cameraState.recordState` (also driven by camera
   events `0xC10A` / `0xC108`). Vertical swipe on feed: down → clean, up → live.
+  The feed turns with the body's orientation byte (839) while Auto-Rotate Feed is on
+  (`displayedFeedRotation`). The tool tray's TURN chip (shared `MonitorRotationOverride`, stored
+  under `monitorDisplay.feedRotation.v1`) steps Auto, 0, 90, 180 and 270 degrees and holds the turn
+  over the byte and the switch; the whole feed stack turns, so tap focus, pinch zoom and the AF
+  boxes follow. Playback's shared ROT button turns a clip 90 degrees per tap for the session.
 - 📝 Notes:
 
 ### MONITOR-02 — DISP Clean
