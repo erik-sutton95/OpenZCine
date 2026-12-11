@@ -10,6 +10,7 @@ import com.opencapture.openzcine.bridge.SwiftCore
 import com.opencapture.opencine.cameracontrols.MonitorLutImportResult
 import com.opencapture.opencine.cameracontrols.MonitorLutLibrary
 import com.opencapture.openzcine.lut.StoredLutCategory
+import com.opencapture.openzcine.multicam.MulticamFalseColor
 import com.opencapture.openzcine.multicam.MulticamLookRenderer
 import com.opencapture.openzcine.multicam.MulticamPicture
 import com.opencapture.openzcine.multicam.NativeMulticamLookRenderer
@@ -182,6 +183,23 @@ class MulticamPictureLookTest {
         main { first.showLut(false) }
         assertRawRed(pixel(a.last()))
         main { first.retire(); second.retire() }
+    }
+
+    /** The stage's FALSE paints a member whose LUT is off; off again shows the camera frame. */
+    @Test fun falseColorPaintsTheTileWithItsLUTOffAndOffShowsTheCameraFrame() {
+        val published = Published()
+        val picture = picture(published, NativeMulticamLookRenderer(null))
+        main { picture.accept(solid(Color.rgb(220, 30, 30))) }
+        assertRawRed(pixel(published.last()))
+        val nLog = MulticamFalseColor(FeedFalseColorScale.STOPS, ExposureAssistCameraInput(codec = "N-Log"))
+        main { picture.showFalseColor(nLog) }
+        waitFor("false color bakes the latest picture") { published.frames.size == 2 }
+        val painted = channels(pixel(published.last()))
+        assertTrue(painted != Triple(220, 30, 30), "false color repaints the tile, got $painted")
+        main { assertTrue(!picture.lutEnabled, "the member's LUT stays off") }
+        main { picture.showFalseColor(null) }
+        assertRawRed(pixel(published.last()))
+        main { picture.retire() }
     }
 
     @Test fun newestSourceWinsAndAPendingBakeForAnOlderFrameNeverPublishes() {

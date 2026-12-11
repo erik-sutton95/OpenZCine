@@ -34,7 +34,7 @@ class LadderPickerTest {
         assertEquals(listOf("Low Base", "High Base"), sheet.tabs.map { it.label })
         assertEquals("800 / 4000", sheet.tabs[0].detail)
         assertEquals(1, sheet.initialTab)
-        assertEquals(IsoPickerPolicy.markedValues("R3D NE", 0), sheet.tabs[0].ladder.marked)
+        assertEquals(IsoPickerPolicy.markedValues("R3D NE", 0, cameraName = null), sheet.tabs[0].ladder.marked)
         assertEquals(LadderWrite<NikonLadderControl>(NikonLadderControl.BaseIso, "Low"), sheet.tabs[0].activate)
         assertTrue(sheet.tabs[0].applyOnActivate)
         assertNull(sheet.lock)
@@ -214,6 +214,22 @@ class LadderPickerTest {
         val iris = videoLadderPresentation(picker(MonitorPickerKind.IRIS, irisMode()))
         assertEquals(SettingKey.APERTURE, iris.tabs.single().setting?.key)
         assertTrue(iris.tabs.single().setting?.offered.orEmpty().isNotEmpty())
+    }
+
+    @Test
+    fun sameClassSizesStayApartByTheirExactSize() {
+        val resolutionPicker = picker(
+            MonitorPickerKind.RESOLUTION,
+            mode("Resolution", CameraControl.RESOLUTION_FRAMERATE, "4K · 24p", listOf("4K · 24p", "4K · 25p")),
+        )
+        val formats = assertNotNull(ladderFormats(resolutionPicker, listOf(
+            NikonRecordingFormatPresentation("4K · 24p", null, "4K", "24p", "4096\u00D72160"),
+            NikonRecordingFormatPresentation("4K · 25p", null, "4K", "25p", "3840\u00D72160"),
+        )))
+        // DCI and UHD both read "4K"; the exact size keeps them two groups and is the caption.
+        assertEquals(listOf("4096\u00D72160", "3840\u00D72160"), formats.map { it.resolution?.id })
+        assertEquals(listOf("4K", "4K"), formats.map { it.resolution?.title })
+        assertEquals("4096\u00D72160", formats[0].resolution?.detail)
     }
 
     @Test

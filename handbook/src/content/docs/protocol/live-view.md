@@ -10,15 +10,27 @@ Gen-1 layout confirmed on a Z 7.
 
 ## Start and stop
 
-1. `StartLiveView` (`0x9201`).
-2. Poll `DeviceReady` (`0x90C8`) until OK, about 50 ms apart.
-3. Loop `GetLiveViewImageEx` (`0x9428`) as fast as each transaction completes.
+1. Read `LiveViewProhibitionCondition` (`0xD1A4`, UINT32 bits). `StartLiveView`
+   is sent only while it reads 0. A capture still being processed (bit 15) is
+   read again for up to about 2 s; any other factor refuses at once and names
+   it: sequence error (bit 2), battery exhausted (bit 8), too warm (bit 17),
+   lens or mount adapter (bit 28). An unsupported or failed read never blocks
+   live view.
+2. `StartLiveView` (`0x9201`).
+3. Poll `DeviceReady` (`0x90C8`) about 50 ms apart while it answers
+   `Device_Busy`. OK means frames can be read; any other answer means the body
+   ended live view, so the attempt fails at once instead of polling on.
+4. On the first entry of a session, read `MovieRecProhibitionCondition`
+   (`0xD0A4`) for diagnostics. Before live view runs its value is not fixed, so
+   it is no longer read at connect.
+5. Loop `GetLiveViewImageEx` (`0x9428`) as fast as each transaction completes.
    There is no target frame rate and no pacing sleep.
-4. `EndLiveView` (`0x9202`) whenever the feed is completely hidden: Command
+6. `EndLiveView` (`0x9202`) whenever the feed is completely hidden: Command
    mode or a full-screen panel. It resumes when the operator can see the feed.
 
-If live view will not start, `LiveViewProhibitionCondition` (`0xD1A4`) says
-why. The first frame has a 10 s deadline and later frames 6 s.
+Steps 1, 3 and 4 follow the Nikon MTP spec (ZR, Z 9, Z 6); both apps run them
+through OpenCine `NikonLiveViewEntry`. The first frame has a 10 s deadline and
+later frames 6 s.
 
 ## Frame layout
 
@@ -60,12 +72,20 @@ Use the camera's headphone jack.
 ## Stream presets
 
 Two camera-side bytes shape the stream. Both are remembered per
-[setup](../wifi/), and the camera access point starts on Fast.
+[setup](../wifi/). A setup nobody has tuned starts from the app-wide default,
+except two paths: the camera access point starts on a Fast quality bias, and
+USB-C starts on Quality, because the cable has bandwidth to spare. The frame
+size is the same on every path.
 
 | Setting | Property | Fast | Balanced | Quality |
 | --- | --- | --- | --- | --- |
 | Stream Preset (frame size) | `LiveViewImageSize` `0xD1AC` | `1`, up to about 320×240 | `2`, up to about 640×480 | `3`, up to about 1024×768 |
 | Quality Bias (compression) | `LiveViewImageCompression` `0xD1BC` | `0` Basic, size priority | `3` Normal, quality priority | `5` Fine, quality priority [verify-on-HW] |
+
+Nikon MTP spec (Z50): the Z50's `LiveViewImageCompression` takes only `0`,
+`2` and `4`. When a body refuses `3` or `5`, the app writes the same grade at
+size priority (`2` or `4`) once. Both bytes lock while recording, so the app
+sets them at connect, before a take.
 
 The app asks for a smaller frame, never a larger one than the preset, while
 recording (capped to VGA), when the phone is thermally stressed, or when the
@@ -77,7 +97,10 @@ so they request the smallest size.
 Every property read and every `GetEventEx` is a round trip the next frame
 queues behind. `LiveViewPollPacing` scales the poll stride by the measured
 round trip, so a slow router path does not turn a fixed cadence into a
-periodic hitch. Body-announced changes (`DevicePropChanged`) keep a fast
+periodic hitch: one `GetEventEx` every 4 frames on a quick link, up to every
+20 when one poll costs two frame slots or more. iOS measures the session's
+command round trip; Android measures the poll itself against the gap between
+delivered frames. Body-announced changes (`DevicePropChanged`) keep a fast
 cadence; the background round-robin spreads out. During a take only battery,
 power and warning status are polled, storage every 15 s, and lens and mode
 descriptors every 60 s outside a take.

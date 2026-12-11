@@ -20,6 +20,14 @@ import com.opencapture.monitorui.MonitorWaveformMode
 import com.opencapture.monitorui.MonitorZebraUnit
 import com.opencapture.opencine.appkit.MonitorAssistDefaults
 import com.opencapture.opencine.appkit.MonitorAssistState
+import com.opencapture.opencine.appkit.MonitorInterfaceLayoutModel
+import com.opencapture.opencine.appkit.MonitorInterfaceLayoutStore
+import com.opencapture.opencine.appkit.MonitorSetupPart
+import com.opencapture.opencine.appkit.MonitorSetupPresetStore
+import com.opencapture.opencine.appkit.MonitorSetupPresetsModel
+import com.opencapture.opencine.appkit.MonitorToolUsagePreferences
+import com.opencapture.opencine.appkit.setupPart
+import com.opencapture.opencine.appkit.setupParts
 import com.opencapture.opencine.media.MonitorCrushClipCompensation
 import com.opencapture.opencine.media.MonitorDesqueezeDirection
 import com.opencapture.opencine.media.MonitorDesqueezePreset
@@ -40,11 +48,41 @@ import com.opencapture.opencine.appkit.MonitorDisplayMode
 class NikonAssists internal constructor(
     val shared: MonitorAssistState,
     initialLut: FeedLutSelection,
+    initialFollowsRecording: Boolean = false,
+    private val persistFollowsRecording: (Boolean) -> Unit = {},
     private val persistLut: (FeedLutSelection) -> Unit,
 ) {
-    /** The look LUT applies, kept while LUT is off. */
+    /** The operator's own look, kept while LUT is off or follows the recording. */
     var lut: FeedLutSelection by mutableStateOf(initialLut)
         private set
+
+    /**
+     * Whether LUT shows the recording's own conversion ([RecordingLut]) rather than [lut] (#426).
+     * True on a fresh install and after a deleted pick; a pick clears it (iOS
+     * `AssistConfiguration.lutFollowsRecording`).
+     */
+    var followsRecording: Boolean by mutableStateOf(initialFollowsRecording)
+        private set
+
+    /** The body's recording, which a following LUT reads. */
+    var recording: RecordingLutSource by mutableStateOf(RecordingLutSource())
+        private set
+
+    /** The look to apply, or null when a following LUT meets SDR or HLG (iOS `effectiveLUTSelection`). */
+    val effectiveLut: FeedLutSelection?
+        get() = if (followsRecording) RecordingLut.selection(recording.tone, recording.codec, recording.redDefault)
+        else lut
+
+    fun updateRecording(source: RecordingLutSource) {
+        if (source != recording) recording = source
+    }
+
+    /** Auto: LUT follows the recording again, and arms as a pick does. */
+    fun followRecording() {
+        followsRecording = true
+        persistFollowsRecording(true)
+        shared.armLut()
+    }
 
     /** PLAY: each new still shows full screen. Session-local, and photography only. */
     var instantReview: Boolean by mutableStateOf(false)
@@ -64,13 +102,92 @@ class NikonAssists internal constructor(
         persistReview(options)
     }
 
-    /** Picking a look arms LUT, as the shared picker does. */
+    /** Picking a look arms LUT, as the shared picker does, and stops following the recording. */
     fun selectLut(selection: FeedLutSelection) {
         lut = selection
+        followsRecording = false
+        persistFollowsRecording(false)
         persistLut(selection)
         shared.armLut()
     }
+
+    /** A monitor preset's look: stored without arming, since the preset's assist part says whether LUT is on. */
+    internal fun restoreLut(selection: FeedLutSelection) {
+        lut = selection
+        persistLut(selection)
+    }
 }
+
+/**
+ * Monitor presets (Settings > Display): the shared session's assists, pins and layouts (the assist
+ * state also holds the panels' sizes and places), the tool bar's order and this app's assist
+ * extensions: the look, instant review's options and the level style. None is a camera value, so
+ * applying one never writes to the camera. iOS: `NativeAppModel.monitorPresets`.
+ */
+internal fun nikonMonitorPresets(
+    context: Context,
+    session: com.opencapture.opencine.appkit.MonitorOperatorSessionModel,
+    assists: NikonAssists,
+    settings: com.opencapture.openzcine.settings.OperatorSettings,
+    interfaceLayout: MonitorInterfaceLayoutModel? = null,
+): MonitorSetupPresetsModel {
+    val assist = context.getSharedPreferences(ASSIST_PREFERENCES, Context.MODE_PRIVATE)
+    return MonitorSetupPresetsModel(MonitorSetupPresetStore(assist, MONITOR_PRESETS_KEY),
+        session.setupParts + MonitorToolUsagePreferences(assist, TOOL_USAGE_KEY).setupPart +
+            nikonPresetParts(assists, settings) + listOfNotNull(interfaceLayout?.setupPart))
+}
+
+/**
+ * The readout tiles shown and the camera values size (Settings > Display > Readouts and Layout), one per
+ * app. Only the tiles a Z body's strips carry are offered. iOS: `NativeAppModel.interfaceLayout`.
+ */
+internal fun nikonInterfaceLayout(context: Context): MonitorInterfaceLayoutModel =
+    MonitorInterfaceLayoutModel(
+        MonitorInterfaceLayoutStore(context.getSharedPreferences(ASSIST_PREFERENCES, Context.MODE_PRIVATE),
+            INTERFACE_LAYOUT_KEY),
+        NIKON_VIDEO_READOUT_TILES, NIKON_PHOTO_READOUT_TILES)
+
+private const val INTERFACE_LAYOUT_KEY = "monitorInterfaceLayout.v1"
+
+/** This app's own monitor preset parts, over [assists] and the operator [settings]. */
+internal fun nikonPresetParts(
+    assists: NikonAssists,
+    settings: com.opencapture.openzcine.settings.OperatorSettings,
+): List<MonitorSetupPart> = listOf(
+    MonitorSetupPart("openzcine.look", capture = {
+        when (val lut = assists.lut) {
+            is FeedLutSelection.BuiltIn -> "builtIn:${lut.value.id}"
+            is FeedLutSelection.Stored -> "stored:${lut.value.category.name}/${lut.value.fileName}"
+            // A look followed from the broadcaster is the host's cube: a preset keeps none.
+            is FeedLutSelection.SharedByHost -> null
+        }
+    }, apply = { text ->
+        val selection = when {
+            text.startsWith("builtIn:") -> FeedLut.fromId(text.removePrefix("builtIn:"))?.let(FeedLutSelection::BuiltIn)
+            text.startsWith("stored:") -> text.removePrefix("stored:").split("/", limit = 2).takeIf { it.size == 2 }
+                ?.let { StoredLutSelection.fromPersisted(it[0], it[1]) }?.let(FeedLutSelection::Stored)
+            else -> null
+        }
+        selection?.let(assists::restoreLut)
+    }),
+    MonitorSetupPart("openzcine.instantReview", capture = {
+        val options = assists.reviewOptions
+        "${options.duration.seconds},${options.showsFocusPoint},${options.showsCaptureInfo}"
+    }, apply = { text ->
+        val values = text.split(",")
+        if (values.size == 3) values[0].toIntOrNull()?.let { seconds ->
+            assists.updateReviewOptions(MonitorReviewOptions(MonitorReviewDuration.fromSeconds(seconds),
+                values[1].toBoolean(), values[2].toBoolean()))
+        }
+    }),
+    MonitorSetupPart("openzcine.levelStyle", capture = { settings.levelStyle.name }, apply = { text ->
+        MonitorLevelStyle.entries.firstOrNull { it.name == text }?.let { settings.levelStyle = it }
+    }),
+)
+
+private const val MONITOR_PRESETS_KEY = "monitorPresets.v1"
+/** The live monitor's tool bar ranking, the same store `MonitorScreen` reads. */
+private const val TOOL_USAGE_KEY = "assistToolUsage.v1"
 
 /**
  * Photo toolset: exposure aids and the composition aids stills use. The video-only tools are the
@@ -161,9 +278,11 @@ internal fun nikonLiveRenderedTools(
 }
 
 /** What the GPU chain bakes for one visibility predicate (live or playback). */
-internal fun NikonAssists.feedEffects(visible: (MonitorAssistTool) -> Boolean): FeedEffects =
-    FeedEffects(
-        lut = lut.takeIf { visible(MonitorAssistTool.LUT) },
+internal fun NikonAssists.feedEffects(visible: (MonitorAssistTool) -> Boolean): FeedEffects {
+    val lut = effectiveLut.takeIf { visible(MonitorAssistTool.LUT) }
+    return FeedEffects(
+        lut = lut,
+        lutExposureStops = if (lut == null) 0.0 else shared.lutExposureStops,
         falseColor = shared.falseColorScale.feedScale.takeIf { visible(MonitorAssistTool.FALSE) },
         falseColorRec709 = shared.falseColorRec709,
         peaking = visible(MonitorAssistTool.PEAK),
@@ -173,6 +292,7 @@ internal fun NikonAssists.feedEffects(visible: (MonitorAssistTool) -> Boolean): 
             else if (shared.splitVertical) FeedSplitOrientation.VERTICAL
             else FeedSplitOrientation.HORIZONTAL,
     )
+}
 
 /** Canonical shared scale order; the native renderer supplies camera calibration. */
 internal val nikonFalseColorScales = MonitorFalseColorSelection.entries
@@ -191,8 +311,9 @@ internal val MonitorAssistState.feedEffectsConfiguration: FeedEffectsConfigurati
     get() =
         FeedEffectsConfiguration(
             falseColorReferenceEnabled = falseColorReference,
-            peakingSensitivity = peakingSensitivity,
+            peakingSensitivityPercent = peakingSensitivityPercent,
             peakingColor = peakingColor,
+            peakingMonoBackground = peakingMonoBackground,
             zebraUnit = zebraUnit,
             zebraHighlightEnabled = zebraHighlight,
             zebraHighlightIre = zebraHighlightIRE.toFloat(),
@@ -200,6 +321,7 @@ internal val MonitorAssistState.feedEffectsConfiguration: FeedEffectsConfigurati
             zebraMidtoneEnabled = zebraMidtone,
             zebraMidtoneIre = zebraMidtoneIRE.toFloat(),
             zebraMidtoneColor = zebraMidtoneColor,
+            zebraMidtoneTarget = zebraMidtoneTarget,
         ).normalized()
 
 /** The framing overlays for one visibility predicate; the level style is this camera's own. */
@@ -212,10 +334,13 @@ internal fun MonitorAssistState.framing(
         selectedGuideRatios = selectedGuides,
         guideMaskEnabled = guideMask,
         guideSafeAreas = guideSafeAreas,
+        primaryGuide = primaryGuide,
+        guideStyle = guideStyle,
         gridVisible = visible(MonitorAssistTool.GRID),
         ruleOfThirdsEnabled = gridThirds,
         phiGridEnabled = gridPhi,
         diagonalGridEnabled = gridDiagonal,
+        fourByFourGridEnabled = gridFourByFour,
         centerCrosshairEnabled = visible(MonitorAssistTool.CROSS),
         levelEnabled = visible(MonitorAssistTool.LEVEL),
         levelStyle = levelStyle,
@@ -239,6 +364,7 @@ private const val LUT_KIND_KEY = "lut.selection.kind.v1"
 private const val LUT_CATEGORY_KEY = "lut.selection.category.v1"
 private const val LUT_FILE_KEY = "lut.selection.file.v1"
 private const val LUT_STORED = "stored"
+private const val LUT_FOLLOWS_KEY = "lut.followsRecording.v1"
 
 /**
  * Restores the operator's assists. A debug selection seeds the session without saving. Scope
@@ -309,7 +435,18 @@ internal fun restoreNikonAssists(
         )
         effects.falseColor?.let { shared.falseColorScale = it.sharedScale }
     }
-    return NikonAssists(shared, debugEffects?.lut ?: storedLut) { lut ->
+    // Before #426 the untouched default was Log3G10 to Rec.709 on every body: that follows the
+    // recording, as does a stored pick whose file is gone; any other saved look stays the pick.
+    val storedPick = storedLut(assist)
+    val legacyFollows = storedPick == null &&
+        (assist.all[LUT_KEY] as? String ?: FeedLut.LOG3G10_709.id) == FeedLut.LOG3G10_709.id
+    val pickMissing = storedPick != null && !availableStoredLut(storedPick)
+    val follows = debugEffects?.lut == null &&
+        (assist.getBoolean(LUT_FOLLOWS_KEY, legacyFollows) || pickMissing)
+    return NikonAssists(
+        shared, debugEffects?.lut ?: storedLut, follows,
+        { assist.edit().putBoolean(LUT_FOLLOWS_KEY, it).apply() },
+    ) { lut ->
         val editor = assist.edit()
         when (lut) {
             is FeedLutSelection.BuiltIn ->
@@ -320,6 +457,8 @@ internal fun restoreNikonAssists(
                 editor.putString(LUT_KIND_KEY, LUT_STORED)
                     .putString(LUT_CATEGORY_KEY, lut.value.category.name)
                     .putString(LUT_FILE_KEY, lut.value.fileName)
+            // A broadcaster's look is never this device's saved pick.
+            is FeedLutSelection.SharedByHost -> editor
         }
         editor.apply()
     }.also { state ->
@@ -352,6 +491,22 @@ internal fun persistedMonitorLut(
 /** [persistedMonitorLut] from the app's assist preferences, read when it is needed. */
 internal fun persistedMonitorLut(context: Context, availableStoredLut: (StoredLutSelection) -> Boolean): FeedLutSelection =
     persistedMonitorLut(context.getSharedPreferences(ASSIST_PREFERENCES, Context.MODE_PRIVATE), availableStoredLut)
+
+/**
+ * The operator's Live View false color scale, read when it is needed (Multiview's FALSE tool paints
+ * every tile with it). A store Live View has not migrated yet keeps its older scale key.
+ */
+internal fun persistedFalseColorScale(assist: SharedPreferences): FeedFalseColorScale {
+    val encoded = assist.getString(STATE_KEY, null)
+    if (encoded == null) {
+        (assist.all["fcScale"] as? String)?.let(FeedFalseColorScale::fromId)?.let { return it }
+    }
+    return MonitorAssistState(encoded = encoded, defaults = nikonAssistDefaults).falseColorScale.feedScale
+}
+
+/** [persistedFalseColorScale] from the app's assist preferences. */
+internal fun persistedFalseColorScale(context: Context): FeedFalseColorScale =
+    persistedFalseColorScale(context.getSharedPreferences(ASSIST_PREFERENCES, Context.MODE_PRIVATE))
 
 private fun storedLut(assist: SharedPreferences): StoredLutSelection? =
     if (assist.all[LUT_KIND_KEY] != LUT_STORED) null
@@ -443,8 +598,11 @@ private class LegacyNikonAssists(
                 MonitorAssistTool.MIRROR.takeIf { on("assist.local.mirror.v1") },
             )
         val audio = listOfNotNull(MonitorAssistTool.AUDIO.takeIf { assist["audioMeters"] == true })
-        // LUT starts off: this camera's looks are explicit transforms, never an automatic one.
-        state.syncVisible((effectTools(assist) + scopeTools(assist) + audio + framing).toSet())
+        // An operator's saved effect list decides the LUT too; with none (a fresh install) only the
+        // LUT preview starts on, so a log body's first picture is graded (S02-001, #448; iOS
+        // `migrateNikonAssists`). It follows the recording, so SDR and HLG stay ungraded (#426).
+        val effects = if ("tokens" in assist) effectTools(assist) else listOf(MonitorAssistTool.LUT)
+        state.syncVisible((effects + scopeTools(assist) + audio + framing).toSet())
         ScopeKind.parseTokens(assist["scopeActivationOrder"] as? String).orEmpty()
             .forEach { state.bringToFront(it.assistTool) }
         (assist["fcScale"] as? String)?.let(FeedFalseColorScale::fromId)?.let { state.falseColorScale = it.sharedScale }

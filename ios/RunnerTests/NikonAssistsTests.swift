@@ -1,8 +1,14 @@
 import MonitorPresentation
 import OpenCineAppKit
 import OpenCineApple
+import OpenCineHostedAccessibility
 import OpenCineMedia
+import OpenCineNikon
+import SwiftUI
+import UIKit
 import XCTest
+
+import class OpenCineCameraVocabulary.CustomLUTStore
 
 @testable import OpenZCineCore
 @testable import Runner
@@ -108,9 +114,9 @@ final class NikonAssistsTests: XCTestCase {
     /// tolerance; the shared 99 IRE and zero are Pocket's.
     func testAFreshInstallTakesTheSharedDefaultsWithNikonZebraAndCompensation() {
         let state = relaunch()
-        XCTAssertTrue(state.liveTools.isEmpty)
+        XCTAssertEqual(state.liveTools, [.lut])
         XCTAssertTrue(state.playbackTools.isEmpty)
-        XCTAssertFalse(state.lutEnabled)
+        XCTAssertTrue(state.lutEnabled)
         XCTAssertFalse(state.splitComparison)
         XCTAssertTrue(state.splitVertical)
         XCTAssertEqual(state.zebraHighlightIRE, 100)
@@ -130,9 +136,12 @@ final class NikonAssistsTests: XCTestCase {
             XCTAssertTrue(model.isPhotographyMode)
             XCTAssertFalse(model.isDemoSession)
             XCTAssertEqual(model.exposureSignalMapping.curve, .srgb)
-            XCTAssertEqual(model.playbackExposureSignalMapping.curve, .redLog3G10)
-            model.assist.set(.falseColor, visible: true, context: .playback)
-            model.assist.set(.zebra, visible: true, context: .playback)
+            // Connected: the body's R3D NE. Offline: the shared unreported-movie fallback.
+            XCTAssertEqual(
+                model.playbackExposureSignalMapping.curve, connected ? .redLog3G10 : .nikonNLog)
+            // A saved pair from before #470: a fresh turn-on makes false colour and zebra take
+            // turns, but a restored pair still draws both, so both mappings are checked at once.
+            model.assist.playbackVisibleTools.formUnion([.falseColor, .zebra])
             model.assist.set(.peaking, visible: true, context: .playback)
             model.assist.set(.peaking, visible: true, context: .liveView)
             XCTAssertEqual(
@@ -158,7 +167,7 @@ final class NikonAssistsTests: XCTestCase {
             model.assist.falseColorRec709 = true
             let mapping = model.playbackExposureSignalMapping
             let projected = model.nikonPlaybackEffects(model.assist.playbackEffects)
-            XCTAssertEqual(projected.transfer, .log3G10)
+            XCTAssertEqual(projected.transfer, mapping.curve.monitorTransfer)
             XCTAssertEqual(projected.resolvedClipByte, mapping.clipByte)
             XCTAssertTrue(projected.falseColor && projected.zebra && projected.peaking)
             XCTAssertEqual(projected.nativeImagePlan.peakingGateScale, 1)
@@ -178,6 +187,7 @@ final class NikonAssistsTests: XCTestCase {
 
     func testLiveAndPlaybackToolsPersistIndependently() {
         let state = relaunch()
+        state.set(.lut, visible: false, context: .liveView)
         state.set(.falseColor, visible: true, context: .liveView)
         state.set(.peaking, visible: true, context: .liveView)
         state.set(.lut, visible: true, context: .playback)
@@ -205,6 +215,36 @@ final class NikonAssistsTests: XCTestCase {
         XCTAssertEqual(reloaded.peakingColor, .green)
         XCTAssertEqual(reloaded.peakingSensitivity, .high)
         XCTAssertEqual(reloaded.crushClipCompensation, .threeQuarter)
+    }
+
+    /// OpenCine #438: the percent, Yellow and the mono background survive a relaunch, reach the
+    /// live feed effects, and reset to 85%, Red and off. SIMULATED: no camera session.
+    func testPeakingPercentYellowAndMonoBackgroundReachTheFeedAndReset() throws {
+        let state = relaunch()
+        state.peakingSensitivityPercent = 62
+        state.peakingColor = .yellow
+        state.peakingMonoBackground = true
+        state.persist()
+
+        let reloaded = relaunch()
+        XCTAssertEqual(reloaded.peakingSensitivityPercent, 62)
+        XCTAssertEqual(reloaded.peakingColor, .yellow)
+        XCTAssertTrue(reloaded.peakingMonoBackground)
+
+        let model = NativeAppModel(assist: reloaded)
+        model.assist.set(.peaking, visible: true, context: .liveView)
+        let peaking = try XCTUnwrap(model.liveImageEffects.peaking)
+        XCTAssertEqual(peaking.sensitivityPercent, 62)
+        XCTAssertEqual(peaking.color, .yellow)
+        XCTAssertTrue(peaking.monoBackground)
+        XCTAssertEqual(
+            peaking.detectorSensitivity.ratioThreshold,
+            MonitorPeakingSensitivityScale.ratioThreshold(percent: 62))
+
+        reloaded.resetOptions(.peaking)
+        XCTAssertEqual(reloaded.peakingSensitivityPercent, 85)
+        XCTAssertEqual(reloaded.peakingColor, .red)
+        XCTAssertFalse(reloaded.peakingMonoBackground)
     }
 
     /// Reset lands on the Nikon values, and a migrated operator who never moved them keeps them.
@@ -259,7 +299,9 @@ final class NikonAssistsTests: XCTestCase {
         }
         let stock = NikonAssistState.cleanViewDefaultPinnedTools
         for tool in MonitorAssistTool.activeCases {
-            XCTAssertTrue(state.isVisible(tool.selection), "\(tool) must show in live")
+            // #470: zebra came on after false colour, so false colour took its turn off.
+            XCTAssertEqual(
+                state.isVisible(tool.selection), tool != .falseColor, "\(tool) in live")
         }
         state.clean = true
         for tool in MonitorAssistTool.activeCases {
@@ -279,6 +321,7 @@ final class NikonAssistsTests: XCTestCase {
 
     func testCleanShowsExactlyThePinnedToolsAndRestoresOnLeaving() {
         let state = relaunch()
+        state.set(.lut, visible: false, context: .liveView)
         for tool in [MonitorAssistTool.histogram, .peaking, .guides] {
             state.set(tool, visible: true, context: .liveView)
         }
@@ -410,6 +453,145 @@ final class NikonAssistsTests: XCTestCase {
         XCTAssertEqual(model.livePortraitAspect, .fill)
     }
 
+    /// S02-001 (#448): a director's first view of a log body is graded, as on Android. The preview
+    /// is phone side only, and an operator who turns it off keeps it off across launches.
+    func testAFreshInstallStartsWithTheLUTPreviewOn() {
+        let state = relaunch()
+        XCTAssertTrue(state.isOn(.lut))
+        XCTAssertEqual(state.liveTools, [.lut])
+        state.set(.lut, visible: false, context: .liveView)
+        XCTAssertFalse(relaunch().isOn(.lut))
+    }
+
+    /// S02-015 (#448): Match Exposure pulls the recording's linear light before the cube on the
+    /// live look, the playback look and the stream look. At 0 the look is the plain cube.
+    func testMatchExposureReachesEveryLookInTheRecordingCurve() throws {
+        let model = NativeAppModel(assist: relaunch())
+        XCTAssertFalse(model.isPhotographyMode)
+        XCTAssertNotNil(model.liveImageEffects.lut)
+        XCTAssertNil(model.liveImageEffects.lutExposure, "0.0 grades with the plain cube")
+        let plainKey = try XCTUnwrap(model.armedLUT(visibleTools: [.lut], playback: false)).key
+
+        model.assist.nudgeLUTExposure(-1)
+        let live = try XCTUnwrap(model.liveImageEffects.lutExposure)
+        XCTAssertEqual(live.stops, -1)
+        XCTAssertEqual(live.transfer, model.exposureSignalMapping.curve.monitorTransfer)
+        model.assist.set(.lut, visible: true, context: .playback)
+        let playback = try XCTUnwrap(model.playbackImageEffects.lutExposure)
+        XCTAssertEqual(playback.transfer, model.playbackExposureSignalMapping.curve.monitorTransfer)
+        let pulled = try XCTUnwrap(model.armedLUT(visibleTools: [.lut], playback: false))
+        XCTAssertNotEqual(pulled.key, plainKey, "the stream and playback pictures re-pack the cube")
+
+        model.assist.set(.lut, visible: false, context: .liveView)
+        XCTAssertNil(model.liveImageEffects.lutExposure, "no LUT, nothing to pull")
+    }
+
+    /// S02-015: the pull happens before the cube, so a one-stop pull of an N-Log grey renders
+    /// darker through the same look, and the compensated cube is the shared core's.
+    func testMatchExposureDarkensTheGradedPictureBeforeTheCube() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let processor = LiveFrameProcessor(fileStore: CustomLUTStore(root: root))
+        let grey = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+            UIColor(white: 0.5, alpha: 1).setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        func luma(_ stops: Double?) throws -> Double {
+            var effects = LiveImageEffects()
+            effects.lut = .builtIn(.nLogRec709)
+            effects.lutExposure = stops.flatMap { LUTInputExposure(stops: $0, transfer: .nlog) }
+            let image = try XCTUnwrap(CIImage(image: processor.render(grey, effects: effects)))
+            var rgba = [UInt8](repeating: 0, count: 4)
+            CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
+                .render(
+                    image, toBitmap: &rgba, rowBytes: 4,
+                    bounds: CGRect(x: 4, y: 4, width: 1, height: 1), format: .RGBA8,
+                    colorSpace: nil)
+            return Double(rgba[0]) + Double(rgba[1]) + Double(rgba[2])
+        }
+        let plain = try luma(nil)
+        let pulled = try luma(-1)
+        let pushed = try luma(1)
+        XCTAssertLessThan(pulled, plain - 3)
+        XCTAssertGreaterThan(pushed, plain + 3)
+    }
+
+    /// #470: a mid-grey midtone zebra stripes the recording curve's 18% grey on the live and
+    /// playback pictures, and the operator's level waits for a switch back.
+    func testMidGreyZebraStripesTheCurvesGrey() throws {
+        let model = NativeAppModel(assist: relaunch())
+        model.assist.set(.zebra, visible: true, context: .liveView)
+        model.assist.set(.zebra, visible: true, context: .playback)
+        model.assist.zebraMidtoneIRE = 70
+        XCTAssertEqual(try XCTUnwrap(model.liveImageEffects.zebra).midtoneIRE, 70)
+
+        model.assist.setZebraMidtoneTarget(.middleGray)
+        func grey(_ mapping: ExposureSignalMapping) -> Double {
+            MonitorZebraMidtoneTarget.middleGrayIRE(
+                transfer: mapping.curve.monitorTransfer, clipByte: mapping.clipByte)
+        }
+        let live = try XCTUnwrap(model.liveImageEffects.zebra).midtoneIRE
+        XCTAssertEqual(live, grey(model.exposureSignalMapping), accuracy: 1e-9)
+        XCTAssertNotEqual(live, 70, accuracy: 0.5)
+        XCTAssertEqual(
+            try XCTUnwrap(model.playbackImageEffects.zebra).midtoneIRE,
+            grey(model.playbackExposureSignalMapping), accuracy: 1e-9)
+
+        let restored = relaunch()
+        XCTAssertEqual(restored.zebraMidtoneTarget, .middleGray)
+        XCTAssertEqual(restored.zebraMidtoneIRE, 70)
+    }
+
+    /// #470: false colour and zebra both repaint the picture, so turning one on turns the other
+    /// off, live and in playback.
+    func testFalseColourAndZebraTakeTurns() {
+        let state = relaunch()
+        state.set(.falseColor, visible: true, context: .liveView)
+        state.set(.zebra, visible: true, context: .liveView)
+        XCTAssertFalse(state.liveTools.contains(.falseColor))
+        XCTAssertTrue(state.liveTools.contains(.zebra))
+        state.set(.zebra, visible: true, context: .playback)
+        state.set(.falseColor, visible: true, context: .playback)
+        XCTAssertEqual(state.playbackTools.intersection([.falseColor, .zebra]), [.falseColor])
+    }
+
+    /// #469: Z builds its own scope menus, so each offers the plate opacity the four scopes share,
+    /// and the histogram offers the calibration band switches the waveform has.
+    func testZScopeMenusOfferTheSharedOpacityAndHistogramGuides() async throws {
+        let model = NativeAppModel(assist: relaunch())
+        let menus = NikonAssistMenuAdapter(model: model, compact: true)
+        func labels(_ view: some View) async throws -> [String] {
+            let scene = try XCTUnwrap(
+                UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let host = UIHostingController(rootView: AnyView(view.environment(model)))
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 420, height: 900)
+            window.rootViewController = host
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            for _ in 0..<50 {
+                host.view.layoutIfNeeded()
+                await Task.yield()
+            }
+            return HostedAccessibility.leaves(in: host.view).compactMap(\.accessibilityLabel)
+        }
+        let scopes: [(String, AnyView)] = [
+            ("WAVE", AnyView(menus.waveform)), ("PARADE", AnyView(menus.parade)),
+            ("VECTOR", AnyView(menus.vectorscope)), ("HISTO", AnyView(menus.histogram)),
+        ]
+        for (name, menu) in scopes {
+            let shown = try await labels(menu)
+            XCTAssertTrue(shown.contains { $0.hasPrefix("Opacity") }, "\(name): \(shown)")
+        }
+        let histogram = try await labels(menus.histogram)
+        for guide in ["Safe clip", "Safe crush", "Middle gray"] {
+            XCTAssertTrue(histogram.contains { $0.hasPrefix(guide) }, "\(guide): \(histogram)")
+        }
+    }
+
     /// ZT-01: a LUT left on in video never grades the display-referred stills feed, and the
     /// flip back to video brings it back without the operator touching it.
     func testPhotographyDropsTheLUTAndVideoRestoresIt() {
@@ -428,6 +610,39 @@ final class NikonAssistsTests: XCTestCase {
         model.applyDemoProperty(.liveViewSelector, data: Data([1]))
         XCTAssertFalse(model.isPhotographyMode)
         XCTAssertNotNil(model.liveImageEffects.lut)
+    }
+
+    /// The dragged LUT split divider reaches the live grade, so the picture splits where the
+    /// line is drawn rather than at the middle.
+    func testTheSplitDividerReachesTheLiveGrade() {
+        let model = NativeAppModel(assist: .restore(storage: defaults))
+        model.assist.set(.lut, visible: true, context: .liveView)
+        model.assist.splitComparison = true
+        XCTAssertEqual(model.liveImageEffects.splitBoundary, MonitorSplitComparison.centered)
+        model.assist.splitBoundary = 0.3
+        XCTAssertNotNil(model.liveImageEffects.splitComparison)
+        XCTAssertEqual(model.liveImageEffects.splitBoundary, 0.3, accuracy: 1e-9)
+    }
+
+    /// #468: the tray's TURN chip holds the live picture over the body's orientation report and
+    /// the Auto-Rotate Feed switch; Auto gives the picture back to the camera.
+    func testTheTurnChipHoldsTheLiveFeedRotation() {
+        let model = NativeAppModel(assist: .restore(storage: defaults))
+        let stored = model.operatorSession.feedRotation
+        defer { model.operatorSession.feedRotation = stored }
+        XCTAssertTrue(model.operatorSession.offersFeedRotationSwitch)
+        model.operatorSession.feedRotation = .auto
+        model.liveFeedRotation = .portraitGripUp
+        XCTAssertEqual(
+            model.displayedFeedRotation,
+            PTPLiveViewRotation.portraitGripUp.displayed(
+                autoRotateEnabled: model.preferences.autoRotateFeedEnabled))
+        model.operatorSession.feedRotation = .upsideDown
+        XCTAssertEqual(model.displayedFeedRotation, .upsideDown, "FLIP for an inverted rig")
+        model.operatorSession.feedRotation = .clockwise
+        model.liveFeedRotation = .landscape
+        XCTAssertEqual(model.displayedFeedRotation, .portraitGripDown)
+        XCTAssertTrue(model.displayedFeedRotation.isVertical)
     }
 
     /// Nikon's own assist entries are typed declarations on the shared list (EV and PLAY for
@@ -562,7 +777,7 @@ final class NikonAssistsTests: XCTestCase {
             ]),
             forKey: NikonAssistState.legacyConfigurationKey)
         let state = relaunch()
-        XCTAssertTrue(state.liveTools.isEmpty)
+        XCTAssertEqual(state.liveTools, [.lut], "an unreadable list is no saved choice")
         // Unreadable values fall back to Z's own defaults (ZAA-227, ZAA-228), as on Android.
         XCTAssertEqual(state.zebraHighlightIRE, 100)
         XCTAssertEqual(state.zebraHighlightColor, .white)

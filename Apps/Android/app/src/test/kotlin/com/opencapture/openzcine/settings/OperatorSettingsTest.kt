@@ -1,5 +1,6 @@
 package com.opencapture.openzcine.settings
 
+import com.opencapture.opencine.nikon.TouchFocusStyle
 import com.opencapture.monitorui.MonitorLevelStyle
 import com.opencapture.opencine.appkit.MonitorDisplayChrome
 import com.opencapture.opencine.appkit.MonitorDisplayMode
@@ -24,6 +25,10 @@ class OperatorSettingsTest {
         assertTrue(settings.autoRotateFeedEnabled.value)
         // The focus dial is opt-in on a fresh install, in video and photo mode alike.
         assertFalse(settings.mfDriveScrubEnabled.value)
+        // Focus pull is opt-in too: on, it takes the focus dial's place.
+        assertFalse(settings.focusPullEnabled.value)
+        // Auto USB Connect is opt-in on a fresh install: plugging in a camera only lists it.
+        assertFalse(settings.autoUsbConnectEnabled.value)
         assertEquals(MonitorLevelStyle.HORIZON, settings.levelStyle)
         assertEquals(LiveViewStreamPreset.QUALITY, settings.streamPreset)
         assertEquals(LiveViewQualityBias.BALANCED, settings.qualityBias)
@@ -35,10 +40,26 @@ class OperatorSettingsTest {
         OperatorSettings(store).apply {
             hapticsEnabled.toggle()
             mfDriveScrubEnabled.toggle()
+            focusPullEnabled.toggle()
         }
         val reloaded = OperatorSettings(store)
         assertEquals(false, reloaded.hapticsEnabled.value)
         assertEquals(true, reloaded.mfDriveScrubEnabled.value)
+        assertEquals(true, reloaded.focusPullEnabled.value)
+    }
+
+    @Test
+    fun `the Auto USB Connect choice writes the setting through`() {
+        val settings = OperatorSettings(store)
+        var haptics = 0
+        val choice = autoUsbConnectChoice(settings.autoUsbConnectEnabled, "Auto USB Connect", "help", "Off", "On") { haptics++ }
+        assertEquals("false", choice.selection)
+        assertEquals(listOf("Off", "On"), choice.choices.map { it.title })
+        choice.select("true")
+        assertTrue(OperatorSettings(store).autoUsbConnectEnabled.value)
+        assertEquals(1, haptics)
+        choice.select("true")
+        assertEquals(1, haptics, "picking the current value is no change")
     }
 
     @Test
@@ -107,6 +128,16 @@ class OperatorSettingsTest {
         assertFalse(restored.shouldKeepScreenAwake(monitorPresented = true))
         assertFalse(restored.shouldKeepScreenAwake(monitorPresented = false))
         assertFalse(restored.autoRotateFeedEnabled.value)
+    }
+
+    @Test
+    fun `touch focus style defaults to auto, persists, and ignores a malformed value`() {
+        assertEquals(TouchFocusStyle.AUTO, OperatorSettings(store).touchFocusStyle)
+        OperatorSettings(store).touchFocusStyle = TouchFocusStyle.CINEMATIC
+        assertEquals(TouchFocusStyle.CINEMATIC, OperatorSettings(store).touchFocusStyle)
+
+        store.edit().putString("controls.touchFocusStyle.v1", "RACK").apply()
+        assertEquals(TouchFocusStyle.AUTO, OperatorSettings(store).touchFocusStyle)
     }
 
     @Test
