@@ -152,6 +152,8 @@
     <string name="conn_pairing_detail">Confirm the pairing request on %1$s.</string>
     <string name="conn_confirm_title">Confirm on camera</string>
     <string name="conn_confirm_detail">Tap “Confirm” on %1$s. It will restart its Wi‑Fi, and we\'ll reconnect automatically.</string>
+    <!-- #444: the app accepts the pairing itself, so the body's Confirm is the real gate; the code lets the operator check the request is this phone's. -->
+    <string name="conn_confirm_code_detail">Check that %1$s shows code %2$s, then tap “Confirm” there. It will restart its Wi‑Fi, and we\'ll reconnect automatically.</string>
     <string name="conn_reconnecting_detail">Waiting for %1$s to come back online.</string>
     <string name="conn_connected_title">Connected</string>
     <string name="conn_connected_detail">%1$s is ready.</string>

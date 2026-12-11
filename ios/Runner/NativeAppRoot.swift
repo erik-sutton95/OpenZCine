@@ -987,6 +987,12 @@ final class NativeAppModel {
     /// written ONLY by the connect machinery — unlike `connectionMessage`, which the discovery loop
     /// overwrites — so the progress sheet can show real progress instead of a frozen "Connecting".
     var connectionStageDetail = ""
+    /// The code the current attempt's pairing challenge carried (#444). The app accepts the
+    /// request itself, so the body's Confirm is the real gate; the pairing steps show the code so
+    /// the operator can check that the request on the camera is this phone's. It outlives the
+    /// pairing session's teardown into the confirm-and-rejoin wait; the next attempt or a cancel
+    /// clears it.
+    private(set) var connectionPairingCode: String?
     /// The body wake (`NikonBodyWake`) is waiting for a dozing camera to answer: the sheet shows
     /// the waiting step instead of a handshake that is not running yet (hardware pass 2026-10-25).
     private(set) var isAwaitingBodyWake = false
@@ -3293,6 +3299,17 @@ final class NativeAppModel {
         StartupConnectionCopy.friendly(connectionMessage, path: connectionProgressPathKind)
     }
 
+    /// The pairing steps' line naming the camera's code (#444), or `nil` off those steps or when
+    /// the challenge carried no code. It beats the live stage line, which only says "Pairing".
+    func pairingCodeDetail(for phase: CameraConnectionPhase) -> String? {
+        guard phase == .pairing || phase == .confirmOnCamera,
+            let code = connectionPairingCode, !code.isEmpty
+        else { return nil }
+        let name = connectionProgressDeviceName.isEmpty ? "the camera" : connectionProgressDeviceName
+        return ConnectionProgressCopy.statusDetail(
+            phase: phase, deviceName: name, friendlyError: nil, pairingCode: code)
+    }
+
     /// Active sheet phase derived from connection flags and explicit phase updates.
     var resolvedConnectionPhase: CameraConnectionPhase {
         ConnectionProgressCopy.resolvePhase(
@@ -4006,6 +4023,7 @@ final class NativeAppModel {
         guard isConnectionProgressPresented else { return }
         // Cancel is the operator giving up — disarm the paired-reconnect watcher too, or the
         // background discovery loop keeps re-launching connects they just cancelled.
+        connectionPairingCode = nil
         pendingPairedReconnectHost = nil
         pendingPairedReconnectSSID = nil
         lastPairedRejoinAttemptAt = nil
@@ -4404,6 +4422,7 @@ final class NativeAppModel {
                 // operator-initiated connect starts from an empty monitor.
                 if !preservingMonitorSurface { liveFrameImage = nil }
                 acceptedPairingForCurrentAttempt = false
+                connectionPairingCode = nil
                 establishmentDiagnostic.withLock { $0 = "" }
                 connectionMessage = startupConnectionMessage(for: strategy, host: host)
                 logConnection(
@@ -7468,6 +7487,7 @@ final class NativeAppModel {
     /// the success/catch path saves the camera and reconnects with the new profile.
     private func autoAcceptPairing(_ challenge: PTPIPPairingChallenge) -> Bool {
         acceptedPairingForCurrentAttempt = true
+        connectionPairingCode = challenge.pin
         adoptPairingChallengeName(challenge)
         connectionPhase = .pairing
         connectionMessage =
