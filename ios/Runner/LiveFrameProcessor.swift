@@ -192,9 +192,11 @@ struct FalseColorSettings: Equatable, Sendable {
 
 struct PeakingSettings: Equatable, Sendable {
     var color: Peaking.Color = .red  // reads clearly over almost any scene
-    /// The operator-facing step. The detector constants behind it live in shared core
-    /// (`Peaking.Sensitivity`), which is also what the Android shells resolve.
-    var sensitivity: Peaking.Sensitivity = .medium
+    /// The operator's 0 to 100% setting. The detector constants behind it live in shared core
+    /// (`MonitorPeakingSensitivityScale`), which is also what the Android shells resolve.
+    var sensitivityPercent: Int = MonitorPeakingSensitivityScale.defaultPercent
+    /// Greys the picture under the marks while peaking is on (`MonitorPeakingOptions`).
+    var monoBackground = false
     /// Multiplies the sensitivity's noise gate, in the gate's own (squared) domain.
     ///
     /// The RATIO the detector thresholds is near-invariant to the camera's encoding, but the gate is
@@ -202,6 +204,29 @@ struct PeakingSettings: Equatable, Sendable {
     /// a step keeps meaning the same thing on the photography feed, which is display-referred, as it
     /// does on the log video feed the gates were calibrated against.
     var gateScale: Double = 1
+
+    init(
+        color: Peaking.Color = .red,
+        sensitivityPercent: Int = MonitorPeakingSensitivityScale.defaultPercent,
+        monoBackground: Bool = false, gateScale: Double = 1
+    ) {
+        self.color = color
+        self.sensitivityPercent = MonitorPeakingSensitivityScale.clamp(sensitivityPercent)
+        self.monoBackground = monoBackground
+        self.gateScale = gateScale
+    }
+
+    /// One of the calibrated steps the parity fixtures are named after.
+    init(color: Peaking.Color = .red, sensitivity: Peaking.Sensitivity, gateScale: Double = 1) {
+        self.init(color: color, sensitivityPercent: sensitivity.percent, gateScale: gateScale)
+    }
+
+    var detectorSensitivity: MonitorPeakingSensitivity {
+        MonitorPeakingSensitivity(
+            ratioThreshold: MonitorPeakingSensitivityScale.ratioThreshold(
+                percent: sensitivityPercent),
+            noiseGate: MonitorPeakingSensitivityScale.noiseGate(percent: sensitivityPercent))
+    }
 }
 
 struct ZebraSettings: Equatable, Sendable {
@@ -291,7 +316,8 @@ extension NativeAppModel {
             peaking: visible.contains(.peaking)
                 ? PeakingSettings(
                     color: assist.peakingColor,
-                    sensitivity: assist.peakingSensitivity,
+                    sensitivityPercent: assist.peakingSensitivityPercent,
+                    monoBackground: assist.peakingMonoBackground,
                     // The photography feed is a display-referred preview, so its gradients run
                     // larger than the log video feed the gates were calibrated on. Shared core
                     // owns the squaring, so both shells resolve the same number.
@@ -568,10 +594,8 @@ final class LiveFrameProcessor {
             _ = ImageEffectsCompositor.fusedPeakingAvailable
             return MonitorPeakingOverlay(
                 color: MonitorRGB($0.color.rgb),
-                sensitivity: MonitorPeakingSensitivity(
-                    ratioThreshold: $0.sensitivity.ratioThreshold,
-                    noiseGate: $0.sensitivity.noiseGate), gateScale: $0.gateScale,
-                fusedWindowPolicy: .admittedKernel)
+                sensitivity: $0.detectorSensitivity, gateScale: $0.gateScale,
+                fusedWindowPolicy: .admittedKernel, monoBackground: $0.monoBackground)
         }
         graph.zebra = effects.zebra.map { ImageEffectsCompositor.resolvedZebra(settings: $0) }
         return graph

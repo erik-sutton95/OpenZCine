@@ -38,6 +38,11 @@ enum LiveDesign {
     static var info: Color {
         MonitorTheme.edrSRGB(red: 0.10, green: 0.58, blue: 0.98, gain: MonitorTheme.hdrGain)
     }
+    /// The Yellow peaking swatch: the detector's own paint (`MonitorPeakingColor.yellow`).
+    static var peakingYellow: Color {
+        MonitorTheme.edrSRGB(
+            red: 1, green: 214.0 / 255, blue: 10.0 / 255, gain: MonitorTheme.hdrGain)
+    }
 
     /// Standard height for the bottom control bars (assist toolbar + value strip).
     static let controlHeight: CGFloat = 58
