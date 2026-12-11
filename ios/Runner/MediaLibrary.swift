@@ -202,13 +202,17 @@ struct MediaClip: Codable, Equatable, Identifiable, Sendable {
     var sourcePixelHeight: UInt32? = nil
     /// On-card R3D filename paired with this proxy by stem (nil when unlinked).
     var linkedR3DFilename: String? = nil
+    /// The local heart, the Favorites tab's one signal. A phone-side flag, as on Android, Pocket
+    /// and Insta: toggling it never writes the camera rating. A confirmed star write sets it
+    /// (`stars >= 1`), so shots starred during a shoot land under Favorites; the RAW+JPEG pair is
+    /// one card, so the flag lives on the JPEG row the grid renders.
     var isFavorite: Bool = false
     /// EXIF orientation (1–8) of the full still, learned from the full file's header. Camera
     /// thumbnails arrive tagged with it already; grid/filmstrip decodes use this as the fallback
     /// for a thumbnail that carries none. Additive/Codable — nil until resolved.
     var exifOrientation: Int? = nil
-    /// Cached camera star rating (0–5), mirrored from the body on every rating write so the
-    /// Favorites filter agrees with the shots starred during a shoot. Additive/Codable —
+    /// Cached camera star rating (0 to 5), mirrored from the body on every rating read and write.
+    /// Only the star control changes it; the heart leaves it alone. Additive/Codable:
     /// decodes nil on index rows written before this field existed. Camera is source of truth.
     var starRating: Int? = nil
     var frameioStatus: FrameioStatus = .notUploaded
@@ -312,13 +316,6 @@ extension MediaClip {
     /// places already special-cased it, and every Nikon HEIF went unlisted as a result.
     var isRawPhoto: Bool {
         MediaClipFilename.formatChip(for: filename) == .nef
-    }
-
-    /// Favorited for the Media page: the local heart OR any camera star (≥1). Rating writes
-    /// (viewer + instant playback) mirror the body's star into `starRating`, so a shot starred
-    /// during the shoot lands under the Favorites tab without a per-cell camera round-trip.
-    var isFavorited: Bool {
-        isFavorite || (starRating ?? 0) >= 1
     }
 
     /// Width over height as the grid shows it: the listed pixel size, turned for a still whose
