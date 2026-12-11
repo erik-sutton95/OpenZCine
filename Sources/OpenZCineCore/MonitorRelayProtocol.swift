@@ -12,6 +12,7 @@ public typealias MonitorRelayState = NikonMonitorRelayState
 public typealias MonitorRelayFrameMetadata = NikonMonitorRelayFrameMetadata
 public typealias MonitorRelayCommand = NikonMonitorRelayCommand
 public typealias MonitorRelayControlToken = NikonMonitorRelayControlToken
+public typealias MonitorRelayLook = NikonMonitorRelayLook
 public typealias RelayControlLease = RelayParkedControlLease
 
 /// The deployed wire's only runtime adapter: immutable profile facts and typed frame projection.
@@ -30,7 +31,9 @@ public struct DeployedMonitorRelayCodec: RelayWireCodec {
         presenceTCPPort: MonitorRelayProtocol.presenceTCPPort,
         jpegCodec: MonitorRelayProtocol.FrameCodec.jpeg,
         hevcCodec: MonitorRelayProtocol.FrameCodec.hevc,
-        acceptsPeerCodecDeclaration: true)
+        acceptsPeerCodecDeclaration: true,
+        messageKinds: MonitorRelayProtocol.messageKinds,
+        revision: MonitorRelayProtocol.revision)
 
     public init() {}
 

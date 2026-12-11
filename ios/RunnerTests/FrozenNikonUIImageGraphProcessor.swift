@@ -194,6 +194,8 @@ final class FrozenNikonUIImageGraphProcessor {
         case .builtIn(let look): return look.cube()
         case .stored(let category, let fileName):
             return fileStore.cube(category: category, fileName: fileName)
+        case .sharedByHost(_, let generation):
+            return HostSharedLUTStore.shared.cube(generation: generation)
         }
     }
 }

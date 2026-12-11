@@ -168,6 +168,8 @@ internal fun OperatorSettingsScreen(
     onRelayShareToggle: ((Boolean) -> Unit)? = null,
     /** Watch-session state, for the Link tab's "Held By" readout (iOS `linkRows`). */
     relayWatchUi: RelayWatchUiState? = null,
+    /** A watcher's view of the broadcaster's look, for the Look rows; null on an owning device. */
+    relayHostLook: com.opencapture.openzcine.relay.RelayHostLook? = null,
     accountModel: MonitorSettingsAccountModel? = null,
     accountCurrent: (() -> Boolean)? = null,
     /** The saved setups, for the Link tab's Your cameras card. */
@@ -186,6 +188,7 @@ internal fun OperatorSettingsScreen(
     val cameraInput =
         remember(
             cameraProperties?.codec,
+            cameraProperties?.movieTone,
             cameraProperties?.iso,
             cameraProperties?.baseIso,
             cameraProperties?.captureSelector,
@@ -193,6 +196,7 @@ internal fun OperatorSettingsScreen(
         ) {
             ExposureAssistCameraInput(
                 codec = cameraProperties?.codec,
+                movieTone = cameraProperties?.movieTone,
                 iso = cameraProperties?.iso,
                 baseIso = cameraProperties?.baseIso,
                 // Match the live monitor: while the photo selector is active the zebra
@@ -307,7 +311,12 @@ internal fun OperatorSettingsScreen(
                 else -> relayWatchUi.controlHolderName ?: stringResource(R.string.settings_control_broadcaster)
             }) else null,
         processingTitle = stringResource(R.string.settings_processing),
-        processing = listOf(
+        processingChoices = if (session is RelayCameraSession) listOf(relayLookChoice(settings, emitHaptic)) else emptyList(),
+        processing = listOfNotNull(
+            relayHostLook?.takeIf { session is RelayCameraSession }?.let { host ->
+                MonitorSettingsReadoutSource(stringResource(R.string.relay_host_look),
+                    stringResource(R.string.help_relay_host_look), relayHostLookLabel(host))
+            },
             MonitorSettingsReadoutSource(stringResource(R.string.settings_feed_upscaler),
                 stringResource(R.string.help_link_feed_upscaler), stringResource(R.string.settings_coming_soon)),
             MonitorSettingsReadoutSource(stringResource(R.string.settings_feed_noise_reduction),
@@ -357,6 +366,35 @@ internal fun OperatorSettingsScreen(
     remember(operatorSession, initialTab) { initialTab?.also { operatorSession.settingsTab = it } }
     MonitorOperatorSettingsScreen(configuration, assistSections, display, operatorSession, cacheOwner)
 }
+
+/** The watcher's Look choice (iOS `picture.relayLook`), stored as the shared choice's value. */
+@Composable
+private fun relayLookChoice(settings: OperatorSettings, feedback: () -> Unit): MonitorSettingsChoiceSource {
+    val labels = mapOf(
+        com.opencapture.opencine.relay.RelayViewerLookChoice.FOLLOW_HOST to stringResource(R.string.relay_look_follow_host),
+        com.opencapture.opencine.relay.RelayViewerLookChoice.OFF to stringResource(R.string.relay_look_off),
+        com.opencapture.opencine.relay.RelayViewerLookChoice.OWN to stringResource(R.string.relay_look_this_device),
+    )
+    val current = com.opencapture.opencine.relay.RelayViewerLookChoice.fromStored(settings.relayViewerLook.value)
+    return MonitorSettingsChoiceSource(stringResource(R.string.relay_look), stringResource(R.string.help_relay_look),
+        com.opencapture.opencine.relay.RelayViewerLookChoice.entries.map { MonitorDisplayChoice(it.storedValue, labels.getValue(it)) },
+        current.storedValue, select = { id ->
+            if (com.opencapture.opencine.relay.RelayViewerLookChoice.entries.any { it.storedValue == id }) {
+                settings.relayViewerLook.value = id; feedback()
+            }
+        })
+}
+
+@Composable
+private fun relayHostLookLabel(host: com.opencapture.openzcine.relay.RelayHostLook): String =
+    when (val status = com.opencapture.openzcine.relay.RelayHostLookStatus.of(host)) {
+        com.opencapture.openzcine.relay.RelayHostLookStatus.Older -> stringResource(R.string.relay_host_look_older)
+        com.opencapture.openzcine.relay.RelayHostLookStatus.Waiting -> stringResource(R.string.relay_host_look_waiting)
+        com.opencapture.openzcine.relay.RelayHostLookStatus.Off -> stringResource(R.string.relay_host_look_off)
+        is com.opencapture.openzcine.relay.RelayHostLookStatus.Showing -> status.name
+        is com.opencapture.openzcine.relay.RelayHostLookStatus.Unusable ->
+            stringResource(R.string.relay_host_look_unusable, status.name)
+    }
 
 /** Actual broadcast service observations and admitted native actions. */
 @Composable

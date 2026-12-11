@@ -40,7 +40,9 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -134,6 +136,7 @@ import com.opencapture.monitorui.MonitorStatusPresentation
 import com.opencapture.monitorui.MonitorStorageReadoutFormat
 import com.opencapture.openzcine.bridge.AndroidLinkHealthMonitor
 import com.opencapture.openzcine.bridge.AndroidLiveViewController
+import com.opencapture.opencine.nikon.NikonHiResZoom
 import com.opencapture.opencine.nikon.NikonBodyCaptureFilter
 import com.opencapture.opencine.nikon.NikonBodyCaptureSync
 import com.opencapture.opencine.nikon.NikonOpenCineSession
@@ -143,12 +146,16 @@ import com.opencapture.opencine.nikon.SwiftCoreCameraSession
 import com.opencapture.openzcine.bridge.SwiftLiveViewPolicyInput
 import com.opencapture.opencine.nikon.SwiftLiveViewPreviewState
 import com.opencapture.opencine.nikon.CameraControl
+import com.opencapture.opencine.nikon.NikonFocusPunch
 import com.opencapture.opencine.nikon.CameraControlException
+import com.opencapture.opencine.nikon.NikonRemoteModeText
 import com.opencapture.opencine.nikon.CameraPropertySnapshot
 import com.opencapture.opencine.nikon.CameraSessionEvent
 import com.opencapture.openzcine.diagnostics.AndroidDiagnosticEvent
 import com.opencapture.opencine.nikon.CameraFocusException
 import com.opencapture.opencine.nikon.CameraFocusPoint
+import com.opencapture.opencine.nikon.NikonFocusPullDriver
+import com.opencapture.opencine.nikon.NikonFocusPullRoute
 import com.opencapture.opencine.nikon.CameraPropertyRefreshFailure
 import com.opencapture.opencine.nikon.CameraPropertyRefreshStatus
 import com.opencapture.opencine.nikon.CameraRecordingException
@@ -164,6 +171,7 @@ import com.opencapture.opencine.nikon.LiveFrameSource
 import com.opencapture.openzcine.core.MonitorDataAvailability
 import com.opencapture.opencine.nikonwire.MonitorRelayWire
 import com.opencapture.openzcine.lut.AndroidLutLibrary
+import com.opencapture.openzcine.lut.StoredLutCategory
 import com.opencapture.opencine.appkit.MonitorRemoteShutter
 import com.opencapture.opencine.appkit.MonitorRemoteShutterCommand
 import com.opencapture.opencine.appkit.monitorRemoteShutterShouldArm
@@ -315,6 +323,13 @@ internal fun MonitorScreen(
      * retention preview seeds as if a camera reported them.
      */
     relayedState: MonitorRelayWire.State? = null,
+    /**
+     * A relay watcher's grade: maps this device's own live LUT to the one the picture renders
+     * (the broadcaster's look under Follow Host, none under Off). Null on an owning monitor.
+     */
+    relayViewerLut: ((FeedLutSelection?) -> FeedLutSelection?)? = null,
+    /** An owning monitor's rendered LUT (null when the LUT tool is off), for the relay host to share. */
+    onLiveLutChanged: (suspend (FeedLutSelection?) -> Unit)? = null,
     onOpenSettings: () -> Unit = {},
     onOpenMedia: () -> Unit = {},
     /** Leaves the held frame for the saved-camera home after a session drop. */
@@ -369,9 +384,21 @@ internal fun MonitorScreen(
     val instantReviewState by instantReview.review.collectAsState()
     // MF focus-by-wire drive (on-feed vertical strip beside the system rail).
     val mfDrive = remember(session) { MFDriveController(session) }
+    // Focus pull between AF points (#437): marks, the Focus Panel and the pull, for this session.
+    val focusPull = remember(session) { FocusPullHost() }
+    val focusPullDriver = remember(session) {
+        NikonFocusPullDriver.forSession(session) { android.os.SystemClock.elapsedRealtime() / 1000.0 }
+    }
+    DisposableEffect(focusPull) { onDispose { focusPull.stop() } }
+    val focusPullEnabled = operatorSettings.focusPullEnabled.value
+    LaunchedEffect(focusPull, focusPullEnabled) { if (!focusPullEnabled) focusPull.disable() }
     val mfDriveAtEnd by mfDrive.atEnd.collectAsState()
     val mfDriveNetPulses by mfDrive.netPulses.collectAsState()
     val mfDriveDialFraction by mfDrive.dialFraction.collectAsState()
+    // Power zoom W / T for a PZ lens (iOS `startPowerZoom` / `stopPowerZoom`).
+    val powerZoom = remember(session) { PowerZoomController(session) }
+    val powerZoomHeld by powerZoom.held.collectAsState()
+    val powerZoomSpeed by powerZoom.speed.collectAsState()
     val propertyRefreshStatus by session.propertyRefreshStatus.collectAsState()
     // Hold live view until the full post-connect property burst finishes so
     // AF mode / lens / subject / audio land in ~1–3 s instead of ~30 s of
@@ -391,6 +418,7 @@ internal fun MonitorScreen(
     val exposureAssistCameraInput =
         remember(
             cameraProperties.codec,
+            cameraProperties.movieTone,
             cameraProperties.iso,
             cameraProperties.baseIso,
             cameraProperties.captureSelector,
@@ -398,6 +426,7 @@ internal fun MonitorScreen(
         ) {
             ExposureAssistCameraInput(
                 codec = cameraProperties.codec,
+                movieTone = cameraProperties.movieTone,
                 iso = cameraProperties.iso,
                 baseIso = cameraProperties.baseIso,
                 // Photography live view is a display-referred stills preview, so the
@@ -411,7 +440,20 @@ internal fun MonitorScreen(
                     },
             )
         }
+    // A following LUT (#426) reads the active codec's tone, the codec and RED's default preset,
+    // which it prepares before it is drawn, as a pick from the picker is.
+    val storedLutEntries = lutLibrary?.entries?.collectAsState()?.value.orEmpty()
+    val redDefaultLut = remember(storedLutEntries) {
+        defaultRedLutEntry(storedLutEntries.filter { it.selection.category == StoredLutCategory.RED })?.selection
+    }
+    LaunchedEffect(cameraProperties.movieTone, cameraProperties.codec, redDefaultLut) {
+        assists.updateRecording(RecordingLutSource(cameraProperties.movieTone, cameraProperties.codec, redDefaultLut))
+    }
+    LaunchedEffect(assists.followsRecording, redDefaultLut, lutLibrary) {
+        if (assists.followsRecording && redDefaultLut != null) lutLibrary?.prepare(redDefaultLut)
+    }
     val thermalTier = rememberAndroidThermalTier()
+    val powerSave = rememberAndroidPowerSave()
     val actualLinkHealth = linkHealth ?: remember(session) { AndroidLinkHealthMonitor() }
     val swiftLiveFrameSource =
         (session as? SwiftCoreCameraSession)?.liveFrames as? SwiftCoreLiveFrameSource
@@ -428,6 +470,8 @@ internal fun MonitorScreen(
     // "No camera" over a loop that never stops (#253/#254).
     var sessionRecoveryState by
         remember(session) { mutableStateOf<SessionRecoveryUi>(SessionRecoveryUi.Idle) }
+    // #429: the camera was rolling at the drop, or refused the reconnect because it records.
+    var sessionRecoveryCameraRecording by remember(session) { mutableStateOf(false) }
     var sessionRecoveryRetryTicket by remember(session) { mutableIntStateOf(0) }
     // Recovery ends on a fresh camera frame the monitor presents, never on a returned control
     // session alone (A6-02). The frame and present paths below stamp it.
@@ -435,10 +479,13 @@ internal fun MonitorScreen(
     // The session is Disconnected while recovering, so the affordance needs the name from before
     // the drop rather than the live identity.
     var lastConnectedCameraName by remember(session) { mutableStateOf("") }
+    // Remote Mode the operator accepted. The camera holds it for this connection only, so a
+    // drop returns the body to PC camera mode and its dials.
+    var remoteModeHeld by remember(session) { mutableStateOf(false) }
     LaunchedEffect(sessionState) {
         (sessionState as? CameraSessionState.Connected)?.let {
             lastConnectedCameraName = it.identity.name
-        }
+        } ?: run { remoteModeHeld = false }
     }
     MonitorSessionRecoveryEffect(
         session,
@@ -447,6 +494,7 @@ internal fun MonitorScreen(
         retryTicket = sessionRecoveryRetryTicket,
         currentCameraHolder = currentCameraHolder,
         onRecoveryState = { sessionRecoveryState = it },
+        onCameraRecording = { sessionRecoveryCameraRecording = it },
     )
 
     // The display owner is the shared session's. Command (DISP 3) is a camera-control dashboard: a
@@ -495,6 +543,24 @@ internal fun MonitorScreen(
         recordingState == CameraRecordingState.STARTING ||
             recordingState == CameraRecordingState.RECORDING
     val previewPolicyRecording = previewPolicyRecordingActive(recordingState)
+    // The operator's tap focus style rides every changeAfArea the session sends (#436).
+    val touchFocusStyle = operatorSettings.touchFocusStyle
+    LaunchedEffect(session, touchFocusStyle) { session.setTouchFocusStyle(touchFocusStyle) }
+    // Why the camera will not record (OpenCine #431): a refused start names the reason the core
+    // read at once, a lasting reason is announced when it appears, and a take the camera stopped
+    // says why.
+    DisposableEffect(session, commonControl) {
+        val fallback = commonControl.noteFor
+        commonControl.noteFor = { stage, label -> MonitorRecordNotices.note(stage, label, session.recordRefusal, fallback) }
+        onDispose { commonControl.noteFor = fallback }
+    }
+    val announcedRecordBlock = MonitorRecordNotices.announced(cameraProperties, recording)
+    LaunchedEffect(announcedRecordBlock) { announcedRecordBlock?.let { commonControl.onNote(it.notice) } }
+    LaunchedEffect(session) {
+        session.events.collect { event ->
+            if (event is CameraSessionEvent.RecordingInterrupted) commonControl.onNote(event.interruption.notice)
+        }
+    }
     // The Android shell stores operator intent only. Swift resolves that
     // intent against the portable stream/thermal policy, then the active
     // source restarts just its preview pump when the approved request moves.
@@ -591,6 +657,8 @@ internal fun MonitorScreen(
         }
     }
     var commandControlFeedback by remember { mutableStateOf<CommandControlFeedback?>(null) }
+    // A greyed tile's reason or a dial refusal, with the Remote Mode offer (iOS `remoteModeOffer`).
+    var commandExplanation by remember { mutableStateOf<CommandExplanation?>(null) }
     /**
      * Native control writes through the Core latest-wins queue (iOS write-queue coalesce): the drum lands
      * optimistically, an in-flight write never blocks it, and only the last label per control goes out.
@@ -611,11 +679,23 @@ internal fun MonitorScreen(
                     cameraPropertyConfirmsSelection(session.cameraProperties.value, control, label)
             },
             refused = { selection, error ->
-                commandControlFeedback = CommandControlFeedback(
-                    appContext.getString(R.string.control_error, selection.request.title,
-                        error.message ?: appContext.getString(R.string.control_change_rejected)),
-                    isError = true,
-                )
+                val control = selection.request.control
+                if (control == CameraControl.HI_RES_ZOOM) {
+                    // The HI-RES switch has no open picker to carry the reason.
+                    commonControl.onNote(NikonHiResZoom.REFUSED_REASON)
+                } else {
+                    // With Hi-Res Zoom on the body holds the AF-area mode and electronic VR; say why.
+                    val locked = NikonHiResZoom.lockedReason(control, session.cameraProperties.value.hiResZoom)
+                    // Otherwise a setting the body keeps on its dial explains itself and offers Remote Mode.
+                    if (locked == null) {
+                        commandDialRefusalExplanation(selection.request.title, error)?.let { commandExplanation = it }
+                    }
+                    commandControlFeedback = CommandControlFeedback(
+                        appContext.getString(R.string.control_error, selection.request.title,
+                            locked ?: error.message ?: appContext.getString(R.string.control_change_rejected)),
+                        isError = true,
+                    )
+                }
             },
         )
     }
@@ -641,6 +721,7 @@ internal fun MonitorScreen(
             commandTileOrder,
             recording,
             stringResolver,
+            remoteModeHeld,
         ) {
             commandDashboardPresentation(
                 snapshot = shownCameraProperties,
@@ -649,6 +730,7 @@ internal fun MonitorScreen(
                 tileOrder = commandTileOrder,
                 strings = stringResolver,
                 recording = recording,
+                remoteModeHeld = remoteModeHeld,
             )
         }
     val captureSettings =
@@ -658,6 +740,14 @@ internal fun MonitorScreen(
             effectiveShutterLocked,
             cameraProperties.isoAuto,
             cameraProperties.exposureMode,
+            cameraProperties.movieAfSpeed,
+            cameraProperties.movieAfTrackingSensitivity,
+            recording,
+            cameraProperties.controlCapabilities,
+            shownCameraProperties.focusPunch,
+            recording,
+            cameraProperties.controlCapabilities.isoValues,
+            sessionState,
             relayedState,
         ) {
             monitorCaptureSettings(
@@ -666,6 +756,19 @@ internal fun MonitorScreen(
                 shutterLockedOnCamera = effectiveShutterLocked,
                 isoAuto = cameraProperties.isoAuto,
                 exposureMode = cameraProperties.exposureMode,
+                movieAutofocus =
+                    MovieAutofocusTabs(
+                        speed = cameraProperties.movieAfSpeed,
+                        trackingSensitivity = cameraProperties.movieAfTrackingSensitivity,
+                        recording = recording,
+                    ),
+                focusPunchOptions = cameraProperties.controlCapabilities.options(CameraControl.FOCUS_PUNCH),
+                focusPunch = shownCameraProperties.focusPunch,
+                recording = recording,
+                isoOptions = cameraProperties.controlCapabilities.options(CameraControl.ISO),
+                cameraName =
+                    (sessionState as? CameraSessionState.Connected)?.identity
+                        ?.let { it.model.ifBlank { it.name } },
             ).let { settings ->
                 // A watcher's strip shows the broadcaster's values (iOS `applyRelayState`);
                 // no local session ever fills these cells.
@@ -946,6 +1049,7 @@ internal fun MonitorScreen(
     stillCapture.onFailure = { message -> commonControl.onNote(message) }
     // A sustained refusal (retries exhausted) explains itself once per run — the
     // strip stays up so the next gesture tries again.
+    powerZoom.onRefused = { message -> commonControl.onNote(message) }
     mfDrive.onRefusalExhausted = { message ->
         onDriveDiagnostic(AndroidDiagnosticEvent.MF_DRIVE_REFUSED)
         commonControl.onNote(message)
@@ -1267,8 +1371,11 @@ internal fun MonitorScreen(
         // timecode hardware pin it to zero forever, and that is exactly the signal that hides the readout
         // instead of parking a frozen 00:00:00:00 on set. The same collector latches it, only on a change.
         var cameraReportsTimecode by remember { mutableStateOf(false) }
+        // The tray's TURN chip (shared rotation override) holds a turn over the body's report and
+        // Auto-Rotate Feed; the feed, its gestures and the AF boxes all turn with it.
         val displayedFeedRotation =
-            liveFeedRotation.displayed(autoRotateEnabled = operatorSettings.autoRotateFeedEnabled.value)
+            liveFeedRotation.displayed(autoRotateEnabled = operatorSettings.autoRotateFeedEnabled.value,
+                override = operatorSession.feedRotation)
         val isVerticalFeed = displayedFeedRotation.isVertical
         // Fit or fill is a cinema choice: a stills body lays out its whole image area (a centre crop of a
         // still makes no sense) and the dashboard has no picture to fill. Offering no choice there also
@@ -1277,7 +1384,8 @@ internal fun MonitorScreen(
         // Chrome the operator switched on still hides when nothing can fill it (iOS `sectionHasASource`).
         val codecColor = cameraProperties.codecColorChoices()
         val available = availability.monitorSections(cameraReportsTimecode, isPhotographyMode,
-            reportsColor = codecColor.showsColor, controls = commonSession.controlCapabilities(codecColor))
+            reportsColor = codecColor.showsColor, controls = commonSession.controlCapabilities(codecColor),
+            focusPull = focusPullEnabled)
         val mounted: (MonitorDisplaySection) -> Boolean = { it in available && operatorSession.mounts(it) }
         val statusBarVisible = mounted(MonitorDisplaySection.STATUS_BAR)
         val assistToolbarVisible = mounted(MonitorDisplaySection.TOOL_BAR)
@@ -1650,6 +1758,9 @@ internal fun MonitorScreen(
         val renderedEffects =
             assists.feedEffects { assists.shared.rendersLive(it, effectiveDisplayMode, isPhotographyMode) }
                 .let { if (splitComparisonMuted) it.copy(splitComparison = null) else it }
+                .let { effects -> relayViewerLut?.let { effects.copy(lut = it(effects.lut)) } ?: effects }
+        val latestLutCallback by rememberUpdatedState(onLiveLutChanged)
+        LaunchedEffect(renderedEffects.lut) { latestLutCallback?.invoke(renderedEffects.lut) }
         val renderedAudioMeters =
             assists.shared.rendersLive(MonitorAssistTool.AUDIO, effectiveDisplayMode, isPhotographyMode)
         var liveAudioLevels by
@@ -1767,7 +1878,8 @@ internal fun MonitorScreen(
                 geometry = feedGestureGeometry,
                 interfaceLocked = locked || isCommand,
                 focusPointLocked = focusPointLocked,
-                focusAvailable = focusMetadataAvailable,
+                // The AF tray switch: off, the picture ignores focus taps and holds (swipes stay).
+                focusAvailable = focusMetadataAvailable && operatorSession.touchFocus,
                 commandPending = otherCameraCommandPending || focusResetPending,
                 mediaBusy = mediaOwnsCommandChannel,
             )
@@ -1789,6 +1901,21 @@ internal fun MonitorScreen(
             when (action) {
                 is FocusFeedGestureAction.SetFocusPoint -> {
                     if (!focusGestureContext.canSetFocusPoint) {
+                        return@handleFocusFeedAction
+                    }
+                    // Focus pull (#437): Add points turns taps into marks, and a running pull owns
+                    // the AF point until it ends (iOS `setFocusPoint`).
+                    if (focusPullEnabled && focusPull.running) {
+                        commonControl.onNote("Stop the focus pull to move the AF point.")
+                        return@handleFocusFeedAction
+                    }
+                    if (focusPullEnabled && focusPull.addingPoints) {
+                        val width = feedGestureGeometry?.coordinateWidth
+                        val height = feedGestureGeometry?.coordinateHeight
+                        if (width != null && height != null) {
+                            focusPull.add(action.coordinate.x.toDouble() / width,
+                                action.coordinate.y.toDouble() / height)
+                        }
                         return@handleFocusFeedAction
                     }
                     // The operator chose to AF at a point — subsequent releases resume normal
@@ -1904,7 +2031,7 @@ internal fun MonitorScreen(
         val scopes = scopesShown { assists.shared.rendersLive(it, effectiveDisplayMode, isPhotographyMode) }
         val emptyScopes = remember { MutableStateFlow(com.opencapture.opencine.media.ScopeAssistBundle.EMPTY) }
         val scopeSource = monitorFrameSource?.let { source -> rememberNikonLiveScopeBundles(scopes,
-            assists.shared, exposureAssistCameraInput, thermalTier, source) } ?: emptyScopes
+            assists.shared, exposureAssistCameraInput, thermalTier, source, powerSave) } ?: emptyScopes
         val floating = MonitorAnalysisPanelLayout(physicalViewport, geometry.scopePlacement)
         val reference = liveFeedEffectsPresentation.falseColorReference?.let { value ->
             value.referenceValues().takeIf { it.segments.isNotEmpty() }
@@ -1973,6 +2100,14 @@ internal fun MonitorScreen(
                     else assists.instantReview = !assists.instantReview }, hasOptions = tool?.nikonHasOptions == true,
                 glyph = if (tool == null) ({ tint, decoration -> MonitorIcon(MonitorIcon.IMAGE, null, decoration, tint) }) else null)
         }
+        // How the body would land focus pull marks now, and why Run is off (iOS `focusPullRoute`).
+        val focusPullRoute = NikonFocusPullRoute.resolve(
+            cameraProperties.activeFocusMode(photography = isPhotographyMode), isPhotographyMode)
+        val focusPullBlocked = focusPullUnavailable(
+            relayed = relayedState != null,
+            connectedCamera = sessionState is CameraSessionState.Connected && !isDemoSession && frameSource == null,
+            route = focusPullRoute,
+        )
         val reset = if (focusResetVisible) MonitorOperatorFocusReset(
             stringResource(when { focusResetPending -> R.string.focus_resetting
                 focusMoveRequestsInFlight > 0 -> R.string.focus_reset_moving; else -> R.string.focus_reset }),
@@ -2065,6 +2200,9 @@ internal fun MonitorScreen(
                         session.applyControl(captured.request.control, target, admission)
                         if (admission.admits(session)) session.refreshProperties()
                     } catch (error: CameraControlException) {
+                        if (admission.admits(session)) {
+                            commandDialRefusalExplanation(captured.request.title, error)?.let { commandExplanation = it }
+                        }
                         if (admission.admits(session)) commandControlFeedback = CommandControlFeedback(
                             appContext.getString(R.string.control_error, captured.request.title,
                                 error.message ?: appContext.getString(R.string.control_change_rejected)), isError = true)
@@ -2126,7 +2264,8 @@ internal fun MonitorScreen(
             },
             capture = captureInputs,
             record = MonitorOperatorRecordSource(isPhotographyMode, operatorSettings.recordConfirmationEnabled.value,
-                busy = !recordControlEnabled, openMode = null, confirmingChanged = { recordConfirmationOpen = it }),
+                busy = !recordControlEnabled, openMode = null, confirmingChanged = { recordConfirmationOpen = it },
+                blockedReason = MonitorRecordNotices.blockedReason(cameraProperties)),
             // The body's 1/6 EV exposure indicator, photography only, on the shared gauge (A1-32);
             // the level stays native (A3-25).
             exposure = if (isPhotographyMode) { { nikonExposureStops(cameraProperties) } } else null,
@@ -2189,6 +2328,24 @@ internal fun MonitorScreen(
                 else captured.capture()?.takeIf { currentReferenceReady && activeReferenceCapture === captured }
             }
         } else null
+        // The accessory beside REC. The strip and the rocker absorb taps, so both wait for every panel
+        // to close (iOS `showsMFDriveScrub … && activePanel == nil`).
+        val panelsClosed = !isClean && activeCommandControl == null && !activeCommandStabilization &&
+            activeMonitorPickerKind == null && assists.shared.configureTool == null
+        val connected = sessionState is CameraSessionState.Connected
+        // Operator preference (FOCUS popup toggle, iOS `mfDriveScrubEnabled`), default OFF; off
+        // hides the strip even in an AF focus mode. Video and photo alike.
+        val showsMfStrip = panelsClosed && operatorSettings.mfDriveScrubEnabled.value &&
+            connected && !isDemoSession &&
+            // Mirrors the shared core's `MFDriveEligibility.resolve`: no mode or MF means no dial
+            // (the lens ring owns focus in MF); AF-F mounts it inert below.
+            mfDriveEligibility(cameraProperties.activeFocusMode(photography = isPhotographyMode)) !=
+                MfDriveEligibility.UNAVAILABLE
+        // Power zoom W / T for a PZ lens and the HI-RES switch (iOS `PowerZoomRocker`). A relayed
+        // or injected picture drives nothing.
+        val notDriving = relayedState != null || frameSource != null
+        val showsZoom = panelsClosed && powerZoomVisible(cameraProperties, connected, isDemoSession, notDriving)
+        val showsHiRes = panelsClosed && hiResZoomVisible(cameraProperties, connected, isDemoSession, notDriving)
         key(session) {
             // The instant review covers the whole monitor (iOS): the floating assist palette moves
             // into this window beneath it rather than staying in its popup window above it.
@@ -2206,41 +2363,90 @@ internal fun MonitorScreen(
                         }
                         CommandDashboard(commandPresentation, isPortrait, commandControlsEnabled && accepts,
                             pendingCommandControl, openCommandControl, moveCommandTileTo,
-                            link.label, link.bars, hero)
+                            link.label, link.bars, hero,
+                            onExplain = { reason ->
+                                commandExplanation = commandTileExplanation(reason, commandPresentation.tiles.map { it.title })
+                            })
                     },
-                    focusDrive = if (
-                        // Operator preference (FOCUS popup toggle, iOS `mfDriveScrubEnabled`), default OFF; off
-                        // hides the strip even in an AF focus mode. Video and photo alike.
-                        operatorSettings.mfDriveScrubEnabled.value && !isClean &&
-                            sessionState is CameraSessionState.Connected && !isDemoSession &&
-                            // Mirrors the shared core's `MFDriveEligibility.resolve`: no mode or MF means no dial
-                            // (the lens ring owns focus in MF); AF-F mounts it inert below.
-                            mfDriveEligibility(cameraProperties.activeFocusMode(photography = isPhotographyMode)) !=
-                                MfDriveEligibility.UNAVAILABLE &&
-                            // The strip absorbs taps, so it waits for every panel to close (iOS `showsMFDriveScrub
-                            // … && activePanel == nil`).
-                            activeCommandControl == null && !activeCommandStabilization && activeMonitorPickerKind == null &&
-                            assists.shared.configureTool == null
-                    ) { accepts ->
-                        // Re-arm the relative position when the dial (re)appears.
-                        DisposableEffect(Unit) {
-                            mfDrive.resetDial()
-                            onDispose {}
+                    focusDrive = if (showsMfStrip || showsZoom || showsHiRes) { accepts ->
+                        Column(
+                            Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (showsZoom || showsHiRes) {
+                                val hiRes = cameraProperties.hiResZoom
+                                PowerZoomRocker(
+                                    showsZoom = showsZoom,
+                                    showsHiRes = showsHiRes,
+                                    held = powerZoomHeld,
+                                    speed = powerZoomSpeed,
+                                    hiResOn = NikonHiResZoom.isOn(hiRes),
+                                    recording = recording,
+                                    enabled = accepts && commandControlsEnabled,
+                                    onStart = { direction -> powerZoom.start(recordScope, direction) },
+                                    onStop = { powerZoom.stop(recordScope) },
+                                    onSpeed = powerZoom::setSpeed,
+                                    onToggleHiRes = toggle@{
+                                        NikonHiResZoom.unavailableReason(recording)?.let { reason ->
+                                            commonControl.onNote(reason)
+                                            return@toggle
+                                        }
+                                        applyCameraControl(
+                                            CommandControlRequest(
+                                                title = "Hi-Res Zoom",
+                                                control = CameraControl.HI_RES_ZOOM,
+                                                currentValue = hiRes ?: NikonHiResZoom.OFF_LABEL,
+                                                options = cameraProperties.controlCapabilities.options(
+                                                    CameraControl.HI_RES_ZOOM,
+                                                ),
+                                            ),
+                                            NikonHiResZoom.toggled(hiRes),
+                                        )
+                                    },
+                                )
+                            }
+                            if (showsMfStrip) {
+                                // Re-arm the relative position when the dial (re)appears.
+                                DisposableEffect(Unit) {
+                                    mfDrive.resetDial()
+                                    onDispose {}
+                                }
+                                // The shared admission decides whether the lens may move (A3-02): a
+                                // surrendered or read-only monitor shows the strip inert.
+                                MFDriveStrip(
+                                    atEnd = mfDriveAtEnd,
+                                    enabled = accepts && mfDriveEligibility(
+                                        cameraProperties.activeFocusMode(photography = isPhotographyMode),
+                                    ) == MfDriveEligibility.DRIVABLE,
+                                    onDrive = { pulses -> mfDrive.drive(recordScope, pulses) },
+                                    modifier = Modifier.fillMaxWidth().weight(1f),
+                                    netPulses = mfDriveNetPulses,
+                                    dialFraction = mfDriveDialFraction,
+                                )
+                            }
                         }
-                        // The shared admission decides whether the lens may move (A3-02): a surrendered or
-                        // read-only monitor shows the strip inert.
-                        MFDriveStrip(
-                            atEnd = mfDriveAtEnd,
-                            enabled = accepts && mfDriveEligibility(
-                                cameraProperties.activeFocusMode(photography = isPhotographyMode),
-                            ) == MfDriveEligibility.DRIVABLE,
-                            onDrive = { pulses -> mfDrive.drive(recordScope, pulses) },
-                            modifier = Modifier.fillMaxSize(),
-                            netPulses = mfDriveNetPulses,
-                            dialFraction = mfDriveDialFraction,
-                        )
                     } else null,
-                    resetFocus = reset, comparison = comparison),
+                    resetFocus = reset, comparison = comparison,
+                    focusAccessory = if (focusPullEnabled) {
+                        focusPull.accessory(unavailable = focusPullBlocked) {
+                            if (focusPullBlocked != null) return@accessory
+                            // The pull owns the command channel next, not a retrying focus drive.
+                            mfDrive.cancel()
+                            focusPull.start(
+                                scope = recordScope,
+                                driver = focusPullDriver,
+                                route = focusPullRoute,
+                                focusMode = { session.cameraProperties.value.focusMode },
+                                coordinateSpace = {
+                                    liveFeedPresentation.focus
+                                        ?.takeIf { it.coordinateWidth > 0 && it.coordinateHeight > 0 }
+                                        ?.let { it.coordinateWidth to it.coordinateHeight }
+                                },
+                                onFailed = { reason -> commonControl.onNote(reason) },
+                            )
+                        }
+                    } else null),
                 modifier = Modifier.fillMaxSize(),
                 portraitAspect = portraitAspect,
                 setPortraitAspect = { operatorSettings.portraitFeedAspect = it },
@@ -2284,6 +2490,9 @@ internal fun MonitorScreen(
                         aspectFill = portraitRasterFill,
                         splitComparison = renderedEffects.activeSplitComparison,
                     )
+                    if (focusPullEnabled) {
+                        FocusPullMarksOverlay(focusPull, liveFeedPresentation, renderedFraming, portraitRasterFill)
+                    }
                     LiveFrameMetadataOverlay(
                         presentationState = liveFeedPresentation,
                         configuration = renderedFraming,
@@ -2375,13 +2584,16 @@ internal fun MonitorScreen(
                                 // TC is owned by the stream collector above; present
                                 // path only drives FPS + wear (decode can lag a take).
                                 presentedFrames.presented(android.os.SystemClock.elapsedRealtime())
+                                // A running focus pull lands each mark when AF stops driving.
+                                focusPull.onFrame(frame.focus)
                                 hasPresentedFrame = true
                                 recoveryPictures.notePresented()
                                 inspectorPreview.accept(pictureFrameSource, bitmap)
                                 if (referenceCapture != null && monitorFrameSource != null && isMonitorFront) {
                                     if (!referenceSourceReady) referenceSourceReady = true
                                     referenceCapture.offer(frame.timestampNanos) {
-                                        val rotation = frame.rotation.displayed(operatorSettings.autoRotateFeedEnabled.value)
+                                        val rotation = frame.rotation.displayed(operatorSettings.autoRotateFeedEnabled.value,
+                                            operatorSession.feedRotation)
                                         val aspect = bitmap.width.toFloat() / bitmap.height *
                                             localFraming.horizontalPresentationScale / localFraming.verticalPresentationScale
                                         bitmap.copy(Bitmap.Config.ARGB_8888, false)?.let {
@@ -2437,13 +2649,32 @@ internal fun MonitorScreen(
                     }) { drawPictureAnnotations() }
                 }
                     // Outside the rotated stack: reads as screen chrome, never sideways text.
-                    LiveFeedColorModeNotice(
-                        colorMode = liveFeedPresentation.colorMode,
-                        effectsActive = !renderedEffects.isIdentity,
-                        modifier =
-                            Modifier.align(Alignment.TopCenter)
-                                .padding(top = liveFeedColorNoticeTopInset.dp),
-                    )
+                    Column(
+                        Modifier.align(Alignment.TopCenter).padding(top = liveFeedColorNoticeTopInset.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        LiveFeedColorModeNotice(
+                            colorMode = liveFeedPresentation.colorMode,
+                            effectsActive = !renderedEffects.isIdentity,
+                        )
+                        // The camera magnifier is on: one tap back to the whole picture.
+                        FocusPunchBadge(
+                            badge = focusPunchBadge(shownCameraProperties.focusPunch, recording, relayedState != null),
+                            onExit = {
+                                val options = cameraProperties.controlCapabilities.options(CameraControl.FOCUS_PUNCH)
+                                applyCameraControl(
+                                    CommandControlRequest(
+                                        title = FOCUS_PUNCH_TAB,
+                                        control = CameraControl.FOCUS_PUNCH,
+                                        currentValue = shownCameraProperties.focusPunch ?: NikonFocusPunch.OFF_LABEL,
+                                        options = options,
+                                    ),
+                                    NikonFocusPunch.OFF_LABEL,
+                                )
+                            },
+                        )
+                    }
                 }
                 },
                 cameraPanel = { key, _, isTopDropDown, _ ->
@@ -2488,6 +2719,11 @@ internal fun MonitorScreen(
                                     CameraControl.STILL_RAW_COMPRESSION),
                             mfScrubEnabled = operatorSettings.mfDriveScrubEnabled.value,
                             onToggleMfScrub = { operatorSettings.mfDriveScrubEnabled.toggle() },
+                            focusPullEnabled = operatorSettings.focusPullEnabled.value,
+                            onToggleFocusPull = { operatorSettings.focusPullEnabled.toggle() },
+                            afSpeedApply = cameraProperties.movieAfSpeedApply,
+                            touchFocusStyle = operatorSettings.touchFocusStyle,
+                            onTouchFocusStyle = { operatorSettings.touchFocusStyle = it },
                             codecColor = if (isPhotographyMode) null else codecColor,
                         )
                         }
@@ -2585,6 +2821,24 @@ internal fun MonitorScreen(
             )
         }
 
+        commandExplanation?.let { explanation ->
+            CommandExplanationDialog(explanation,
+                onUseRemoteMode = {
+                    commandExplanation = null
+                    recordScope.launch {
+                        // The result replaces the offer, so the operator sees it with no panel open.
+                        commandExplanation = try {
+                            session.holdRemoteMode()
+                            remoteModeHeld = true
+                            CommandExplanation(NikonRemoteModeText.HELD)
+                        } catch (_: CameraControlException) {
+                            CommandExplanation(NikonRemoteModeText.REFUSED)
+                        }
+                    }
+                },
+                onDismiss = { commandExplanation = null })
+        }
+
         // Dropped-session recovery over the held frame: the shared card and its grace (iOS `MonitorRecoveryOverlay`).
         // Nikon bodies drop the session when another phone scans for them, so the paused copy says so.
         com.opencapture.opencine.cameracontrols.MonitorOperatorRecoveryCard(
@@ -2597,6 +2851,7 @@ internal fun MonitorScreen(
             },
             onOperatorMenu = onBackToOperatorMenu,
             dropSuspect = com.opencapture.opencine.vocabulary.SessionDropSuspect.OTHER_DEVICE_SCANNING,
+            cameraRecording = recoveryStateOverride == null && sessionRecoveryCameraRecording,
         )
         // Registered HERE, not inside the options popup: launching the document picker pauses
         // the activity and the transient popup dismisses with it, so a launcher remembered in
@@ -2672,6 +2927,8 @@ internal fun MonitorDataAvailability.monitorSections(
     controls: com.opencapture.opencine.vocabulary.ControlCapabilities =
         com.opencapture.opencine.vocabulary.ControlCapabilities.beforeConnection(
             com.opencapture.opencine.nikon.NIKON_CAPTURE_PROFILE),
+    /** The operator switched focus pull on (#437): the Focus Panel is the on-picture accessory. */
+    focusPull: Boolean = false,
 ): Set<MonitorDisplaySection> =
     MonitorDisplaySection.entries.filter { section ->
         when (section) {
@@ -2693,8 +2950,8 @@ internal fun MonitorDataAvailability.monitorSections(
             MonitorDisplaySection.COLOR -> cameraControls && !isPhotographyMode && reportsColor
             MonitorDisplaySection.ZOOM_CHIP -> controls.zoom.isOffered
             MonitorDisplaySection.GIMBAL_STICK -> controls.gimbal.isOffered
-            // The app composes no on-picture focus accessory, so its Focus Panel row stays hidden.
-            MonitorDisplaySection.FOCUS_ACCESSORY -> false
+            // The Focus Panel holds focus pull (#437), the app's one on-picture focus accessory.
+            MonitorDisplaySection.FOCUS_ACCESSORY -> focusPull
         }
     }.toSet()
 
