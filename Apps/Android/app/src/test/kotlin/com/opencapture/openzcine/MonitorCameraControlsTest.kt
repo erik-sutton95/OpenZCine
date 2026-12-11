@@ -194,6 +194,45 @@ class MonitorCameraControlsTest {
     }
 
     @Test
+    fun `the Punch tab follows the body's ladder and stays out of a take`() {
+        val dashboard = dashboard(cameraSnapshot())
+        val ladder = listOf("Off", "50%", "100%", "200%", "400%")
+        fun focus(options: List<String>, live: String?, recording: Boolean) =
+            monitorCaptureSettings(
+                dashboard, strings, focusPunchOptions = options, focusPunch = live, recording = recording,
+            ).first { it.kind == MonitorPickerKind.FOCUS }.picker!!
+
+        // No ladder (a body without the property): FOCUS keeps its three tabs.
+        assertEquals(listOf("AF Mode", "Area", "Subject"), focus(emptyList(), null, false).modes.map { it.label })
+
+        // iOS `focusPunchModes`: last, so the earlier tabs keep their indices.
+        val standby = focus(ladder, "200%", recording = false)
+        assertEquals(listOf("AF Mode", "Area", "Subject", FOCUS_PUNCH_TAB), standby.modes.map { it.label })
+        val punch = standby.modes.last()
+        assertEquals(CameraControl.FOCUS_PUNCH, punch.request.control)
+        assertEquals(ladder, punch.request.options)
+        assertEquals("200%", punch.request.currentValue)
+        assertFalse(punch.disabled)
+        // A readback off the ladder (an unknown width reads "On") centres on Off.
+        assertEquals("Off", focus(ladder, "On", false).modes.last().request.currentValue)
+
+        // During a take the body does not magnify the picture it sends.
+        val rolling = focus(ladder, "200%", recording = true)
+        assertTrue(rolling.modes.last().disabled)
+        assertFalse(rolling.modes.first().disabled)
+    }
+
+    @Test
+    fun `the PUNCH badge shows the camera magnifier only where it can be cleared`() {
+        assertEquals("PUNCH 200%", focusPunchBadge("200%", recording = false, watcher = false))
+        assertEquals("PUNCH On", focusPunchBadge("On", recording = false, watcher = false))
+        assertNull(focusPunchBadge("Off", recording = false, watcher = false))
+        assertNull(focusPunchBadge(null, recording = false, watcher = false))
+        assertNull(focusPunchBadge("200%", recording = true, watcher = false))
+        assertNull(focusPunchBadge("200%", recording = false, watcher = true))
+    }
+
+    @Test
     fun `the subject-tracking AF area label is recognised as an area, not a subject`() {
         // The facade hands the core's decoded `0x8033` label straight across, so this ladder has
         // to spell it the same way. When it read the older bare "Subject", `isAreaLabel` returned

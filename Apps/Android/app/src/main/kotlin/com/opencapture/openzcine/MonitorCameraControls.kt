@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.opencapture.opencine.nikon.CameraControl
+import com.opencapture.opencine.nikon.NikonFocusPunch
 import com.opencapture.opencine.core.SettingKey
 import com.opencapture.opencine.nikonwire.MonitorRelayWire
 import com.opencapture.opencine.nikon.IsoPickerPolicy
@@ -258,6 +259,12 @@ internal fun monitorCaptureSettings(
     isoAuto: Boolean? = null,
     /** Exposure program mode (M/P/A/S/…); Auto Off / manual ISO only in M. */
     exposureMode: String? = null,
+    /** The body's Punch ladder (`options(FOCUS_PUNCH)`); empty leaves FOCUS without the tab. */
+    focusPunchOptions: List<String> = emptyList(),
+    /** The camera magnifier readback (`CameraPropertySnapshot.focusPunch`). */
+    focusPunch: String? = null,
+    /** A take is rolling: the body does not magnify the picture it sends then. */
+    recording: Boolean = false,
 ): List<MonitorCaptureSettingPresentation> {
     val primary = dashboard.tiles.associateBy(CommandTilePresentation::kind)
     val focus =
@@ -327,6 +334,9 @@ internal fun monitorCaptureSettings(
             areaTile = focus.getOrNull(1),
             subjectTile = focus.getOrNull(2),
             strings = strings,
+            punchOptions = focusPunchOptions,
+            punchLive = focusPunch,
+            recording = recording,
         )
     val isoTile = primary[CommandTileKind.ISO]
     val shutterTile = primary[CommandTileKind.SHUTTER]
@@ -438,13 +448,18 @@ internal fun monitorCaptureSettings(
 /**
  * iOS `CameraPicker.focus.modes` — three independent tabs (AF Mode / Area /
  * Subject), each its own camera control. Ladders match iOS; multi-value camera
- * enums merge in extras without replacing the full AF Mode set.
+ * enums merge in extras without replacing the full AF Mode set. The camera
+ * magnifier's Punch tab follows last, only when the body lists a ladder, and
+ * grays out during a take (iOS `focusPunchModes`).
  */
 internal fun focusPickerPresentation(
     afModeTile: CommandTilePresentation?,
     areaTile: CommandTilePresentation?,
     subjectTile: CommandTilePresentation?,
     strings: PhoneStringResolver,
+    punchOptions: List<String> = emptyList(),
+    punchLive: String? = null,
+    recording: Boolean = false,
 ): MonitorPickerPresentation? {
     fun drum(
         tabLabel: String,
@@ -513,6 +528,21 @@ internal fun focusPickerPresentation(
                 base = FocusPickerPolicy.SUBJECT_BASE,
                 live = subjectLive,
             ),
+            punchOptions.takeIf(List<String>::isNotEmpty)?.let { options ->
+                MonitorPickerModePresentation(
+                    label = FOCUS_PUNCH_TAB,
+                    request =
+                        CommandControlRequest(
+                            title = strings.resolve(R.string.camera_label_focus),
+                            control = CameraControl.FOCUS_PUNCH,
+                            currentValue =
+                                punchLive?.takeIf { it in options } ?: NikonFocusPunch.OFF_LABEL,
+                            options = options,
+                        ),
+                    detail = FOCUS_PUNCH_DETAIL,
+                    disabled = recording,
+                )
+            },
         )
     if (modes.isEmpty()) return null
 
@@ -534,6 +564,18 @@ internal fun focusPickerPresentation(
         initialModeIndex = initialMode.coerceIn(0, modes.lastIndex),
     )
 }
+
+/** iOS `CameraPicker.focusPunchTitle`: the FOCUS popup's camera-magnifier tab. */
+internal const val FOCUS_PUNCH_TAB = "Punch"
+private const val FOCUS_PUNCH_DETAIL = "Camera magnifier"
+
+/**
+ * The on-picture badge while the camera magnifier is engaged ("PUNCH 200%"), null
+ * when the picture is whole, during a take, or for a relay watcher (iOS
+ * `focusPunchBadge`).
+ */
+internal fun focusPunchBadge(focusPunch: String?, recording: Boolean, watcher: Boolean): String? =
+    focusPunch?.takeIf { !recording && !watcher && NikonFocusPunch.isPunched(it) }?.let { "PUNCH $it" }
 
 /**
  * The host's strip labels on the wire (iOS `CameraDisplayState.values`) mapped to this shell's

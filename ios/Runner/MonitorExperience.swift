@@ -317,6 +317,7 @@ struct LiveFeedModule: View {
             }
         }
         .overlay { FeedAlignedAssists() }
+        .overlay(alignment: .top) { FocusPunchBadge() }
     }
 
     @ViewBuilder private func referenceOverlay(size: CGSize, zoom: MonitorPlaybackZoom) -> some View

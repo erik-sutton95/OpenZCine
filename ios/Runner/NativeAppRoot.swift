@@ -2701,6 +2701,10 @@ final class NativeAppModel {
     /// picker's Area / Subject tabs each remember and apply their own value.
     var focusArea = "Single"
     var focusSubject = "Auto"
+    /// The body's Punch ladder: Off plus each magnifier step its `LiveViewZoomArea` descriptor
+    /// lists. Empty until the descriptor lands and on bodies without the property, so no Punch
+    /// tab shows there.
+    var focusPunchLadder: [NikonFocusPunchStep] = []
     /// When non-nil, the next picker present opens on this mode tab (e.g. FOCUS Area = 1).
     var pickerInitialMode: Int?
     /// The video MEDIA cell's tap form: free space, free percentage, then estimated time.
@@ -7946,6 +7950,7 @@ final class NativeAppModel {
         cameraMovieTones = [:]
         cameraControlOptions = [:]
         cameraDescriptorEvidence = [:]
+        focusPunchLadder = []
         lockedControls = []
         if resetConnection {
             connection = .disconnected
@@ -9497,6 +9502,7 @@ final class NativeAppModel {
             pending.write.property == .movieISOAutoControl
             || pending.write.property == .stillISOAutoControl
         let isFocusModeWrite = pending.write.property == .movieFocusMode
+        let isFocusPunchWrite = pending.write.property == .liveViewZoomArea
         let isShutterLockWrite = pending.write.property == .movieTVLockSetting
         var confirmed = false
         do {
@@ -9687,6 +9693,19 @@ final class NativeAppModel {
                     isShutterModeWrite
                         ? "Shutter angle/speed mode change was rejected by the camera."
                         : "ISO base circuit change was rejected by the camera.")
+            } else if isFocusPunchWrite {
+                // A refused magnifier step is a body state (a take, HDMI, a menu), not a control
+                // lock: re-read what the camera shows and say so, without locking FOCUS.
+                if let actual = try? await session.readCameraProperty(pending.write.property) {
+                    guard cameraSession === session, connectionGeneration == sourceGeneration else {
+                        return true
+                    }
+                    applyCameraRead(pending.write.property, actual)
+                }
+                guard cameraSession === session, connectionGeneration == sourceGeneration else {
+                    return true
+                }
+                showMonitorNotice("The camera did not change Punch.")
             } else {
                 lockedControls.insert(pending.picker)
                 if let actual = try? await session.readCameraProperty(pending.write.property) {
@@ -10040,7 +10059,9 @@ final class NativeAppModel {
             case 3:
                 await refreshFileTypeModes(session: session)
                 await refreshMovieToneOptions(session: session)
-            default: await refreshControlOptions(session: session)
+            default:
+                await refreshControlOptions(session: session)
+                await refreshFocusPunchLadder(session: session)
             }
             descriptorRefreshCursor += 1
         }
@@ -10055,6 +10076,25 @@ final class NativeAppModel {
             property: .warningStatus, data: data)
         publishCameraDisplayState()
         applyThermalStreamStepDownIfNeeded()
+    }
+
+    /// Reads the body's magnifier steps for the FOCUS Punch tab. The descriptor lists zoom-area
+    /// widths for both displays; `NikonFocusPunch.ladder` keeps one step per magnification. A body
+    /// that does not list the property keeps an empty ladder; a refused describe keeps the last.
+    private func refreshFocusPunchLadder(session: NativeCameraSession) async {
+        guard session.supportsProperty(.liveViewZoomArea) else {
+            if !focusPunchLadder.isEmpty { focusPunchLadder = [] }
+            return
+        }
+        guard
+            let values = try? await session.describeCameraPropertyEnum(
+                .liveViewZoomArea, valueByteCount: 2)
+        else { return }
+        guard cameraSession === session else { return }
+        let ladder = NikonFocusPunch.ladder(descriptorValues: values)
+        guard ladder != focusPunchLadder else { return }
+        focusPunchLadder = ladder
+        logConnection("options focusPunch: \(ladder.map(\.label).joined(separator: ", "))")
     }
 
     /// The moded controls whose option lists the camera enumerates, paired with their value width.
@@ -10926,6 +10966,10 @@ final class NativeAppModel {
     /// on the camera itself flows straight into which tabs are live — the camera stays ground
     /// truth.
     func pickerModeDisabled(_ picker: CameraPicker, mode: Int) -> Bool {
+        if isFocusPunchMode(picker, mode: mode) {
+            // During a take the body does not magnify the picture it sends.
+            return isRecording
+        }
         if picker == .stillISO {
             // Mode-aware: the full-auto programs own sensitivity — Manual grays out there.
             return mode == 1 && !stillAllowsManualISO
@@ -12593,6 +12637,7 @@ final class NativeAppModel {
 
     /// Segmented mode tabs for a picker (ISO layout follows the active codec + mode).
     func pickerModes(for picker: CameraPicker) -> [PickerMode] {
+        if picker == .focus { return picker.modes + focusPunchModes }
         guard picker == .iso else { return picker.modes }
         return ISOPickerPolicy.pickerModes(
             codec: cameraState.codec, exposureMode: commandExposureMode
@@ -12600,6 +12645,58 @@ final class NativeAppModel {
             PickerMode(title: $0.title, detail: $0.detail, options: $0.options, base: $0.base)
         }
     }
+
+    /// The FOCUS popup's last tab: the camera's own magnifier, shown only while the body
+    /// advertises a ladder. Found by title, so tabs added before it keep their indices.
+    var focusPunchModes: [PickerMode] {
+        guard !focusPunchLadder.isEmpty else { return [] }
+        return [
+            PickerMode(
+                title: CameraPicker.focusPunchTitle, detail: "Camera magnifier",
+                options: focusPunchLadder.map(\.label), base: NikonFocusPunch.offLabel)
+        ]
+    }
+
+    /// Whether `mode` is the FOCUS popup's Punch tab.
+    func isFocusPunchMode(_ picker: CameraPicker, mode: Int) -> Bool {
+        guard picker == .focus else { return false }
+        let modes = pickerModes(for: picker)
+        return modes.indices.contains(mode) && modes[mode].title == CameraPicker.focusPunchTitle
+    }
+
+    /// The on-picture badge while the camera magnifier is engaged ("PUNCH 200%"), nil when the
+    /// picture is whole or during a take (the body does not magnify the picture it sends then).
+    /// A relay watcher sees the picture but does not drive the magnifier, so it gets no badge.
+    var focusPunchBadge: String? {
+        guard !isRecording, videoSource != .relay,
+            NikonFocusPunch.isPunched(label: cameraPropertySnapshot.focusPunch),
+            let label = cameraPropertySnapshot.focusPunch
+        else { return nil }
+        return "PUNCH \(label)"
+    }
+
+    /// Engages a Punch step, or Off, on the camera magnifier. Refused with a notice during a
+    /// take. The snapshot flips at once so the badge follows the pick; the poll confirms it.
+    func applyFocusPunch(_ label: String) {
+        if let reason = NikonFocusPunch.unavailableReason(isRecording: isRecording) {
+            showMonitorNotice(reason)
+            return
+        }
+        // Off is always writable, so the badge also clears a magnifier engaged on the body.
+        let step =
+            label == NikonFocusPunch.offLabel
+            ? NikonFocusPunch.off : NikonFocusPunch.step(label: label, in: focusPunchLadder)
+        guard let step else { return }
+        let write = NikonFocusPunch.write(step)
+        cameraPropertySnapshot = cameraPropertySnapshot.applying(
+            property: write.property, data: write.data)
+        guard !isDemoSession else { return }
+        enqueueCameraWrite(PendingCameraWrite(picker: .focus, value: label, write: write))
+        drainPendingWritesIfIdle()
+    }
+
+    /// The badge's one tap back to the whole picture.
+    func exitFocusPunch() { applyFocusPunch(NikonFocusPunch.offLabel) }
 
     /// Picker header subtitle (ISO reflects dual-base vs unified layout).
     func pickerSubtitle(for picker: CameraPicker) -> String {
@@ -12685,6 +12782,9 @@ final class NativeAppModel {
         }
         let modes = pickerModes(for: picker)
         guard modes.indices.contains(mode) else { return cameraValue(for: picker) }
+        if isFocusPunchMode(picker, mode: mode) {
+            return cameraPropertySnapshot.focusPunch ?? NikonFocusPunch.offLabel
+        }
         if picker == .focus {
             switch mode {
             case 1: return focusArea
@@ -12822,6 +12922,10 @@ final class NativeAppModel {
         }
         guard picker == .focus else {
             applyPickerValue(value, for: picker)
+            return
+        }
+        if isFocusPunchMode(picker, mode: mode) {
+            applyFocusPunch(value)
             return
         }
         // FOCUS is three independent camera settings chosen by tab: AF mode, AF-area mode, and
@@ -14600,6 +14704,9 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         case .stillPicture: StillPickerLadders.pictureOptions
         }
     }
+
+    /// The FOCUS popup's camera-magnifier tab; the model appends it when the body has a ladder.
+    static let focusPunchTitle = "Punch"
 
     /// Segmented mode tabs shown beneath the value wheel (e.g. ANGLE / SPEED). Empty when the
     /// setting is a single flat list.
