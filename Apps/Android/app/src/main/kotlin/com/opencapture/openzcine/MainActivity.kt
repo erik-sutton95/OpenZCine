@@ -1,5 +1,6 @@
 package com.opencapture.openzcine
 
+import androidx.compose.ui.res.stringResource
 import com.opencapture.opencine.appkitnative.MonitorReferenceStore
 
 import com.opencapture.opencine.platform.WifiLowLatencyLock
@@ -30,7 +31,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -1728,8 +1728,8 @@ class MainActivity : ComponentActivity() {
                             host = watcherBrowseHost,
                             modifier = Modifier.fillMaxSize().background(MonitorPalette.background)
                                 .windowInsetsPadding(WindowInsets.safeDrawing),
-                            networkInstructions = "Join the same regular Wi-Fi as the sharing device. Leave the camera's own Wi-Fi before watching; it may block traffic between devices.",
-                            emptyMessage = "No shared feeds on this network. Check that sharing is on and both devices can reach each other. Allow Local Network if asked.",
+                            networkInstructions = stringResource(R.string.ui_join_the_same_regular_wi_fi),
+                            emptyMessage = stringResource(R.string.ui_no_shared_feeds_on_this_network),
                         )
                     }
                     LaunchedEffect(nikonPort, multiview == null) { nikonPort.multiviewOpen = multiview != null }

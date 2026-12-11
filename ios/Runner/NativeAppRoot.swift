@@ -654,12 +654,12 @@ final class NativeAppModel {
 
         var label: String {
             switch self {
-            case .disconnected: "Disconnected"
-            case .scanning: "Scanning"
-            case .pairing: "Pairing"
-            case .reconnecting: "Reconnecting"
-            case .preparingLiveView: "Preparing"
-            case .connected: "Connected"
+            case .disconnected: localized("Disconnected")
+            case .scanning: localized("Scanning")
+            case .pairing: localized("Pairing")
+            case .reconnecting: localized("Reconnecting")
+            case .preparingLiveView: localized("Preparing")
+            case .connected: localized("Connected")
             }
         }
 
@@ -756,10 +756,10 @@ final class NativeAppModel {
 
         var title: String {
             switch self {
-            case .cameraAccessPoint: "Camera's Access Point"
-            case .phoneHotspot: "Phone's Hotspot"
+            case .cameraAccessPoint: localized("Camera's Access Point")
+            case .phoneHotspot: localized("Phone's Hotspot")
             case .usbC: "USB-C"
-            case .hdmiCapture: "HDMI capture"
+            case .hdmiCapture: localized("HDMI capture")
             case .wiFiNetwork: "Wi-Fi"
             }
         }
@@ -767,10 +767,10 @@ final class NativeAppModel {
         /// Short label for the nested option pills inside the Cable Link card.
         var optionTitle: String {
             switch self {
-            case .usbC: DeviceUSBConnector.current == .lightning ? "Lightning" : "USB-C"
-            case .hdmiCapture: "HDMI"
-            case .cameraAccessPoint: "Camera AP"
-            case .phoneHotspot: "Phone Hotspot"
+            case .usbC: DeviceUSBConnector.current == .lightning ? localized("Lightning") : "USB-C"
+            case .hdmiCapture: localized("HDMI")
+            case .cameraAccessPoint: localized("Camera AP")
+            case .phoneHotspot: localized("Phone Hotspot")
             case .wiFiNetwork: "Wi-Fi"
             }
         }
@@ -794,8 +794,10 @@ final class NativeAppModel {
                 "Turn on Personal Hotspot. The camera joins your iPhone's network."
             case .usbC:
                 DeviceUSBConnector.current == .lightning
-                    ? "Connect through Apple's Lightning to USB camera adapter. A USB-C to Lightning cable can't host the camera."
-                    : "Plug the camera into this device with a USB-C cable."
+                    ? localized(
+                        "Connect through Apple's Lightning to USB camera adapter. A USB-C to Lightning cable can't host the camera."
+                    )
+                    : localized("Plug the camera into this device with a USB-C cable.")
             case .hdmiCapture:
                 "Feed the camera's HDMI output into a USB capture device: full-quality picture, no camera control."
             case .wiFiNetwork:
@@ -825,8 +827,8 @@ final class NativeAppModel {
 
         var title: String {
             switch self {
-            case .wireless: "Wireless"
-            case .cableLink: "Cable Link"
+            case .wireless: localized("Wireless")
+            case .cableLink: localized("Cable Link")
             }
         }
 
@@ -858,11 +860,11 @@ final class NativeAppModel {
 
         var title: String {
             switch self {
-            case .permissions: "Allow permissions"
-            case .chooseTransport: "Choose how to connect"
-            case .prepareCamera: "Prepare your camera"
-            case .connectNetwork: "Set up the network"
-            case .discoverAndPair: "Find and pair"
+            case .permissions: localized("Allow permissions")
+            case .chooseTransport: localized("Choose how to connect")
+            case .prepareCamera: localized("Prepare your camera")
+            case .connectNetwork: localized("Set up the network")
+            case .discoverAndPair: localized("Find and pair")
             }
         }
 
@@ -985,8 +987,8 @@ final class NativeAppModel {
 
         var id: String {
             switch self {
-            case .picker(let picker): "picker-\(picker.id)"
-            case .assist(let tool): "assist-\(tool.id)"
+            case .picker(let picker): localized("picker-\(picker.id)")
+            case .assist(let tool): localized("assist-\(tool.id)")
             case .media: "media"
             case .settings: "settings"
             }
@@ -1737,8 +1739,10 @@ final class NativeAppModel {
         guard previous != networkFiltersDiscovery else { return }
         logConnection(
             networkFiltersDiscovery
-                ? "presence answers where Bonjour is blind \u{2014} multicast filtering detected"
-                : "Bonjour sees every presence again \u{2014} multicast filtering cleared")
+                ? localized(
+                    "presence answers where Bonjour is blind \u{2014} multicast filtering detected")
+                : localized(
+                    "Bonjour sees every presence again \u{2014} multicast filtering cleared"))
     }
 
     /// Publishes (or stops) this device's own unicast presence line, mirroring exactly what its
@@ -2215,7 +2219,7 @@ final class NativeAppModel {
                     self.isMonitorPresented = true
                     self.connectionMessage =
                         cameraName.map { "Watching \(hostName) (\($0))." }
-                        ?? "Watching \(hostName)."
+                        ?? localized("Watching \(hostName).")
                     self.relayFailureReason = nil
                 case .failed(let reason):
                     // Watching from ON the camera's own Wi-Fi depends on the AP forwarding
@@ -2225,7 +2229,8 @@ final class NativeAppModel {
                     // reach".
                     let hint =
                         self.isOnCameraAccessPointNetwork
-                        ? " This device is on the camera's own Wi-Fi. Leave that network and "
+                        ? localized(
+                            " This device is on the camera's own Wi-Fi. Leave that network and ")
                             + "watch from your regular Wi-Fi; nearby broadcasts reach this "
                             + "device directly."
                         : ""
@@ -2272,7 +2277,8 @@ final class NativeAppModel {
                 // not the generic ask.
                 self.relayFailureReason =
                     denial.passcodeRequired && self.relayPasscodeWasAttempted
-                    ? "That passcode wasn't accepted. Check it with the broadcasting device."
+                    ? localized(
+                        "That passcode wasn't accepted. Check it with the broadcasting device.")
                     : denial.reason
                 self.relayJoinDenied = true
                 self.applyLinkChip()
@@ -3130,7 +3136,7 @@ final class NativeAppModel {
             "GyroLogs", isDirectory: true)
     ) -> GyroHostConfiguration {
         GyroHostConfiguration(
-            appName: "OpenZCine", logDirectory: logDirectory,
+            appName: localized("OpenZCine"), logDirectory: logDirectory,
             preferenceKeys: .namespaced("gyro.v2."),
             legacyKeys: GyroLegacyPreferenceKeys(
                 enabled: "gyroLoggingEnabled.v1", mountPreset: "gyroMountPreset.v1",
@@ -3597,11 +3603,15 @@ final class NativeAppModel {
             // The watch stays armed and self-heals the moment the network changes.
             instruction =
                 cameraAccessPointEvidence == true
-                ? "This device is on \(connectionProgressDeviceName)'s own Wi-Fi, so there is no network setup to add yet. Join the network you want this setup to use. We keep looking, and the camera appears once you are both on it."
+                ? localized(
+                    "This device is on \(connectionProgressDeviceName)'s own Wi-Fi, so there is no network setup to add yet. Join the network you want this setup to use. We keep looking, and the camera appears once you are both on it."
+                )
                 : NativeNetworkInterfaceSnapshot.currentScanSubnetLabel().map {
                     "Searching \($0), the network this device is on. On the camera: Network menu → Connect to computer → pair with a profile for that same network."
                 }
-                    ?? "Looking for \(connectionProgressDeviceName) on this network. On the camera: Network menu → Connect to computer → pair with this network's profile."
+                    ?? localized(
+                        "Looking for \(connectionProgressDeviceName) on this network. On the camera: Network menu → Connect to computer → pair with this network's profile."
+                    )
         }
         connectionStageDetail = instruction
         connectionMessage = instruction
@@ -3685,7 +3695,9 @@ final class NativeAppModel {
     }
 
     private func cameraWiFiJoinDeviceName() -> String {
-        guard let savedCamera = preferredJoinCameraWiFiSavedCamera() else { return "Nikon camera" }
+        guard let savedCamera = preferredJoinCameraWiFiSavedCamera() else {
+            return localized("Nikon camera")
+        }
         return ConnectionProgressCopy.resolveDisplayName(
             rawName: savedCamera.displayName,
             savedCamera: savedCamera
@@ -3732,7 +3744,8 @@ final class NativeAppModel {
             let code = connectionPairingCode, !code.isEmpty
         else { return nil }
         let name =
-            connectionProgressDeviceName.isEmpty ? "the camera" : connectionProgressDeviceName
+            connectionProgressDeviceName.isEmpty
+            ? localized("the camera") : connectionProgressDeviceName
         return ConnectionProgressCopy.statusDetail(
             phase: phase, deviceName: name, friendlyError: nil, pairingCode: code)
     }
@@ -4490,7 +4503,7 @@ final class NativeAppModel {
             discoveredCamera?.displayName
             ?? savedCamera?.displayName
             ?? connectedIdentity?.displayName
-            ?? "Nikon camera"
+            ?? localized("Nikon camera")
         connectionProgressDeviceName = ConnectionProgressCopy.resolveDisplayName(
             rawName: rawName,
             savedCamera: savedCamera
@@ -4921,7 +4934,9 @@ final class NativeAppModel {
                         displayName: initialSession.identity.displayName)
                     transitionToSavedCameraNetworkCheck(
                         message:
-                            "Pairing complete. Tap “Confirm” on the camera, and we'll reconnect automatically."
+                            localized(
+                                "Pairing complete. Tap “Confirm” on the camera, and we'll reconnect automatically."
+                            )
                     )
                     return
                 }
@@ -5005,8 +5020,8 @@ final class NativeAppModel {
                 )
                 connectionMessage =
                     session.identity.establishmentSummary.isEmpty
-                    ? "\(session.identity.displayName) is connected."
-                    : "\(session.identity.displayName) is connected."
+                    ? localized("\(session.identity.displayName) is connected.")
+                    : localized("\(session.identity.displayName) is connected.")
                 connection = .connected
                 connectionPhase = .connected
                 // Reconnect achieved — disarm the paired-reconnect watcher (it stays armed
@@ -5065,7 +5080,9 @@ final class NativeAppModel {
                     )
                     transitionToSavedCameraNetworkCheck(
                         message:
-                            "Pairing complete. Tap “Confirm” on the camera, and we'll reconnect automatically."
+                            localized(
+                                "Pairing complete. Tap “Confirm” on the camera, and we'll reconnect automatically."
+                            )
                     )
                     return
                 }
@@ -5249,14 +5266,14 @@ final class NativeAppModel {
         switch strategy {
         case .savedProfile:
             return isUSB
-                ? "Reconnecting to your saved camera over USB-C…"
-                : "Reconnecting to your saved camera…"
+                ? localized("Reconnecting to your saved camera over USB-C…")
+                : localized("Reconnecting to your saved camera…")
         case .firstTimePairing:
             return isUSB
-                ? "Setting up your camera over USB-C for the first time…"
-                : "Setting up your camera for the first time…"
+                ? localized("Setting up your camera over USB-C for the first time…")
+                : localized("Setting up your camera for the first time…")
         case .restoreCameraProfileBeforePairing:
-            return "Checking whether this camera already knows your phone…"
+            return localized("Checking whether this camera already knows your phone…")
         }
     }
 
@@ -5840,8 +5857,8 @@ final class NativeAppModel {
             publishCameraDisplayState()
             connectionMessage =
                 toPhoto
-                ? "Demo photography mode (press P for cinema)."
-                : "Demo cinema mode (press P for photo)."
+                ? localized("Demo photography mode (press P for cinema).")
+                : localized("Demo cinema mode (press P for photo).")
         }
 
         /// Simulator marketing entry point for ⌘O. It is intentionally accepted only while the
@@ -6313,7 +6330,7 @@ final class NativeAppModel {
                     PendingCameraWrite(
                         picker: .stabilization,
                         value: write.property == .movieVibrationReduction
-                            ? "IBIS" : "Electronic VR",
+                            ? localized("IBIS") : localized("Electronic VR"),
                         write: write, completion: { continuation.resume(returning: $0) },
                         gyroRestore: gyroDisconnectTask != nil || !gyroCapture.enabled))
                 drainPendingWritesIfIdle()
@@ -7215,7 +7232,8 @@ final class NativeAppModel {
                     let named =
                         CameraStartupPolicy.savedCamera(
                             forDiscovered: camera, in: [intent.anchor]) != nil
-                    return "\(camera.ip)/\(camera.displayName) shape=\(fits) name=\(named)"
+                    return localized(
+                        "\(camera.ip)/\(camera.displayName) shape=\(fits) name=\(named)")
                 }.joined(separator: "; ")
                 logConnection(
                     "setup-watch NOT fulfilled: fitting=\(candidates.count) [\(verdicts)]")
@@ -7246,7 +7264,9 @@ final class NativeAppModel {
             } else {
                 connectionMessage =
                     startupRecoveryConnectionMessage()
-                    ?? "Still looking for your camera. Turn on Connect to PC and stay on the same Wi‑Fi."
+                    ?? localized(
+                        "Still looking for your camera. Turn on Connect to PC and stay on the same Wi‑Fi."
+                    )
             }
             return
         }
@@ -7754,7 +7774,7 @@ final class NativeAppModel {
         case .bonjour, .subnetProbe, .liveness:
             return "Wi-Fi"
         case .manual:
-            return "Manual IP"
+            return localized("Manual IP")
         case .usb:
             return PTPIPSavedCameraRecord.usbTransportLabel
         // A camera reached over Wi-Fi either way; the holder is a fact about right now, not about
@@ -7813,12 +7833,13 @@ final class NativeAppModel {
                 // Operator-friendly wording; the technical stage ids stay in the failure trace.
                 let friendly =
                     switch stage {
-                    case "pairing": "Pairing with the camera…"
+                    case "pairing": localized("Pairing with the camera…")
                     case "app-control switch", "remote-mode fallback":
-                        "Taking control of the camera…"
-                    case "device info": "Almost connected…"
+                        localized("Taking control of the camera…")
+                    case "device info": localized("Almost connected…")
                     default:
-                        stage.hasPrefix("first command") ? "Starting the session…" : "Connecting…"
+                        stage.hasPrefix("first command")
+                            ? localized("Starting the session…") : localized("Connecting…")
                     }
                 Task { @MainActor in
                     guard let self, self.connectionPhase != .failed else { return }
@@ -8106,7 +8127,7 @@ final class NativeAppModel {
         connectionPhase = .pairing
         connectionMessage =
             challenge.pin.map { "Pairing with code \($0)…" }
-            ?? "Pairing with your camera…"
+            ?? localized("Pairing with your camera…")
         logConnection("auto-accept pairing challenge received")
         return true
     }
@@ -8132,14 +8153,16 @@ final class NativeAppModel {
         connection = .scanning
         connectionMessage =
             accepted
-            ? "Pairing accepted. Finishing setup…"
-            : "Pairing cancelled."
+            ? localized("Pairing accepted. Finishing setup…")
+            : localized("Pairing cancelled.")
         logConnection("pairing user response accepted=\(accepted)")
         if accepted {
             savePendingPairingCamera()
             transitionToSavedCameraNetworkCheck(
                 message:
-                    "Pairing saved. If the camera shows a prompt, tap Continue, and we'll reconnect automatically."
+                    localized(
+                        "Pairing saved. If the camera shows a prompt, tap Continue, and we'll reconnect automatically."
+                    )
             )
         }
         continuation?.resume(returning: accepted)
@@ -9556,7 +9579,8 @@ final class NativeAppModel {
     }
 
     private func formattedSeconds(_ seconds: Double) -> String {
-        seconds >= 1 ? "\(Int(seconds))s" : "\(Int(seconds * 1000))ms"
+        seconds >= 1
+            ? localized("\(String(Int(seconds)))s") : localized("\(String(Int(seconds * 1000)))ms")
     }
 
     /// Shared safe point for live-view frames and command-mode maintenance.
@@ -9886,20 +9910,21 @@ final class NativeAppModel {
         }
         let restoreSummary =
             restoreParts.isEmpty
-            ? "settings unchanged"
-            : "restored \(restoreParts.joined(separator: ", "))"
+            ? localized("settings unchanged")
+            : localized("restored \(restoreParts.joined(separator: ", "))")
         logConnection(
             headerTracking
-                ? "focus reset: complete — header still shows tracking "
+                ? localized("focus reset: complete — header still shows tracking ")
                     + "(\(focusResetHeaderSummary(liveViewFocus))), \(restoreSummary)"
-                : "focus reset: complete — tracking cleared on header "
+                : localized("focus reset: complete — tracking cleared on header ")
                     + "(\(focusResetHeaderSummary(liveViewFocus))), \(restoreSummary)"
         )
     }
 
     private func focusResetHeaderSummary(_ focus: PTPLiveViewFocusInfo?) -> String {
-        guard let focus else { return "header=nil" }
-        return "trackingAF=\(focus.trackingAFActive), latched=\(focus.isSubjectTrackingLatched), "
+        guard let focus else { return localized("header=nil") }
+        return localized(
+            "trackingAF=\(focus.trackingAFActive), latched=\(focus.isSubjectTrackingLatched), ")
             + "subjectActive=\(focus.subjectDetectionActive)"
     }
 
@@ -9929,7 +9954,9 @@ final class NativeAppModel {
             focusResetStep = focusResetStepAfterCancel(context)
 
         case .suspendSubjectDetection(let context):
-            if let write = PTPCameraPropertyWrite.request(control: .focusSubject, label: "Off") {
+            if let write = PTPCameraPropertyWrite.request(
+                control: .focusSubject, label: localized("Off"))
+            {
                 do {
                     try await session.writeCameraProperty(write)
                     focusSubject = "Off"
@@ -9947,7 +9974,9 @@ final class NativeAppModel {
             focusResetStep = focusResetStepAfterSuspend(context)
 
         case .demoteSubjectArea(let context):
-            if let write = PTPCameraPropertyWrite.request(control: .focusArea, label: "Single") {
+            if let write = PTPCameraPropertyWrite.request(
+                control: .focusArea, label: localized("Single"))
+            {
                 do {
                     try await session.writeCameraProperty(write)
                     focusArea = "Single"
@@ -10283,22 +10312,22 @@ final class NativeAppModel {
             if let gyroRestore = pending.gyroRestore {
                 connectionMessage =
                     !confirmed
-                    ? "Gyro: stabilization change was not confirmed"
-                    : gyroRestore ? "Gyro: IBIS restored" : "Gyro: IBIS OFF"
+                    ? localized("Gyro: stabilization change was not confirmed")
+                    : gyroRestore ? localized("Gyro: IBIS restored") : localized("Gyro: IBIS OFF")
             } else if isShutterLockWrite {
                 let unlocking = pending.write.data.first == 0
                 connectionMessage =
                     unlocking
-                    ? "Shutter control unlocked on camera."
-                    : "Shutter control locked on camera."
+                    ? localized("Shutter control unlocked on camera.")
+                    : localized("Shutter control locked on camera.")
             } else if isShutterModeWrite {
                 connectionMessage =
                     "Shutter mode set to \(pending.value.lowercased())."
             } else if isISOAutoWrite {
                 connectionMessage =
                     pending.value == "Auto On"
-                    ? "ISO set to Auto."
-                    : "ISO set to Manual."
+                    ? localized("ISO set to Auto.")
+                    : localized("ISO set to Manual.")
             } else if isFocusModeWrite {
                 connectionMessage = focusModeWriteMessage(
                     requested: pending.value,
@@ -10306,7 +10335,7 @@ final class NativeAppModel {
             } else if pending.write.property == .movieAFSpeed {
                 connectionMessage = "AF speed set to \(pending.value)."
             } else if pending.write.property == .movieAFSpeedWhenToApply {
-                let when = pending.value == "Always" ? "always" : "only while recording"
+                let when = pending.value == "Always" ? "always" : localized("only while recording")
                 connectionMessage = "AF speed applies \(when)."
             } else if pending.write.property == .movieAFTrackingSensitivity {
                 connectionMessage = "AF tracking sensitivity set to \(pending.value)."
@@ -10315,7 +10344,8 @@ final class NativeAppModel {
             } else if pending.write.property == .timeCodeOrigin {
                 connectionMessage =
                     NikonTimecodeOrigin(label: pending.value) == .reset
-                    ? "Timecode reset to 00:00:00:00." : "Timecode origin set to \(pending.value)."
+                    ? localized("Timecode reset to 00:00:00:00.")
+                    : localized("Timecode origin set to \(pending.value).")
             } else if NikonTimecodeSettings.properties.contains(pending.write.property) {
                 connectionMessage = "Timecode set to \(pending.value)."
             } else if isRecordSlotWrite {
@@ -10396,8 +10426,8 @@ final class NativeAppModel {
                 let locking = pending.write.data.first == 1
                 showMonitorNotice(
                     locking
-                        ? "Could not lock shutter control on camera."
-                        : "Could not unlock shutter control on camera.")
+                        ? localized("Could not lock shutter control on camera.")
+                        : localized("Could not unlock shutter control on camera."))
             } else if isShutterModeWrite || isBaseISOWrite {
                 if let actual = try? await session.readCameraProperty(pending.write.property) {
                     guard cameraSession === session, connectionGeneration == sourceGeneration else {
@@ -10414,7 +10444,8 @@ final class NativeAppModel {
                 showMonitorNotice(
                     writeFailureNotice(
                         error, write: pending.write,
-                        setting: isShutterModeWrite ? "Shutter mode" : "ISO base", session: session)
+                        setting: isShutterModeWrite
+                            ? localized("Shutter mode") : localized("ISO base"), session: session)
                 )
             } else if NikonMovieAutofocus.properties.contains(pending.write.property) {
                 // A refused AF speed or tracking write is a camera state (a take, product review
@@ -10539,7 +10570,7 @@ final class NativeAppModel {
         session: NativeCameraSession
     ) -> String {
         writeRefusal(error, write: write, session: session)?.notice(setting: setting)
-            ?? "\(setting): The change did not reach the camera."
+            ?? localized("\(setting): The change did not reach the camera.")
     }
 
     /// The body's model as DeviceInfo names it, or the camera's own name before DeviceInfo.
@@ -11929,7 +11960,8 @@ final class NativeAppModel {
 
     /// The Timer tab's display value ("Off" / "5s").
     var photoTimerLabel: String {
-        photoTimerDelaySeconds > 0 ? "\(photoTimerDelaySeconds)s" : "Off"
+        photoTimerDelaySeconds > 0
+            ? localized("\(String(photoTimerDelaySeconds))s") : localized("Off")
     }
 
     func setPhotoTimer(label: String) {
@@ -12015,9 +12047,11 @@ final class NativeAppModel {
     /// Why Start Stack is unavailable now, or nil.
     var focusStackBlockedReason: String? {
         if isDemoSession { return nil }
-        if cameraFocusShiftRunning { return "The camera's own focus shift is running." }
-        if cameraIntervalTimerRunning { return "The camera's own interval timer is running." }
-        if isIntervalRunning { return "An interval sequence is running." }
+        if cameraFocusShiftRunning { return localized("The camera's own focus shift is running.") }
+        if cameraIntervalTimerRunning {
+            return localized("The camera's own interval timer is running.")
+        }
+        if isIntervalRunning { return localized("An interval sequence is running.") }
         return NikonFocusStackSettings.blockedReason(
             isPhotography: isPhotographyMode, focusMode: cameraPropertySnapshot.stillFocusMode)
     }
@@ -12305,8 +12339,8 @@ final class NativeAppModel {
     /// Why Start is unavailable now, or nil.
     var intervalBlockedReason: String? {
         if isDemoSession { return nil }
-        if isFocusStackRunning { return "A focus stack is running." }
-        if let sort = cameraOpenCaptureRunning { return "\(sort.title) is running." }
+        if isFocusStackRunning { return localized("A focus stack is running.") }
+        if let sort = cameraOpenCaptureRunning { return localized("\(sort.title) is running.") }
         return intervalSettings.blockedReason(
             isPhotography: isPhotographyMode, exposureMode: cameraPropertySnapshot.exposureMode,
             offersTime: intervalOffersTime)
@@ -13208,8 +13242,12 @@ final class NativeAppModel {
                     AppDiagnostics.shared.record(.mfDriveRefused)
                     self.connectionMessage =
                         code.rawValue == PTPResponseCode.invalidStatus.rawValue
-                        ? "Can't drive focus in MF. Set the camera to an AF focus mode to scrub focus from the app."
-                        : "Couldn't drive focus just now. Try again (\(String(format: "0x%04X", code.rawValue)))."
+                        ? localized(
+                            "Can't drive focus in MF. Set the camera to an AF focus mode to scrub focus from the app."
+                        )
+                        : localized(
+                            "Couldn't drive focus just now. Try again (\(String(format: "0x%04X", code.rawValue)))."
+                        )
                 }
             }
         }
@@ -13331,16 +13369,18 @@ final class NativeAppModel {
 
     func deletionConfirmMessage(for clips: [MediaClip], plan: DeletionPlan) -> String {
         var message: String
-        let files = plan.fileCount == 1 ? "1 file" : "\(plan.fileCount) files"
+        let files =
+            plan.fileCount == 1 ? localized("1 file") : localized("\(String(plan.fileCount)) files")
         if clips.count == 1, let only = clips.first {
-            let subject = only.mediaKind == .photo ? "this photo" : only.filename
+            let subject = only.mediaKind == .photo ? localized("this photo") : only.filename
             message =
                 plan.fileCount > 1
-                ? "Delete \(subject) (\(files)) from the camera card?"
-                : "Delete \(subject) from the camera card?"
+                ? localized("Delete \(subject) (\(files)) from the camera card?")
+                : localized("Delete \(subject) from the camera card?")
         } else {
             let captures =
-                plan.captureCount == 1 ? "1 capture" : "\(plan.captureCount) captures"
+                plan.captureCount == 1
+                ? localized("1 capture") : localized("\(String(plan.captureCount)) captures")
             message = "Delete \(captures) (\(files)) from the camera card?"
         }
         if plan.pairCount > 0 {
@@ -13378,7 +13418,7 @@ final class NativeAppModel {
                     && action.sourceIsCurrent
             })
         let copy = MonitorPlaybackDeletionConfirmation(
-            title: "Delete clip from camera?",
+            title: localized("Delete clip from camera?"),
             message: deletionConfirmMessage(for: [current], plan: plan))
         return .init(
             confirmation: copy, authority: authority,
@@ -13618,7 +13658,8 @@ final class NativeAppModel {
         guard case NativeCameraSessionError.objectRatingRejected(let response, let rawCode) = error
         else {
             AppDiagnostics.shared.record(.ratingWriteRefused)
-            return .refused(code: 0, message: "Rating not saved: the camera didn't respond.")
+            return .refused(
+                code: 0, message: localized("Rating not saved: the camera didn't respond."))
         }
         AppDiagnostics.shared.record(
             response == .accessDenied ? .ratingWriteRefusedAccessDenied : .ratingWriteRefused)
@@ -13636,7 +13677,7 @@ final class NativeAppModel {
             "Rating not saved: camera refused (Access Denied \(hex)). It may not accept ratings in this mode."
         case .storeNotAvailable:
             "Rating not saved: card not available (\(hex)). Check the card and the camera's battery."
-        default: "Rating not saved: camera refused (\(hex))."
+        default: localized("Rating not saved: camera refused (\(hex)).")
         }
     }
 
@@ -13707,8 +13748,8 @@ final class NativeAppModel {
         enqueueCameraWrite(PendingCameraWrite(picker: .stillSize, value: value, write: write))
         connectionMessage =
             isMonitorPresented
-            ? "Queued Image Size \(value) for the next live-view safe point."
-            : "Queued Image Size \(value)."
+            ? localized("Queued Image Size \(value) for the next live-view safe point.")
+            : localized("Queued Image Size \(value).")
         drainPendingWritesIfIdle()
     }
 
@@ -13744,8 +13785,8 @@ final class NativeAppModel {
         enqueueCameraWrite(PendingCameraWrite(picker: .stillQuality, value: value, write: write))
         connectionMessage =
             isMonitorPresented
-            ? "Queued RAW recording \(value) for the next live-view safe point."
-            : "Queued RAW recording \(value)."
+            ? localized("Queued RAW recording \(value) for the next live-view safe point.")
+            : localized("Queued RAW recording \(value).")
         drainPendingWritesIfIdle()
     }
 
@@ -13865,7 +13906,9 @@ final class NativeAppModel {
                 await exitBurstRemoteModeIfNeeded(session: session)
                 finishStillRelease(
                     message:
-                        "Still capture failed: \((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"
+                        localized(
+                            "Still capture failed: \((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"
+                        )
                 )
             }
             return true
@@ -13927,7 +13970,7 @@ final class NativeAppModel {
                     Date().timeIntervalSince(startedAt) > 45 + exposure
                 {
                     finishStillRelease(
-                        message: "The camera did not confirm the still release.")
+                        message: localized("The camera did not confirm the still release."))
                 }
             case .openShutterInProgress:
                 stillReleaseIsOpenShutter = true
@@ -13939,14 +13982,17 @@ final class NativeAppModel {
                 await exitBurstRemoteModeIfNeeded(session: session)
                 finishStillRelease(
                     message: code == .outOfFocus
-                        ? "AF did not focus, still not captured."
-                        : "Still capture failed (0x\(String(code.rawValue, radix: 16))).")
+                        ? localized("AF did not focus, still not captured.")
+                        : localized("Still capture failed (0x\(String(code.rawValue, radix: 16))).")
+                )
             }
         } catch {
             await exitBurstRemoteModeIfNeeded(session: session)
             finishStillRelease(
                 message:
-                    "Still capture status failed: \((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"
+                    localized(
+                        "Still capture status failed: \((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"
+                    )
             )
         }
     }
@@ -14470,7 +14516,7 @@ final class NativeAppModel {
         guard !focusPunchLadder.isEmpty else { return [] }
         return [
             PickerMode(
-                title: CameraPicker.focusPunchTitle, detail: "Camera magnifier",
+                title: CameraPicker.focusPunchTitle, detail: localized("Camera magnifier"),
                 options: focusPunchLadder.map(\.label), base: NikonFocusPunch.offLabel)
         ]
     }
@@ -14490,7 +14536,7 @@ final class NativeAppModel {
             NikonFocusPunch.isPunched(label: cameraPropertySnapshot.focusPunch),
             let label = cameraPropertySnapshot.focusPunch
         else { return nil }
-        return "PUNCH \(label)"
+        return localized("PUNCH \(label)")
     }
 
     /// Engages a Punch step, or Off, on the camera magnifier. Refused with a notice during a
@@ -14657,7 +14703,7 @@ final class NativeAppModel {
             case 0: return cameraPropertySnapshot.stillCaptureMode ?? modes[0].base
             case 1:
                 return cameraPropertySnapshot.stillCaptureMode == StillDriveMode.selfTimer.label
-                    ? "On" : "Off"
+                    ? localized("On") : localized("Off")
             case 2: return photoTimerLabel
             case 3: return String(focusStackSettings.frames)
             case 4: return intervalSettings.label(.gap)
@@ -14810,8 +14856,8 @@ final class NativeAppModel {
         enqueueCameraWrite(PendingCameraWrite(picker: .focus, value: value, write: write))
         connectionMessage =
             isMonitorPresented
-            ? "Queued FOCUS \(value) for the next live-view safe point."
-            : "Queued FOCUS \(value)."
+            ? localized("Queued FOCUS \(value) for the next live-view safe point.")
+            : localized("Queued FOCUS \(value).")
         drainPendingWritesIfIdle()
     }
 
@@ -14832,8 +14878,8 @@ final class NativeAppModel {
         enqueueCameraWrite(PendingCameraWrite(picker: .focus, value: value, write: write))
         connectionMessage =
             isMonitorPresented
-            ? "Queued FOCUS \(value) for the next live-view safe point."
-            : "Queued FOCUS \(value)."
+            ? localized("Queued FOCUS \(value) for the next live-view safe point.")
+            : localized("Queued FOCUS \(value).")
         drainPendingWritesIfIdle()
     }
 
@@ -14872,8 +14918,8 @@ final class NativeAppModel {
         enqueueCameraWrite(PendingCameraWrite(picker: .audio, value: value, write: write))
         connectionMessage =
             isMonitorPresented
-            ? "Queued AUDIO \(value) for the next live-view safe point."
-            : "Queued AUDIO \(value)."
+            ? localized("Queued AUDIO \(value) for the next live-view safe point.")
+            : localized("Queued AUDIO \(value).")
         drainPendingWritesIfIdle()
     }
 
@@ -14923,8 +14969,8 @@ final class NativeAppModel {
                 picker: .timecode, value: value, write: write, completion: completion))
         connectionMessage =
             isMonitorPresented
-            ? "Queued timecode \(value) for the next live-view safe point."
-            : "Queued timecode \(value)."
+            ? localized("Queued timecode \(value) for the next live-view safe point.")
+            : localized("Queued timecode \(value).")
         drainPendingWritesIfIdle()
     }
 
@@ -14942,9 +14988,9 @@ final class NativeAppModel {
                 "Camera stayed in manual focus after selecting \(requested). Rotate the lens focus ring back to AF, then try again."
         }
         if let reported, reported != requested {
-            return "FOCUS is \(reported) (requested \(requested))."
+            return localized("FOCUS is \(reported) (requested \(requested)).")
         }
-        return "FOCUS set to \(requested)."
+        return localized("FOCUS set to \(requested).")
     }
 
     private func focusModeWriteFailureMessage(requested: String, reported: String?) -> String {
@@ -14955,9 +15001,9 @@ final class NativeAppModel {
                 "FOCUS \(requested) was rejected: the lens focus ring has the camera in manual focus. Rotate it back to AF and try again."
         }
         if let reported {
-            return "FOCUS \(requested) was rejected by the camera (still \(reported))."
+            return localized("FOCUS \(requested) was rejected by the camera (still \(reported)).")
         }
-        return "FOCUS \(requested) was rejected by the camera."
+        return localized("FOCUS \(requested) was rejected by the camera.")
     }
 
     /// WB fine-tune grid position in cells (x = amber(+)/blue(−), y = green(+)/magenta(−),
@@ -15021,7 +15067,7 @@ final class NativeAppModel {
     var whiteBalanceTintAvailable: Bool {
         WhiteBalanceTint.tuneProperty(
             forWBModeLabel: cameraPropertySnapshot.activeWBMode(
-                photography: isPhotographyMode) ?? "Auto",
+                photography: isPhotographyMode) ?? localized("Auto"),
             photography: isPhotographyMode)
             != nil
     }
@@ -15050,7 +15096,7 @@ final class NativeAppModel {
         guard
             let write = WhiteBalanceTint.write(
                 wbModeLabel: cameraPropertySnapshot.activeWBMode(
-                    photography: isPhotographyMode) ?? "Auto",
+                    photography: isPhotographyMode) ?? localized("Auto"),
                 amberBlueCell: ab,
                 greenMagentaCell: gm,
                 photography: isPhotographyMode
@@ -15143,7 +15189,7 @@ final class NativeAppModel {
     private func switchBaseISO(highBase: Bool, admission: NikonCommandAdmission?) {
         guard admitsCameraCommand(admission) else { return }
         if forwardExposureHelperOverRelay(
-            picker: .iso, value: highBase ? "High base" : "Low base")
+            picker: .iso, value: highBase ? localized("High base") : localized("Low base"))
         {
             return
         }
@@ -15158,7 +15204,7 @@ final class NativeAppModel {
         enqueueCameraWrite(
             PendingCameraWrite(
                 picker: .iso,
-                value: highBase ? "High base" : "Low base",
+                value: highBase ? localized("High base") : localized("Low base"),
                 write: write, admission: admission
             )
         )
@@ -15221,7 +15267,7 @@ final class NativeAppModel {
         case .iso:
             isISORecordingLocked
                 ? (true, .lock, false)
-                : (commandTileUnavailableReason(.iso, title: "ISO") != nil, nil, false)
+                : (commandTileUnavailableReason(.iso, title: localized("ISO")) != nil, nil, false)
         // No body changes its program during a take (OpenCine #428).
         case .mode: isRecording ? (true, .lock, false) : (false, nil, false)
         // EV changes nothing in M with manual ISO (OpenCine #434).
@@ -15265,7 +15311,7 @@ final class NativeAppModel {
         enqueueCameraWrite(
             PendingCameraWrite(
                 picker: .stillISO,
-                value: enabled ? "Auto On" : "Auto Off",
+                value: enabled ? localized("Auto On") : localized("Auto Off"),
                 write: write
             )
         )
@@ -15276,7 +15322,9 @@ final class NativeAppModel {
 
     private func switchAutoISO(enabled: Bool, admission: NikonCommandAdmission?) {
         guard admitsCameraCommand(admission) else { return }
-        if forwardExposureHelperOverRelay(picker: .iso, value: enabled ? "Auto on" : "Auto off") {
+        if forwardExposureHelperOverRelay(
+            picker: .iso, value: enabled ? localized("Auto on") : localized("Auto off"))
+        {
             return
         }
         guard showsAutoISOPicker, !isISORecordingLocked else { return }
@@ -15291,7 +15339,7 @@ final class NativeAppModel {
         enqueueCameraWrite(
             PendingCameraWrite(
                 picker: .iso,
-                value: enabled ? "Auto On" : "Auto Off",
+                value: enabled ? localized("Auto On") : localized("Auto Off"),
                 write: write, admission: admission
             )
         )
@@ -15311,7 +15359,9 @@ final class NativeAppModel {
 
     private func switchShutterMode(speedMode: Bool, admission: NikonCommandAdmission?) {
         guard admitsCameraCommand(admission) else { return }
-        if forwardExposureHelperOverRelay(picker: .shutter, value: speedMode ? "Speed" : "Angle") {
+        if forwardExposureHelperOverRelay(
+            picker: .shutter, value: speedMode ? localized("Speed") : localized("Angle"))
+        {
             return
         }
         guard !lockedControls.contains(.shutter) else { return }
@@ -15331,7 +15381,8 @@ final class NativeAppModel {
         }
         enqueueCameraWrite(
             PendingCameraWrite(
-                picker: .shutter, value: speedMode ? "Speed" : "Angle", write: write,
+                picker: .shutter, value: speedMode ? localized("Speed") : localized("Angle"),
+                write: write,
                 admission: admission)
         )
         connectionMessage =
@@ -15420,7 +15471,8 @@ final class NativeAppModel {
         guard !isDemoSession else { return }
         enqueueCameraWrite(
             PendingCameraWrite(
-                picker: .stabilization, value: on ? "e-VR ON" : "e-VR OFF", write: write,
+                picker: .stabilization, value: on ? localized("e-VR ON") : localized("e-VR OFF"),
+                write: write,
                 admission: admission))
         connectionMessage = "Queued e-VR \(on ? "ON" : "OFF") for the next live-view safe point."
         drainPendingWritesIfIdle()
@@ -15542,8 +15594,8 @@ final class NativeAppModel {
     /// Why the Picture Profile cell is read-only.
     var commandPictureProfileReason: String {
         commandPictureProfileLabel == nil && commandToneLabel != "\u{2014}"
-            ? "Picture Controls apply only to SDR recording."
-            : "Set the Picture Control in the camera's video menu."
+            ? localized("Picture Controls apply only to SDR recording.")
+            : localized("Set the Picture Control in the camera's video menu.")
     }
 
     /// The active codec's tone as the body reports it (baseline "N-Log"), else the tone a codec
@@ -15571,10 +15623,10 @@ final class NativeAppModel {
 
     var commandMicrophoneInputLabel: String {
         if let input = cameraPropertySnapshot.audioInput {
-            return input == "Line" ? "LINE" : "MIC"
+            return input == "Line" ? localized("LINE") : localized("MIC")
         }
         guard let sens = cameraPropertySnapshot.microphoneSensitivity else { return "—" }
-        return sens == "Off" ? "OFF" : "MIC"
+        return sens == "Off" ? localized("OFF") : localized("MIC")
     }
 
     /// 32-bit float recording on/off (`Movie32BitFloatAudioRecording`).
@@ -16156,8 +16208,8 @@ final class NativeAppModel {
         syncFocusFromSnapshot()
         connectionMessage =
             isMonitorPresented
-            ? "Queued \(picker.title) \(value) for the next live-view safe point."
-            : "Queued \(picker.title) \(value)."
+            ? localized("Queued \(picker.title) \(value) for the next live-view safe point.")
+            : localized("Queued \(picker.title) \(value).")
         drainPendingWritesIfIdle()
         return writes.count
     }
@@ -16360,7 +16412,7 @@ extension NativeAppModel {
         }
         let serial = serial.trimmingCharacters(in: .whitespaces)
         return SavedCamera(
-            id: serial.isEmpty ? "session:" + host : "serial:" + serial,
+            id: serial.isEmpty ? localized("session:") + host : "serial:" + serial,
             integration: NikonCameraSession.integration,
             device: serial.isEmpty
                 ? nil : .durable(serial, integration: NikonCameraSession.integration),
@@ -16371,8 +16423,8 @@ extension NativeAppModel {
     private var pictureSourceRecord: SavedCamera {
         let name =
             switch videoSource {
-            case .relay: relayJoinTarget?.name ?? "Relay"
-            case .hdmiCapture: "HDMI capture"
+            case .relay: relayJoinTarget?.name ?? localized("Relay")
+            case .hdmiCapture: localized("HDMI capture")
             case .cameraLiveView: cameraState.cameraName
             }
         return SavedCamera(
@@ -16517,55 +16569,55 @@ enum CameraPicker: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .iso: "ISO"
-        case .shutter: "Shutter"
-        case .iris: "Iris"
-        case .whiteBalance: "White Balance"
-        case .focus: "Focus"
-        case .resolution: "Resolution Framerate"
-        case .codec: "Codec"
-        case .stabilization: "Stabilization"
-        case .mode: "Mode"
-        case .audio: "Audio"
-        case .timecode: "Timecode"
-        case .stillMode: "Mode"
-        case .stillISO: "ISO"
-        case .stillShutter: "Shutter"
-        case .stillIris: "Iris"
-        case .stillDrive: "Drive"
-        case .stillFocus: "Focus"
-        case .stillMeter: "Metering"
-        case .stillSize: "Image Size"
-        case .stillQuality: "Image Quality"
-        case .stillPicture: "Profile"
-        case .ev, .stillEV: "EV"
+        case .iso: localized("ISO")
+        case .shutter: localized("Shutter")
+        case .iris: localized("Iris")
+        case .whiteBalance: localized("White Balance")
+        case .focus: localized("Focus")
+        case .resolution: localized("Resolution Framerate")
+        case .codec: localized("Codec")
+        case .stabilization: localized("Stabilization")
+        case .mode: localized("Mode")
+        case .audio: localized("Audio")
+        case .timecode: localized("Timecode")
+        case .stillMode: localized("Mode")
+        case .stillISO: localized("ISO")
+        case .stillShutter: localized("Shutter")
+        case .stillIris: localized("Iris")
+        case .stillDrive: localized("Drive")
+        case .stillFocus: localized("Focus")
+        case .stillMeter: localized("Metering")
+        case .stillSize: localized("Image Size")
+        case .stillQuality: localized("Image Quality")
+        case .stillPicture: localized("Profile")
+        case .ev, .stillEV: localized("EV")
         }
     }
 
     var subtitle: String {
         switch self {
-        case .iso: "Sensitivity · dual base"
-        case .shutter: "Angle / speed"
-        case .iris: "Aperture"
-        case .whiteBalance: "Kelvin / preset / tint"
-        case .focus: "AF mode · area · subject"
-        case .resolution: "Frame rate"
-        case .codec: "Recording codec"
-        case .stabilization: "VR · electronic VR"
-        case .mode: "Exposure program"
-        case .audio: "Sensitivity · input · wind · attenuator"
-        case .timecode: "Rec TC · run · drop frame · origin"
-        case .stillMode: "Exposure program"
-        case .stillISO: "Sensitivity"
-        case .stillShutter: "Speed"
-        case .stillIris: "Aperture"
-        case .stillDrive: "Release mode"
-        case .stillFocus: "AF mode"
-        case .stillMeter: "Metering pattern"
-        case .stillSize: "Area · size"
-        case .stillQuality: "RAW · JPEG/HEIF"
-        case .stillPicture: "Picture control"
-        case .ev, .stillEV: "Exposure compensation"
+        case .iso: localized("Sensitivity · dual base")
+        case .shutter: localized("Angle / speed")
+        case .iris: localized("Aperture")
+        case .whiteBalance: localized("Kelvin / preset / tint")
+        case .focus: localized("AF mode · area · subject")
+        case .resolution: localized("Frame rate")
+        case .codec: localized("Recording codec")
+        case .stabilization: localized("VR · electronic VR")
+        case .mode: localized("Exposure program")
+        case .audio: localized("Sensitivity · input · wind · attenuator")
+        case .timecode: localized("Rec TC · run · drop frame · origin")
+        case .stillMode: localized("Exposure program")
+        case .stillISO: localized("Sensitivity")
+        case .stillShutter: localized("Speed")
+        case .stillIris: localized("Aperture")
+        case .stillDrive: localized("Release mode")
+        case .stillFocus: localized("AF mode")
+        case .stillMeter: localized("Metering pattern")
+        case .stillSize: localized("Area · size")
+        case .stillQuality: localized("RAW · JPEG/HEIF")
+        case .stillPicture: localized("Picture control")
+        case .ev, .stillEV: localized("Exposure compensation")
         }
     }
 
@@ -16604,23 +16656,23 @@ enum CameraPicker: String, CaseIterable, Identifiable {
 
     var valueLabel: String {
         switch self {
-        case .iso, .stillISO: "ISO"
-        case .shutter, .stillShutter: "SHUTTER"
-        case .iris, .stillIris: "IRIS"
-        case .whiteBalance: "WB"
-        case .focus, .stillFocus: "FOCUS"
-        case .resolution: "RESOLUTION"
-        case .codec: "CODEC"
-        case .stabilization: "STAB"
-        case .mode, .stillMode: "MODE"
-        case .audio: "AUDIO"
-        case .timecode: "TC"
-        case .stillDrive: "DRIVE"
-        case .stillMeter: "METER"
-        case .stillSize: "SIZE"
-        case .stillQuality: "QUAL"
-        case .stillPicture: "PROFILE"
-        case .ev, .stillEV: "EV"
+        case .iso, .stillISO: localized("ISO")
+        case .shutter, .stillShutter: localized("SHUTTER")
+        case .iris, .stillIris: localized("IRIS")
+        case .whiteBalance: localized("WB")
+        case .focus, .stillFocus: localized("FOCUS")
+        case .resolution: localized("RESOLUTION")
+        case .codec: localized("CODEC")
+        case .stabilization: localized("STAB")
+        case .mode, .stillMode: localized("MODE")
+        case .audio: localized("AUDIO")
+        case .timecode: localized("TC")
+        case .stillDrive: localized("DRIVE")
+        case .stillMeter: localized("METER")
+        case .stillSize: localized("SIZE")
+        case .stillQuality: localized("QUAL")
+        case .stillPicture: localized("PROFILE")
+        case .ev, .stillEV: localized("EV")
         }
     }
 
@@ -16772,14 +16824,14 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         case .iso:
             [
                 PickerMode(
-                    title: "Low Base", detail: "800 · 200-3200",
+                    title: localized("Low Base"), detail: "800 · 200-3200",
                     options: [
                         "200", "250", "320", "400", "500", "640", "800", "1000", "1250", "1600",
                         "2000", "2500", "3200",
                     ],
                     base: "800"),
                 PickerMode(
-                    title: "High Base", detail: "6400 · 1600-25600",
+                    title: localized("High Base"), detail: "6400 · 1600-25600",
                     options: [
                         "1600", "2000", "2500", "3200", "4000", "5000", "6400", "8000", "10000",
                         "12800", "16000", "20000", "25600",
@@ -16789,47 +16841,47 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         case .shutter:
             [
                 PickerMode(
-                    title: "Angle", options: ShutterPickerPolicy.angleOptions,
+                    title: localized("Angle"), options: ShutterPickerPolicy.angleOptions,
                     base: ShutterPickerPolicy.angleBase),
                 PickerMode(
-                    title: "Speed", options: ShutterPickerPolicy.speedOptions,
+                    title: localized("Speed"), options: ShutterPickerPolicy.speedOptions,
                     base: ShutterPickerPolicy.speedBase),
             ]
         case .whiteBalance:
             [
                 PickerMode(
-                    title: "Kelvin",
+                    title: localized("Kelvin"),
                     options: WhiteBalanceKelvinPolicy.kelvinOptions,
                     base: WhiteBalanceKelvinPolicy.defaultLabel),
                 // Nikon ZR white-balance presets (labels match PTPCameraPropertyDecoders.wbModeNames
                 // so they round-trip with the camera's reported mode).
                 PickerMode(
-                    title: "Preset",
+                    title: localized("Preset"),
                     options: [
                         "Auto", "Natural auto", "Sunny", "Cloudy", "Shade", "Incandescent",
                         "Fluorescent", "Flash", "Preset",
                     ],
                     base: "Auto"),
                 // WB fine-tune grid — rendered as the tint pad, not a drum (empty options).
-                PickerMode(title: "Tint", options: [], base: ""),
+                PickerMode(title: localized("Tint"), options: [], base: ""),
             ]
         case .focus:
             [
                 PickerMode(
-                    title: "AF Mode", options: FocusPickerPolicy.afModeOptions,
+                    title: localized("AF Mode"), options: FocusPickerPolicy.afModeOptions,
                     base: FocusPickerPolicy.afModeBase),
                 PickerMode(
-                    title: "Area", options: FocusPickerPolicy.areaOptions,
+                    title: localized("Area"), options: FocusPickerPolicy.areaOptions,
                     base: FocusPickerPolicy.areaBase),
                 PickerMode(
-                    title: "Subject", options: FocusPickerPolicy.subjectOptions,
+                    title: localized("Subject"), options: FocusPickerPolicy.subjectOptions,
                     base: FocusPickerPolicy.subjectBase),
                 // The body's own AF speed and tracking (custom settings), fixed on every Z body.
                 PickerMode(
-                    title: "AF Speed", detail: "-5 slow · +5 fast",
+                    title: localized("AF Speed"), detail: localized("-5 slow · +5 fast"),
                     options: NikonMovieAutofocus.speedOptions, base: NikonMovieAutofocus.speedBase),
                 PickerMode(
-                    title: "Tracking", detail: "1 high · 7 low",
+                    title: localized("Tracking"), detail: localized("1 high · 7 low"),
                     options: NikonMovieAutofocus.trackingSensitivityOptions,
                     base: NikonMovieAutofocus.trackingSensitivityBase),
             ]
@@ -16837,12 +16889,13 @@ enum CameraPicker: String, CaseIterable, Identifiable {
             // Five independent camera audio settings chosen by tab (ZR video-menu sound settings).
             [
                 PickerMode(
-                    title: "Sens", detail: "Auto · 1-20",
+                    title: localized("Sens"), detail: localized("Auto · 1-20"),
                     options: ["Auto"] + (1...20).map(String.init), base: "Auto"),
-                PickerMode(title: "Input", options: ["Microphone", "Line"], base: "Microphone"),
-                PickerMode(title: "Wind", options: ["OFF", "ON"], base: "OFF"),
-                PickerMode(title: "Atten", options: ["OFF", "ON"], base: "OFF"),
-                PickerMode(title: "Float", options: ["OFF", "ON"], base: "OFF"),
+                PickerMode(
+                    title: localized("Input"), options: ["Microphone", "Line"], base: "Microphone"),
+                PickerMode(title: localized("Wind"), options: ["OFF", "ON"], base: "OFF"),
+                PickerMode(title: localized("Atten"), options: ["OFF", "ON"], base: "OFF"),
+                PickerMode(title: localized("Float"), options: ["OFF", "ON"], base: "OFF"),
             ]
         case .timecode:
             // Four independent timecode settings chosen by tab (video recording menu, Time
@@ -16850,24 +16903,27 @@ enum CameraPicker: String, CaseIterable, Identifiable {
             // (`NativeAppModel.pickerModes(for:)`).
             [
                 PickerMode(
-                    title: "Rec TC", options: NikonTimecodeSettings.recordingOptions,
+                    title: localized("Rec TC"), options: NikonTimecodeSettings.recordingOptions,
                     base: NikonTimecodeSettings.recordingBase),
                 PickerMode(
-                    title: "Run", options: NikonTimecodeSettings.countUpOptions,
+                    title: localized("Run"), options: NikonTimecodeSettings.countUpOptions,
                     base: NikonTimecodeSettings.countUpBase),
                 PickerMode(
-                    title: "Drop Frame", options: NikonTimecodeSettings.dropFrameOptions,
+                    title: localized("Drop Frame"), options: NikonTimecodeSettings.dropFrameOptions,
                     base: NikonTimecodeSettings.dropFrameBase),
                 PickerMode(
-                    title: "Origin", options: NikonTimecodeSettings.originPresets,
+                    title: localized("Origin"), options: NikonTimecodeSettings.originPresets,
                     base: NikonTimecodeSettings.originBase),
             ]
         case .stillSize:
             // Two independent stills settings chosen by tab: the sensor-crop image area and the
             // pixel-count image size.
             [
-                PickerMode(title: "Area", options: StillPickerLadders.areaOptions, base: "FX"),
-                PickerMode(title: "Size", options: StillPickerLadders.sizeOptions, base: "Size L"),
+                PickerMode(
+                    title: localized("Area"), options: StillPickerLadders.areaOptions, base: "FX"),
+                PickerMode(
+                    title: localized("Size"), options: StillPickerLadders.sizeOptions,
+                    base: "Size L"),
             ]
         case .stillDrive:
             // Release mode plus two timers: Built-in engages the body's self-timer release
@@ -16876,19 +16932,21 @@ enum CameraPicker: String, CaseIterable, Identifiable {
             // release never runs the body's countdown, so the two are complementary.
             [
                 PickerMode(
-                    title: "Drive", options: StillPickerLadders.driveOptions, base: "Single"),
-                PickerMode(title: "Built-in Timer", options: ["Off", "On"], base: "Off"),
+                    title: localized("Drive"), options: StillPickerLadders.driveOptions,
+                    base: "Single"),
+                PickerMode(
+                    title: localized("Built-in Timer"), options: ["Off", "On"], base: "Off"),
                 PickerMode(
                     title: "App-timer", options: StillPickerLadders.appTimerOptions, base: "Off"),
                 // App-driven focus stacking (#458): the drum is the frame count; step,
                 // direction, Start and the body's own focus shift sit in the tab's footer.
                 PickerMode(
-                    title: "Stack", options: NativeAppModel.focusStackFrameOptions,
+                    title: localized("Stack"), options: NativeAppModel.focusStackFrameOptions,
                     base: String(NikonFocusStackSettings.defaultFrames)),
                 // App-timed interval sequence (#459): the drum is the gap; shutter, finish,
                 // delay, presets, Start and the body's own interval timer sit in the footer.
                 PickerMode(
-                    title: "Interval", options: NativeAppModel.intervalGapOptions,
+                    title: localized("Interval"), options: NativeAppModel.intervalGapOptions,
                     base: NikonClockText.duration(NikonIntervalSettings().gapSeconds)),
             ]
         case .stillISO:
@@ -16896,27 +16954,34 @@ enum CameraPicker: String, CaseIterable, Identifiable {
             // Manual writes the stills ISO ladder — mode-aware, so the full-auto programs
             // never offer it.
             [
-                PickerMode(title: "Auto", options: CameraPicker.stillISO.options, base: "800"),
-                PickerMode(title: "Manual", options: CameraPicker.stillISO.options, base: "800"),
+                PickerMode(
+                    title: localized("Auto"), options: CameraPicker.stillISO.options, base: "800"),
+                PickerMode(
+                    title: localized("Manual"), options: CameraPicker.stillISO.options, base: "800"),
             ]
         case .stillFocus:
             // AF mode, AF-area, and subject detection — three independent stills settings by
             // tab, mirroring the movie FOCUS picker.
             [
                 PickerMode(
-                    title: "Mode", options: StillPickerLadders.focusModeOptions, base: "AF-S"),
+                    title: localized("Mode"), options: StillPickerLadders.focusModeOptions,
+                    base: "AF-S"),
                 PickerMode(
-                    title: "Area", options: StillPickerLadders.focusAreaOptions, base: "Single"),
+                    title: localized("Area"), options: StillPickerLadders.focusAreaOptions,
+                    base: "Single"),
                 PickerMode(
-                    title: "Subject", options: StillPickerLadders.focusSubjectOptions,
+                    title: localized("Subject"), options: StillPickerLadders.focusSubjectOptions,
                     base: "Auto"),
             ]
         case .stillMode:
             // The main program drum plus the U banks' inner program — settable only while a
             // bank is active, so the tab grays otherwise.
             [
-                PickerMode(title: "Mode", options: CameraPicker.stillMode.options, base: "P"),
-                PickerMode(title: "U Mode", options: StillPickerLadders.userModeOptions, base: "P"),
+                PickerMode(
+                    title: localized("Mode"), options: CameraPicker.stillMode.options, base: "P"),
+                PickerMode(
+                    title: localized("U Mode"), options: StillPickerLadders.userModeOptions,
+                    base: "P"),
             ]
         case .iris, .resolution, .codec, .stabilization, .mode,
             .stillShutter, .stillIris, .stillMeter,
@@ -17545,7 +17610,9 @@ extension NativeAppModel {
             return .init(
                 name: name,
                 help:
-                    "A device watching this feed is asking to drive the camera. Granting it does not move the camera link: this device keeps that and runs the other one's commands on its behalf, so you can take control back instantly.",
+                    localized(
+                        "A device watching this feed is asking to drive the camera. Granting it does not move the camera link: this device keeps that and runs the other one's commands on its behalf, so you can take control back instantly."
+                    ),
                 decline: {
                     if current(), host.pendingRequest == captured { host.declinePendingControl() }
                 },
@@ -17557,13 +17624,17 @@ extension NativeAppModel {
             let peer = host.controlHolder
             return MonitorSettingsWatchersSource.Holder(
                 name: name,
-                help: "Take the camera back. This device holds the link, so it never has to ask.",
+                help: localized(
+                    "Take the camera back. This device holds the link, so it never has to ask."),
                 reclaim: { if current(), host.controlHolder == peer { host.reclaimControl() } })
         }
         return .init(
-            watching: relayPeerCount == 1 ? "1 device" : "\(relayPeerCount) devices",
+            watching: relayPeerCount == 1
+                ? localized("1 device") : localized("\(String(relayPeerCount)) devices"),
             watchingHelp:
-                "Devices currently receiving this feed. They see the picture and every view-assist tool, and cannot change anything on the camera unless handed control.",
+                localized(
+                    "Devices currently receiving this feed. They see the picture and every view-assist tool, and cannot change anything on the camera unless handed control."
+                ),
             request: request, holder: holder)
     }
 
@@ -18106,8 +18177,8 @@ extension NativeAppModel {
         publishCameraDisplayState()
         connectionMessage =
             isMonitorPresented
-            ? "Queued Color \(label) for the next live-view safe point."
-            : "Queued Color \(label)."
+            ? localized("Queued Color \(label) for the next live-view safe point.")
+            : localized("Queued Color \(label).")
         drainPendingWritesIfIdle()
     }
 }
@@ -18129,8 +18200,12 @@ extension NativeAppModel {
 
     /// Why Run is off, or nil when a pull can start.
     var focusPullUnavailable: String? {
-        if videoSource == .relay { return "Focus pull runs on the phone connected to the camera." }
-        if isDemoSession || cameraSession == nil { return "Focus pull needs a connected camera." }
+        if videoSource == .relay {
+            return localized("Focus pull runs on the phone connected to the camera.")
+        }
+        if isDemoSession || cameraSession == nil {
+            return localized("Focus pull needs a connected camera.")
+        }
         if case .unavailable(let reason) = focusPullRoute { return reason }
         return nil
     }
@@ -18209,17 +18284,22 @@ extension NativeAppModel {
     ) -> String {
         switch status {
         case nil, .finished?:
-            if marks == 0 { return "Add points, then tap the picture to place marks." }
+            if marks == 0 { return localized("Add points, then tap the picture to place marks.") }
             return mode == .pull
-                ? "\(marks) marks. Run pulls to mark 1; Next pulls to each after."
-                : "\(marks) marks. Run pulls through them with each hold."
-        case .preparing?: return "Switching to AF-F for the pull."
-        case .moving(let index)?: return "Pulling to mark \(index + 1) of \(marks)."
-        case .landing(let index)?: return "Landing mark \(index + 1) of \(marks)."
+                ? localized(
+                    "\(String(marks)) marks. Run pulls to mark 1; Next pulls to each after.")
+                : localized("\(String(marks)) marks. Run pulls through them with each hold.")
+        case .preparing?: return localized("Switching to AF-F for the pull.")
+        case .moving(let index)?:
+            return localized("Pulling to mark \(String(index + 1)) of \(String(marks)).")
+        case .landing(let index)?:
+            return localized("Landing mark \(String(index + 1)) of \(String(marks)).")
         case .holding(let index)?:
-            return "Holding mark \(index + 1) of \(marks). Next skips the hold."
-        case .waitingForNext(let index)?: return "On mark \(index + 1) of \(marks). Next pulls on."
-        case .restoring?: return "Putting AF-S back."
+            return localized(
+                "Holding mark \(String(index + 1)) of \(String(marks)). Next skips the hold.")
+        case .waitingForNext(let index)?:
+            return localized("On mark \(String(index + 1)) of \(String(marks)). Next pulls on.")
+        case .restoring?: return localized("Putting AF-S back.")
         }
     }
 

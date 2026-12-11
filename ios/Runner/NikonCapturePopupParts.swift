@@ -50,11 +50,13 @@ struct NikonLadderFooter: View {
             MonitorCaptureToggle(
                 "REC only",
                 help: NikonMovieAutofocus.lockedReason(isRecording: model.isRecording)
-                    ?? "Applies the AF speed only while recording; standby focuses at normal speed.",
+                    ?? localized(
+                        "Applies the AF speed only while recording; standby focuses at normal speed."
+                    ),
                 isOn: Binding(
                     get: { model.cameraPropertySnapshot.movieAutofocus.applyWhen == "REC only" },
                     set: { on in
-                        let when = on ? "REC only" : "Always"
+                        let when = on ? localized("REC only") : localized("Always")
                         model.applyMovieAutofocus(.movieAFSpeedApply, value: when)
                     })
             )
@@ -65,14 +67,16 @@ struct NikonLadderFooter: View {
         }
         if picker == .focus || picker == .stillFocus {
             MonitorCaptureToggle(
-                "Focus dial", help: "Shows a manual focus dial beside the picture.",
+                "Focus dial", help: localized("Shows a manual focus dial beside the picture."),
                 isOn: Binding(
                     get: { model.mfDriveScrubEnabled }, set: { model.mfDriveScrubEnabled = $0 })
             )
             MonitorCaptureToggle(
                 "Focus pull",
                 help:
-                    "Pulls focus between up to six AF points you place on the picture. Replaces the "
+                    localized(
+                        "Pulls focus between up to six AF points you place on the picture. Replaces the "
+                    )
                     + "focus dial while on.",
                 isOn: Binding(get: { model.focusPullEnabled }, set: { model.focusPullEnabled = $0 })
             )
@@ -83,7 +87,7 @@ struct NikonLadderFooter: View {
         if picker == .stillDrive, case .value(let mode) = tab, mode == 1 || mode == 2 {
             let disabled = model.pickerModeDisabled(.stillDrive, mode: mode)
             MonitorCaptureStepper(
-                "Shots", help: "Frames each timer release takes.",
+                "Shots", help: localized("Frames each timer release takes."),
                 value: model.photoTimerShotCount, range: 1...9
             ) { model.adjustPhotoTimerShots(by: $0 - model.photoTimerShotCount) }
             .disabled(disabled).opacity(disabled ? 0.35 : 1)
@@ -113,45 +117,52 @@ struct NikonIntervalFooter: View {
                     ) { model.setInterval(shutter: $0) }
                     if settings.shutter.isOpenExposure {
                         ladderRow(
-                            .open, title: "Open", help: "How long each frame stays open.")
+                            .open, title: localized("Open"),
+                            help: localized("How long each frame stays open."))
                     }
                     tabsRow(
-                        "Finish", help: "When the sequence ends by itself.",
+                        "Finish", help: localized("When the sequence ends by itself."),
                         options: NikonIntervalFinish.allCases, selection: settings.finish,
                         title: \.label, id: { "interval.finish.\($0.rawValue)" }
                     ) { model.setInterval(finish: $0) }
                     if settings.finish == .shots {
-                        ladderRow(.shots, title: "Shots", help: "Frames to take.")
+                        ladderRow(
+                            .shots, title: localized("Shots"), help: localized("Frames to take."))
                     } else if settings.finish == .duration {
                         ladderRow(
-                            .duration, title: "Duration",
-                            help: "No frame starts later than this after the first.")
+                            .duration, title: localized("Duration"),
+                            help: localized("No frame starts later than this after the first."))
                     }
                     tabsRow(
                         "Spacing",
                         help: settings.spacing == .gap
-                            ? "The drum is the gap from the end of one frame to the next."
-                            : "The drum is the time from the start of one frame to the next.",
+                            ? localized(
+                                "The drum is the gap from the end of one frame to the next.")
+                            : localized(
+                                "The drum is the time from the start of one frame to the next."),
                         options: NikonIntervalSpacing.allCases, selection: settings.spacing,
                         title: \.label, id: { "interval.spacing.\($0.rawValue)" }
                     ) { model.setInterval(spacing: $0) }
-                    ladderRow(.delay, title: "Start delay", help: "Wait before the first frame.")
+                    ladderRow(
+                        .delay, title: localized("Start delay"),
+                        help: localized("Wait before the first frame."))
                 }
                 .disabled(running).opacity(running ? 0.35 : 1)
                 presetsRow(running: running)
                 MonitorCaptureToggle(
-                    "Show countdown", help: "The monitor shows the time to the next frame.",
+                    "Show countdown",
+                    help: localized("The monitor shows the time to the next frame."),
                     isOn: Binding(
                         get: { model.intervalShowsCountdown },
                         set: { model.intervalShowsCountdown = $0 }))
                 MonitorCaptureToggle(
-                    "Show progress", help: "The monitor shows the frames taken.",
+                    "Show progress", help: localized("The monitor shows the frames taken."),
                     isOn: Binding(
                         get: { model.intervalShowsProgress },
                         set: { model.intervalShowsProgress = $0 }))
                 MonitorCaptureToggle(
                     "Red night display",
-                    help: "Turns the monitor red for eyes adapted to the dark.",
+                    help: localized("Turns the monitor red for eyes adapted to the dark."),
                     isOn: Binding(
                         get: { model.redNightDisplay }, set: { model.redNightDisplay = $0 }))
                 cameraTimerRow(running: running)
@@ -169,15 +180,18 @@ struct NikonIntervalFooter: View {
             let blocked = model.intervalBlockedReason
             row(
                 title: run.map { $0.isRunning ? $0.statusLabel(at: now) : "Interval sequence" }
-                    ?? "Interval sequence",
+                    ?? localized("Interval sequence"),
                 help: running
-                    ? "Stop keeps the frames taken so far."
+                    ? localized("Stop keeps the frames taken so far.")
                     : blocked ?? estimate(settings)
             ) {
                 HStack(spacing: 6) {
                     if running {
                         let paused = run?.isPaused == true
-                        button(paused ? "Resume" : "Pause", id: paused ? "resume" : "pause") {
+                        button(
+                            paused ? localized("Resume") : localized("Pause"),
+                            id: paused ? "resume" : "pause"
+                        ) {
                             paused ? model.resumeIntervalSequence() : model.pauseIntervalSequence()
                         }
                         .disabled(run?.isPauseRequested == true)
@@ -196,7 +210,7 @@ struct NikonIntervalFooter: View {
         guard let frames = settings.plannedFrames(cameraExposure: exposure),
             let seconds = settings.estimatedSeconds(cameraExposure: exposure),
             let clip = settings.clipSeconds(cameraExposure: exposure)
-        else { return "Runs until you stop it." }
+        else { return localized("Runs until you stop it.") }
         return
             "About \(NikonClockText.duration(seconds)) for \(frames) frame\(frames == 1 ? "" : "s"):"
             + " a \(NikonClockText.duration(clip)) clip at 30 fps."
@@ -204,17 +218,18 @@ struct NikonIntervalFooter: View {
 
     private func shutterHelp(_ settings: NikonIntervalSettings) -> String {
         switch settings.shutter {
-        case .camera: "Each frame uses the camera's shutter speed."
-        case .bulb: "The app sets Bulb (M) and holds each frame open."
-        case .time: "The app sets Time (M) and holds each frame open."
+        case .camera: localized("Each frame uses the camera's shutter speed.")
+        case .bulb: localized("The app sets Bulb (M) and holds each frame open.")
+        case .time: localized("The app sets Time (M) and holds each frame open.")
         }
     }
 
     private func presetsRow(running: Bool) -> some View {
         row(
-            title: "Presets",
+            title: localized("Presets"),
             help: model.intervalPresets.isEmpty
-                ? "Save keeps these settings under their own name." : "Pick one to load it."
+                ? localized("Save keeps these settings under their own name.")
+                : localized("Pick one to load it.")
         ) {
             HStack(spacing: 6) {
                 if !model.intervalPresets.isEmpty {
@@ -243,13 +258,17 @@ struct NikonIntervalFooter: View {
         if let info = model.cameraIntervalTimerInfo {
             let timing = model.cameraIntervalTimerRunning
             row(
-                title: "Camera interval timer",
+                title: localized("Camera interval timer"),
                 help: timing
-                    ? "Running on the camera. Stop keeps the frames taken so far."
-                    : "Runs, or resumes, the camera's own interval timer with its menu settings"
-                        + (info.shots > 0 ? ": \(info.shots) shots." : ".")
+                    ? localized("Running on the camera. Stop keeps the frames taken so far.")
+                    : localized(
+                        "Runs, or resumes, the camera's own interval timer with its menu settings")
+                        + (info.shots > 0 ? localized(": \(String(info.shots)) shots.") : ".")
             ) {
-                button(timing ? "Stop" : "Start", id: timing ? "camera.stop" : "camera.start") {
+                button(
+                    timing ? localized("Stop") : localized("Start"),
+                    id: timing ? "camera.stop" : "camera.start"
+                ) {
                     timing
                         ? model.stopCameraOpenCapture(.intervalTimer)
                         : model.startCameraOpenCapture(.intervalTimer)
@@ -347,11 +366,15 @@ struct NikonFocusStackFooter: View {
         let settings = model.focusStackSettings
         let running = model.isFocusStackRunning
         MonitorCaptureStepper(
-            "Step", help: "How far the lens moves between frames (1, 2, 4, 8, 16 or 32).",
+            "Step",
+            help: localized("How far the lens moves between frames (1, 2, 4, 8, 16 or 32)."),
             value: settings.step, range: 1...32
         ) { model.adjustFocusStackStep(by: $0 > settings.step ? 1 : -1) }
         .disabled(running).opacity(running ? 0.35 : 1)
-        row(title: "Direction", help: "Which way the lens walks from where it is focused now.") {
+        row(
+            title: localized("Direction"),
+            help: localized("Which way the lens walks from where it is focused now.")
+        ) {
             MonitorCaptureTabs(
                 options: NikonFocusStackDirection.allCases, selection: settings.direction,
                 title: \.label, identifier: { "focusStack.direction.\($0.rawValue)" }
@@ -361,14 +384,18 @@ struct NikonFocusStackFooter: View {
         }
         let blocked = model.focusStackBlockedReason
         row(
-            title: running ? "Stacking \(model.focusStackRun?.progressLabel ?? "")" : "Focus stack",
+            title: running
+                ? localized("Stacking \(model.focusStackRun?.progressLabel ?? "")")
+                : localized("Focus stack"),
             help: running
-                ? "Cancel keeps the frames taken so far."
+                ? localized("Cancel keeps the frames taken so far.")
                 : blocked
-                    ?? "Takes \(settings.frames) frames, moving the lens \(settings.step) between"
+                    ?? localized(
+                        "Takes \(String(settings.frames)) frames, moving the lens \(String(settings.step)) between"
+                    )
                     + " them. Stops early at the focus limit."
         ) {
-            Button(running ? "Cancel Stack" : "Start Stack") {
+            Button(running ? localized("Cancel Stack") : localized("Start Stack")) {
                 running ? model.cancelFocusStack() : model.startFocusStack()
             }
             .font(MonitorTheme.font(11.5, weight: .semibold))
@@ -380,13 +407,13 @@ struct NikonFocusStackFooter: View {
         if let info = model.cameraFocusShiftInfo {
             let shifting = model.cameraFocusShiftRunning
             row(
-                title: "Camera focus shift",
+                title: localized("Camera focus shift"),
                 help: shifting
-                    ? "Running on the camera. Stop keeps the frames taken so far."
-                    : "Runs the camera's own focus shift with its menu settings"
-                        + (info.shots > 0 ? ": \(info.shots) shots." : ".")
+                    ? localized("Running on the camera. Stop keeps the frames taken so far.")
+                    : localized("Runs the camera's own focus shift with its menu settings")
+                        + (info.shots > 0 ? localized(": \(String(info.shots)) shots.") : ".")
             ) {
-                Button(shifting ? "Stop" : "Start") {
+                Button(shifting ? localized("Stop") : localized("Start")) {
                     shifting ? model.stopCameraFocusShift() : model.startCameraFocusShift()
                 }
                 .font(MonitorTheme.font(11.5, weight: .semibold))
@@ -440,9 +467,10 @@ struct NikonTouchFocusStyleRow: View {
 
     static func help(_ style: NikonTouchFocusStyle) -> String {
         switch style {
-        case .auto: "Follows the AF mode: AF-S focuses once, AF-C and AF-F chase the point."
-        case .instant: "Every tap focuses at once, like a half-press."
-        case .cinematic: "AF-C and AF-F rack to the point at the camera's AF speed."
+        case .auto:
+            localized("Follows the AF mode: AF-S focuses once, AF-C and AF-F chase the point.")
+        case .instant: localized("Every tap focuses at once, like a half-press.")
+        case .cinematic: localized("AF-C and AF-F rack to the point at the camera's AF speed.")
         }
     }
 }
@@ -460,7 +488,7 @@ struct NikonTimecodeFooter: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Reset TC").font(MonitorTheme.font(11.5, weight: .semibold))
                         .foregroundStyle(MonitorTheme.text)
-                    Text(locked ?? "Sets the count back to 00:00:00:00.")
+                    Text(locked ?? localized("Sets the count back to 00:00:00:00."))
                         .font(MonitorTheme.font(9.5)).lineSpacing(2)
                         .foregroundStyle(MonitorTheme.faint)
                         .fixedSize(horizontal: false, vertical: true)

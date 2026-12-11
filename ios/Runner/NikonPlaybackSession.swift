@@ -161,7 +161,7 @@ struct NikonPlaybackTailPresentation {
             },
             rating: .init(
                 levels: [1, 2, 3, 4, 5], noticeDuration: .seconds(4),
-                unavailableMessage: "Connect the camera to rate this clip",
+                unavailableMessage: localized("Connect the camera to rate this clip"),
                 read: { [weak self] request in
                     guard request.isCurrent, let model = self?.app else { return nil }
                     return await model.mediaStarRating(for: request.record.payload)

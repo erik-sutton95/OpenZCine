@@ -25,10 +25,13 @@ struct RedDownloadView: View {
             readiness: { availability.packReadiness },
             hop: hop,
             noHopMessage:
-                "OpenZCine can't leave the camera Wi‑Fi from this surface. Reconnect from Your "
+                localized(
+                    "OpenZCine can't leave the camera Wi‑Fi from this surface. Reconnect from Your "
+                )
                 + "cameras on home Wi‑Fi to download RED LUTs.",
-            hopFailedMessage: "OpenZCine couldn't leave the camera Wi‑Fi for an internet route.",
-            closeLabel: "Close",
+            hopFailedMessage: localized(
+                "OpenZCine couldn't leave the camera Wi‑Fi for an internet route."),
+            closeLabel: localized("Close"),
             importPack: { file in await importPack(file).redOutcome },
             onClose: { dismiss() }
         )
@@ -161,22 +164,27 @@ extension MonitorLutPackImportResult {
         if importedCount > 0 { return .imported(count: importedCount) }
         if notAnArchive {
             return .failed(
-                message: "RED's download was not a readable zip archive. Please try again.")
+                message: localized(
+                    "RED's download was not a readable zip archive. Please try again."))
         }
         if let archiveError {
             return .failed(
-                message: "Couldn't open RED's archive (\(archiveError)). Please try again.")
+                message: localized(
+                    "Couldn't open RED's archive (\(archiveError)). Please try again."))
         }
         if foundCubeEntries == 0 {
             return .failed(
-                message: "We downloaded RED's file but it didn't contain any .cube LUTs.")
+                message: localized("We downloaded RED's file but it didn't contain any .cube LUTs.")
+            )
         }
         if rejectedCubeEntries > 0 {
             return .failed(
-                message: "We found \(foundCubeEntries) LUT(s) in RED's archive, but none could be "
-                    + "validated. Try again, or reinstall if the shared engine is unavailable.")
+                message: localized(
+                    "We found \(foundCubeEntries) LUT(s) in RED's archive, but none could be validated. Try again, or reinstall if the shared engine is unavailable."
+                ))
         }
-        return .failed(message: "We downloaded RED's file but couldn't read any LUTs from it.")
+        return .failed(
+            message: localized("We downloaded RED's file but couldn't read any LUTs from it."))
     }
 }
 
@@ -207,17 +215,21 @@ let redLutPack = MonitorLutPackSource(
         intro:
             "RED provides its IPP2 Output Presets for free, but you must accept RED's terms on RED's own site.",
         introDetail:
-            "We'll open RED's real download page. Accept their terms there, then start the download, "
+            localized(
+                "We'll open RED's real download page. Accept their terms there, then start the download, "
+            )
             + "and we'll import the LUTs automatically.",
-        continueLabel: "Continue to RED's page",
+        continueLabel: localized("Continue to RED's page"),
         hopReady:
             "We'll hop off the camera's Wi‑Fi to download, then reconnect your camera automatically.",
         hopUnavailable:
             "Automatic hop needs a saved camera access-point profile with its Wi‑Fi key. Connect over "
             + "the camera AP after pairing, or leave Wi‑Fi and open RED from home internet.",
         downloading: "Downloading from RED…",
-        success: { $0 == 1 ? "1 RED LUT added" : "\($0) RED LUTs added" },
-        successDetail: "Find them under the RED tab in the LUT picker.",
+        success: {
+            $0 == 1 ? localized("1 RED LUT added") : localized("\(String($0)) RED LUTs added")
+        },
+        successDetail: localized("Find them under the RED tab in the LUT picker."),
         unexpectedSite: "RED's download came from an unexpected site and was blocked.",
         noFile: "RED's download produced no file. Please try again.",
         pageFailed: "RED's page didn't load. Check your internet connection and try again.",

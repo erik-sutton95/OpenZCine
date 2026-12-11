@@ -19,13 +19,13 @@ enum StartupPermissionKind: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .localNetwork: "Local Network"
+        case .localNetwork: localized("Local Network")
         }
     }
 
     var detail: String {
         switch self {
-        case .localNetwork: "Find and stream from your camera over Wi‑Fi."
+        case .localNetwork: localized("Find and stream from your camera over Wi‑Fi.")
         }
     }
 
@@ -302,10 +302,10 @@ struct StartupWizardPermissionsStep: View {
         let state = coordinator.state(for: kind)
         let label =
             switch state {
-            case .allowed: "Allowed"
-            case .denied: "Settings"
-            case .requested: "Requested"
-            case .unknown: "Allow"
+            case .allowed: localized("Allowed")
+            case .denied: localized("Settings")
+            case .requested: localized("Requested")
+            case .unknown: localized("Allow")
             }
         return CameraPairingCheck(
             title: kind.title, subtitle: kind.detail,

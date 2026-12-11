@@ -236,11 +236,14 @@ enum DemoHarness {
             captureState.withLock { state in
                 guard let beginsAt = state.beginsAt else { return nil }
                 let countdown = beginsAt.timeIntervalSinceNow
-                if countdown > 0 { return "Rack in \(Int(countdown.rounded(.up)))…" }
-                if state.written >= state.target {
-                    return "Run \(state.run): saved \(state.written)"
+                if countdown > 0 {
+                    return localized("Rack in \(String(Int(countdown.rounded(.up))))…")
                 }
-                return "Run \(state.run): \(state.written)/\(state.target)"
+                if state.written >= state.target {
+                    return localized("Run \(String(state.run)): saved \(String(state.written))")
+                }
+                return localized(
+                    "Run \(String(state.run)): \(String(state.written))/\(String(state.target))")
             }
         }
     #endif
@@ -308,7 +311,8 @@ enum DemoHarness {
         /// `applyLaunchEnvironment` stages them.
         private static func hooks(for review: ReviewLaunch) -> [String: String] {
             var session = [
-                "ZC_DEMO_AUTOSTART": "1", "ZC_DEMO_QUICK_SETTINGS": "1", "ZC_DEMO_ASSIST_ON": "EV",
+                "ZC_DEMO_AUTOSTART": "1", "ZC_DEMO_QUICK_SETTINGS": "1",
+                "ZC_DEMO_ASSIST_ON": localized("EV"),
             ]
             session["ZC_DEMO_EV"] = review.meteredEV.map { String(Int(($0 * 6).rounded())) }
             switch review.screen {
@@ -461,7 +465,7 @@ enum DemoHarness {
                 if let raw = env["ZC_DEMO_APP_TIMER"], Int(raw) != nil {
                     // Demo/screenshot affordance: arm the app self-timer so the countdown
                     // (beeper + tally border pulse) captures headlessly.
-                    model.setPhotoTimer(label: "\(raw)s")
+                    model.setPhotoTimer(label: localized("\(String(raw))s"))
                 }
                 if let raw = env["ZC_DEMO_INSTANT_REVIEW"] {
                     // Arms the REVIEW tool and fires one demo release so the post-capture
@@ -524,7 +528,7 @@ enum DemoHarness {
                     // monitor, where every camera affordance has to disappear.
                     model.videoSource = .hdmiCapture
                     model.hdmiCaptureState = .streaming(
-                        deviceName: "Capture Device", format: "1920×1080 @30")
+                        deviceName: localized("Capture Device"), format: "1920×1080 @30")
                     model.demoSuppressesCameraControl = raw != "hybrid"
                     if raw != "hybrid" { model.cameraState = .blank }
                 }
@@ -603,7 +607,7 @@ enum DemoHarness {
                 }
                 if let raw = env["ZC_DEMO_WAVE_MODE"],
                     let mode = MonitorWaveformMode(
-                        rawValue: raw.capitalized == "Rgb" ? "RGB" : raw.capitalized)
+                        rawValue: raw.capitalized == "Rgb" ? localized("RGB") : raw.capitalized)
                 {
                     // Demo/screenshot affordance: seed the waveform trace mode (luma/rgb).
                     model.scopePanels.waveform.options.mode = mode
@@ -655,7 +659,8 @@ enum DemoHarness {
                         let coords = parts[1].split(separator: ",").compactMap { Double($0) }
                         guard coords.count == 2 else { continue }
                         let portrait = parts[0].hasPrefix("portrait.")
-                        let id = String(parts[0].dropFirst(portrait ? "portrait.".count : 0))
+                        let id = String(
+                            parts[0].dropFirst(portrait ? localized("portrait.").count : 0))
                         // A unit square counts as landscape; a taller unit rect as portrait.
                         let unit = CGRect(x: 0, y: 0, width: 1, height: portrait ? 2 : 1)
                         let center = CGPoint(x: coords[0], y: coords[1] * unit.height)
@@ -1018,7 +1023,7 @@ enum DemoHarness {
                     DiscoveredCamera(ip: "192.168.1.44", name: "Z8_4005555", source: .bonjour),
                     DiscoveredCamera(
                         ip: "192.168.1.45", name: "Z6_3001234", source: .heldByAnotherDevice,
-                        heldByDeviceName: "Director's iPad"),
+                        heldByDeviceName: localized("Director's iPad")),
                 ]
                 model.nikonPort.found(model.discoveredCameras)
             }
@@ -1041,13 +1046,14 @@ enum DemoHarness {
                 model.connectionProgressUsesCard = mode != "standalone" && mode != "neverStarted"
                 model.connectionMessage =
                     mode == "neverStarted"
-                    ? "SIMULATED live view did not start." : "Reading camera settings…"
+                    ? localized("SIMULATED live view did not start.")
+                    : localized("Reading camera settings…")
             }
             if let entry = env["ZC_DEMO_CONNECT_CONSENT"] {
                 // SIMULATED consent on actual model paths; the test only cancels, and the integration port is staged.
                 let held = DiscoveredCamera(
                     ip: "192.0.2.45", name: "SIMULATED camera", source: .heldByAnotherDevice,
-                    heldByDeviceName: "SIMULATED other phone")
+                    heldByDeviceName: localized("SIMULATED other phone"))
                 model.nikonPort.demoOutcome = "connecting"
                 if entry == "direct" {
                     model.connectToCamera(held)
@@ -1173,7 +1179,7 @@ enum DemoHarness {
             let store = NativeCameraConnectionStore.shared
             for camera in store.savedCameras() { store.forgetKnownPairing(host: camera.host) }
             store.upsertSavedCamera(
-                host: "192.168.1.1", displayName: "Travel camera", transport: "Wi-Fi",
+                host: "192.168.1.1", displayName: localized("Travel camera"), transport: "Wi-Fi",
                 onCameraAccessPoint: true, serialNumber: "REVIEW-TRAVEL",
                 path: .cameraAccessPoint(ssid: nil))
             model.showSavedCameras()
@@ -1449,7 +1455,9 @@ enum DemoHarness {
                     .frame(width: 308)
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Button(enabled ? "Lock controls" : "Unlock controls") {
+                            Button(
+                                enabled ? localized("Lock controls") : localized("Unlock controls")
+                            ) {
                                 enabled.toggle()
                             }
                             .frame(minHeight: 44)
@@ -1584,7 +1592,7 @@ enum DemoHarness {
                     PairScreen(model: cameras, onDone: {}, onDiagnostics: {}, onReportProblem: {})
                 } else {
                     CamerasScreen(
-                        model: cameras, brandName: "SIMULATED", onPair: {}, onMedia: {},
+                        model: cameras, brandName: localized("SIMULATED"), onPair: {}, onMedia: {},
                         onSettings: {})
                 }
             } else {
@@ -1595,8 +1603,9 @@ enum DemoHarness {
         private func present(on owner: OperatorConsent) {
             owner.present(
                 OperatorConsentRequest(
-                    title: "SIMULATED decision", message: "No camera commands are connected.",
-                    confirmTitle: "Continue", onConfirm: { answers += 1 },
+                    title: localized("SIMULATED decision"),
+                    message: localized("No camera commands are connected."),
+                    confirmTitle: localized("Continue"), onConfirm: { answers += 1 },
                     onCancel: { cancellations += 1 }), source: "review")
         }
     }
