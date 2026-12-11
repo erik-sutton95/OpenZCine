@@ -5365,6 +5365,8 @@ final class NativeAppModel {
                 // The camera-advertised size domain the pill ranks against ("6048x4032" → L)
                 // and the Size drum offers — mirrors what the describe path returns on a body.
                 cameraControlOptions[.imageSize] = ["6048x4032", "4528x3016", "3024x2016"]
+                // The body's photo ISO list, which the ISO drum offers (OpenCine #433).
+                cameraControlOptions[.exposureIndexEx] = StillPickerLadders.isoOptions
             }
             publishCameraDisplayState()
             connectionMessage =
@@ -5670,6 +5672,8 @@ final class NativeAppModel {
     @ObservationIgnored private var lastStorageRefreshAt: Date?
     /// Round-robin position for the spread descriptor refresh (one group per pass, not five).
     @ObservationIgnored private var descriptorRefreshCursor = 0
+    /// Set when a read changed what the movie ISO list depends on (codec, tone, base circuit).
+    @ObservationIgnored private var isoOptionsDue = false
     @ObservationIgnored private var lastRecordingPropertyPollAt: Date?
     /// One-shot per property: first read outcome (bytes or rejection) logged this session, so a
     /// command tile reading "—" on hardware is diagnosable from Console without per-poll spam.
@@ -9886,6 +9890,9 @@ final class NativeAppModel {
         identity.model.isEmpty ? identity.cameraName : identity.model
     }
 
+    /// The connected body's model name; empty with no camera.
+    var connectedModelName: String { cameraSession.map { Self.modelName($0.identity) } ?? "" }
+
     // MARK: Why the camera will not record (OpenCine #431; Kotlin `MonitorRecordNotices`)
 
     /// Why the connected camera will not record now, most actionable first; nil until the body
@@ -10212,6 +10219,12 @@ final class NativeAppModel {
             advertisedExposureOptions.removeValue(forKey: .fNumber)
             advertisedExposureOptions.removeValue(forKey: .movieFNumber)
         }
+        if previous.fileType != reportedPropertySnapshot.fileType
+            || previous.baseISO != reportedPropertySnapshot.baseISO
+            || previous.movieTones != reportedPropertySnapshot.movieTones
+        {
+            isoOptionsDue = true
+        }
     }
 
     /// One property read applied into the snapshot and derived monitor state.
@@ -10282,6 +10295,16 @@ final class NativeAppModel {
             await refreshStorageInfo(session: session)
         }
         guard !isRecording else { return }
+        // A new codec, tone or base circuit lists other ISO values: read them on the next pass
+        // rather than on the slow cadence (OpenCine #433).
+        if isoOptionsDue {
+            isoOptionsDue = false
+            await refreshControlOption(
+                session: session,
+                property: ISOPickerPolicy.descriptorProperty(
+                    codec: cameraPropertySnapshot.fileType ?? ""),
+                valueByteCount: 4)
+        }
         // ONE descriptor group per pass, at a fifth of the group interval — same per-group
         // freshness as the old five-reads-in-a-row burst every full interval, but spread so
         // no single pass steals more than one frame slot (audit finding: wall-clock bursts
@@ -10338,8 +10361,9 @@ final class NativeAppModel {
     }
 
     /// The moded controls whose option lists the camera enumerates, paired with their value width.
-    /// ISO is excluded — its dual base circuits switch via `movieBaseISO`, not one flat enum — and WB
-    /// Kelvin is a continuous range, so only the WB *preset* mode (`movieWhiteBalance`) is read here.
+    /// Movie ISO is read beside them, from the property that lists the active codec's values
+    /// (`ISOPickerPolicy.descriptorProperty`), and WB Kelvin is a continuous range, so only the WB
+    /// *preset* mode (`movieWhiteBalance`) is read here.
     private static let enumeratedControls: [(property: PTPPropertyCode, valueByteCount: Int)] = [
         (.movieShutterAngle, 4),
         (.movieShutterSpeed, 4),
@@ -10372,6 +10396,8 @@ final class NativeAppModel {
             (.stillFocusMeteringMode, 2),
             (.afSubjectDetection, 1),
             (.exposureBiasCompensation, 2),
+            // The photo ISO values the body lists (OpenCine #433).
+            (.exposureIndexEx, 4),
         ]
 
     /// Reads the camera's advertised option lists for the moded AF / shutter / WB-preset settings
@@ -10397,6 +10423,16 @@ final class NativeAppModel {
             }
             await refreshControlOption(
                 session: session, property: property, valueByteCount: valueByteCount)
+        }
+        // The movie ISO values the body lists for the active codec (OpenCine #433): 0xD1AA, or
+        // the active circuit's 0x0001D09E in R3D NE.
+        if !photography {
+            isoOptionsDue = false
+            await refreshControlOption(
+                session: session,
+                property: ISOPickerPolicy.descriptorProperty(
+                    codec: cameraPropertySnapshot.fileType ?? ""),
+                valueByteCount: 4)
         }
         // ImageSize is a standard-space *string* enum, so it takes the plain describe op rather
         // than the fixed-width path above. Photography only, and re-read on this same slow
@@ -14975,7 +15011,10 @@ extension NativeAppModel {
             }(),
             apertureLabels: advertisedExposureOptions[.movieFNumber] ?? [],
             storage: lastKnownStorage,
-            exposureCompensationLabels: cameraControlOptions[.movieExposureBiasCompensation] ?? [])
+            exposureCompensationLabels: cameraControlOptions[.movieExposureBiasCompensation] ?? [],
+            isoLabels: cameraControlOptions[
+                ISOPickerPolicy.descriptorProperty(codec: reportedPropertySnapshot.fileType ?? "")]
+                ?? [])
     }
 
 }
@@ -15460,9 +15499,13 @@ enum CameraPicker: String, CaseIterable, Identifiable {
             return .movieExposureBiasCompensation
         case .stillEV:
             return .exposureBiasCompensation
-        case .iso, .iris, .resolution, .codec, .stabilization, .stillISO, .stillIris:
-            // ISO circuits switch via `movieBaseISO`; IRIS, resolution and codec have their own
-            // dedicated descriptor paths; stabilization renders its own panel.
+        // The body's photo ISO list (OpenCine #433); movie ISO follows the codec
+        // (`NativeAppModel.advertisedProperty`).
+        case .stillISO:
+            return .exposureIndexEx
+        case .iso, .iris, .resolution, .codec, .stabilization, .stillIris:
+            // IRIS, resolution and codec have their own dedicated descriptor paths; stabilization
+            // renders its own panel.
             return nil
         }
     }

@@ -720,6 +720,8 @@ internal fun MonitorScreen(
             cameraProperties.controlCapabilities,
             shownCameraProperties.focusPunch,
             recording,
+            cameraProperties.controlCapabilities.isoValues,
+            sessionState,
             relayedState,
         ) {
             monitorCaptureSettings(
@@ -737,6 +739,10 @@ internal fun MonitorScreen(
                 focusPunchOptions = cameraProperties.controlCapabilities.options(CameraControl.FOCUS_PUNCH),
                 focusPunch = shownCameraProperties.focusPunch,
                 recording = recording,
+                isoOptions = cameraProperties.controlCapabilities.options(CameraControl.ISO),
+                cameraName =
+                    (sessionState as? CameraSessionState.Connected)?.identity
+                        ?.let { it.model.ifBlank { it.name } },
             ).let { settings ->
                 // A watcher's strip shows the broadcaster's values (iOS `applyRelayState`);
                 // no local session ever fills these cells.
