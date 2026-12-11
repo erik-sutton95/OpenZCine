@@ -454,9 +454,10 @@ internal fun MediaBrowseScreen(
     val burstByRepresentative = remember(burstSeries) { burstSeries.associateBy { it.representativeID } }
     fun burstMembers(representative: NikonMediaClipRecord): List<NikonMediaClipRecord> =
         projection.members(representative, ::clipKey)
-    val selectedLut = assists.lut
+    val selectedLut = assists.effectiveLut
     val selectedLutLabel =
         when (selectedLut) {
+            null -> null
             is FeedLutSelection.BuiltIn -> selectedLut.value.label
             is FeedLutSelection.Stored -> lutLibrary.displayName(selectedLut.value)
         }

@@ -15,6 +15,7 @@ import com.opencapture.opencine.appkit.MonitorDisplaySection
 import com.opencapture.opencine.cameracontrols.PortraitFeedAspect
 import com.opencapture.opencine.appkit.MonitorOperatorPreferences
 import com.opencapture.opencine.media.MonitorDesqueezeDirection
+import com.opencapture.opencine.nikon.TouchFocusStyle
 
 
 /**
@@ -228,10 +229,30 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
      */
     public val mfDriveScrubEnabled: Toggle = Toggle("controls.mfDriveScrub", default = false)
 
+    /**
+     * Focus pull between AF points (#437): the Focus Panel on the live surface. Off by default; on,
+     * it takes the focus dial's place (the shared surface shows one focus accessory). Twin of iOS
+     * `PreferencesStore.loadFocusPullEnabled`.
+     */
+    public val focusPullEnabled: Toggle = Toggle("controls.focusPull", default = false)
+
     private val levelStyleState = mutableStateOf(loadLevelStyle())
     private val streamPresetState = mutableStateOf(loadStreamPreset())
     private val qualityBiasState = mutableStateOf(loadQualityBias())
     private val portraitFeedAspectState = mutableStateOf(loadPortraitFeedAspect())
+    private val touchFocusStyleState = mutableStateOf(loadTouchFocusStyle())
+
+    /**
+     * What a tap on the picture does besides moving the AF point (iOS `touchFocusStyle`). Auto
+     * follows the AF mode; Instant always focuses at once; Cinematic lets AF-C and AF-F rack to the
+     * point at the camera's movie AF speed. Shown under the FOCUS popup's AF Mode tab.
+     */
+    public var touchFocusStyle: TouchFocusStyle
+        get() = touchFocusStyleState.value
+        set(new) {
+            touchFocusStyleState.value = new
+            preferences.edit().putString(TOUCH_FOCUS_STYLE_KEY, new.name).apply()
+        }
 
     /**
      * Writes a stream-settings pick onto the setup it was made on, when there is a live one.
@@ -318,6 +339,7 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
             keepScreenAwake,
             autoRotateFeedEnabled,
             mfDriveScrubEnabled,
+            focusPullEnabled,
         )
 
     private fun loadLevelStyle(): MonitorLevelStyle =
@@ -333,6 +355,11 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
         LiveViewQualityBias.fromStoredName(preferences.getString(QUALITY_BIAS_KEY, null))
             ?: LiveViewQualityBias.SHIPPED_DEFAULT
 
+    private fun loadTouchFocusStyle(): TouchFocusStyle =
+        preferences.getString(TOUCH_FOCUS_STYLE_KEY, null)
+            ?.let { stored -> TouchFocusStyle.entries.firstOrNull { it.name == stored } }
+            ?: TouchFocusStyle.AUTO
+
     private fun loadPortraitFeedAspect(): PortraitFeedAspect =
         if (preferences.getString(PORTRAIT_FEED_ASPECT_KEY, null) == "FILL") PortraitFeedAspect.FILL
         else PortraitFeedAspect.FIT_16X9
@@ -343,9 +370,14 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
         const val STREAM_PRESET_KEY = "link.streamPreset.v1"
         const val QUALITY_BIAS_KEY = "link.qualityBias.v1"
         const val PORTRAIT_FEED_ASPECT_KEY = "display.portraitFeedAspect.v1"
+        const val TOUCH_FOCUS_STYLE_KEY = "controls.touchFocusStyle.v1"
         const val REMOTE_SHUTTER_KEY = "OpenZCine.RemoteShutter"
+        // Settings > Display offers the REC border, Touch AF and device battery switches (each on
+        // by default), and the tray's TURN chip holds the picture's turn, stored like iOS.
         val DISPLAY_KEYS = MonitorDisplayPreferences.Keys("monitorDisplay.live.v1", "monitorDisplay.clean.v1",
-            "monitorDisplay.command.v1")
+            "monitorDisplay.command.v1", recordingBorder = "monitorDisplay.recordingBorder.v1",
+            touchFocus = "monitorDisplay.touchFocus.v1", deviceBattery = "monitorDisplay.deviceBattery.v1",
+            feedRotation = "monitorDisplay.feedRotation.v1")
     }
 }
 
