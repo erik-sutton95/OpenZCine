@@ -488,6 +488,44 @@ class CommandMonitorTest {
         assertContains(iso.unavailableReason.orEmpty(), "R3D NE")
     }
 
+    /** OpenCine #428: a take locks the program, and R3D NE in Auto leaves no ISO to set. */
+    @Test
+    fun `a take locks Mode and R3D NE in Auto leaves no ISO`() {
+        fun tiles(codec: String, mode: String, bank: String? = null, recording: Boolean = false) =
+            commandDashboardPresentation(
+                snapshot =
+                    CameraPropertySnapshot(
+                        iso = 800,
+                        codec = codec,
+                        exposureMode = mode,
+                        userModeProgram = bank,
+                        controlCapabilities =
+                            CameraControlCapabilities(
+                                isoValues = listOf("800", "1600"),
+                                exposureModes = listOf("P", "A", "S", "M", "Auto"),
+                            ),
+                    ),
+                refreshStatus = CameraPropertyRefreshStatus.Ready,
+                sessionState =
+                    CameraSessionState.Connected(
+                        CameraIdentity(name = "ZR", model = "ZR", serialNumber = "ZR-01"),
+                    ),
+                tileOrder = CommandTileKind.entries.toList(),
+                recording = recording,
+            ).tiles.associateBy { it.kind }
+
+        val takeMode = tiles("H.265", "M", recording = true).getValue(CommandTileKind.MODE)
+        assertEquals(null, takeMode.request)
+        assertContains(takeMode.unavailableReason.orEmpty(), ": Locked while recording.")
+        assertEquals(CameraControl.EXPOSURE_MODE, tiles("R3D NE", "M").getValue(CommandTileKind.MODE).request?.control)
+
+        val r3dAuto = tiles("R3D NE", "Auto").getValue(CommandTileKind.ISO)
+        assertEquals(null, r3dAuto.request)
+        assertContains(r3dAuto.unavailableReason.orEmpty(), ": Read-only in the camera's current mode.")
+        assertEquals(null, tiles("R3D NE", "U2", bank = "Auto").getValue(CommandTileKind.ISO).request)
+        assertEquals(CameraControl.ISO, tiles("R3D NE", "M").getValue(CommandTileKind.ISO).request?.control)
+    }
+
     @Test
     fun `recording locks ISO until codec readback proves a non R3D format`() {
         fun presentation(codec: String?) =

@@ -28,6 +28,7 @@ import com.opencapture.opencine.vocabulary.LadderTab
 import com.opencapture.opencine.nikon.CameraControl
 import com.opencapture.opencine.nikon.CameraControlException
 import com.opencapture.opencine.nikon.MonitorTextFormat
+import com.opencapture.opencine.nikon.NikonExposureProgram
 import com.opencapture.opencine.nikon.NikonPcCameraMode
 import com.opencapture.opencine.vocabulary.ControlRefusal
 import com.opencapture.opencine.vocabulary.ControlUnavailability
@@ -456,16 +457,23 @@ internal fun commandDashboardPresentation(
     val tilesByKind =
         mapOf(
             CommandTileKind.MODE to
-                editable(
-                    CommandTileKind.MODE,
-                    strings.resolve(R.string.command_title_mode),
-                    snapshot.exposureMode,
-                    CameraControl.EXPOSURE_MODE,
-                    // The body's own program enum, in its order; the ladder below is only a
-                    // fallback and deliberately holds no U banks (#274).
-                    capabilities.options(CameraControl.EXPOSURE_MODE)
-                        .ifEmpty { EXPOSURE_MODE_OPTIONS },
-                ),
+                run {
+                    val title = strings.resolve(R.string.command_title_mode)
+                    // No body changes its program during a take (OpenCine #428).
+                    val takeLock = NikonExposureProgram.modeUnavailability(recording)?.notice(title)
+                    editable(
+                        CommandTileKind.MODE,
+                        title,
+                        snapshot.exposureMode,
+                        CameraControl.EXPOSURE_MODE,
+                        // The body's own program enum, in its order; the ladder below is only a
+                        // fallback and deliberately holds no U banks (#274).
+                        capabilities.options(CameraControl.EXPOSURE_MODE)
+                            .ifEmpty { EXPOSURE_MODE_OPTIONS },
+                        writable = takeLock == null,
+                        blockedReason = takeLock.orEmpty(),
+                    )
+                },
             CommandTileKind.ISO to
                 run {
                     val isoValue = snapshot.iso?.takeIf { it > 0 }?.toString()
@@ -486,14 +494,22 @@ internal fun commandDashboardPresentation(
                                 isoValue?.let { "A$it" } ?: "Auto"
                             else -> isoValue
                         }
+                    val isoTitle = strings.resolve(R.string.command_title_iso)
+                    // R3D NE in Auto leaves no ISO to set (OpenCine #428).
+                    val programReason =
+                        NikonExposureProgram.isoUnavailability(
+                            codec.orEmpty(), snapshot.exposureMode, snapshot.userModeProgram,
+                        )?.notice(isoTitle)
                     editable(
                         kind = CommandTileKind.ISO,
-                        title = strings.resolve(R.string.command_title_iso),
+                        title = isoTitle,
                         value = displayValue,
                         control = CameraControl.ISO,
                         options = isoOptions,
-                        writable = !isoLockedDuringRecording && isoOptions.isNotEmpty(),
-                        blockedReason = isoCapabilityReason,
+                        writable =
+                            !isoLockedDuringRecording && isoOptions.isNotEmpty() && programReason == null,
+                        blockedReason =
+                            programReason?.takeUnless { isoLockedDuringRecording } ?: isoCapabilityReason,
                     )
                 },
             CommandTileKind.SHUTTER to
