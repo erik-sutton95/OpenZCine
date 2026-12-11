@@ -4,7 +4,6 @@ import OpenCineAppKit
 import OpenCineAppKitApple
 import OpenCineApple
 import OpenCineCameraControls
-import OpenCineCameraVocabulary
 import OpenCineMedia
 import OpenCineNikon
 import OpenCineRelay
@@ -14,6 +13,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+import struct OpenCineCameraVocabulary.CaptureLadder
 import enum OpenCineCameraVocabulary.ControlRefusal
 import enum OpenCineCameraVocabulary.ControlUnavailability
 
