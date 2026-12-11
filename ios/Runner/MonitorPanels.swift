@@ -12,6 +12,9 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+import enum OpenCineCameraVocabulary.ControlRefusal
+import enum OpenCineCameraVocabulary.ControlUnavailability
+
 #if targetEnvironment(macCatalyst)
     import OpenCineVirtualCamera
 #endif
@@ -48,17 +51,67 @@ extension NativeAppModel {
     var commandDashboardTiles: [NikonCommandTile] {
         if isPhotographyMode {
             return cameraPropertySnapshot.photographyCaptureValues.map { entry in
-                NikonCommandTile(
-                    title: Self.commandStillsTitle(entry.label), value: entry.value,
+                let title = Self.commandStillsTitle(entry.label)
+                if let property = Self.stillsDialProperty(entry.label), isSetOnCameraDial(property)
+                {
+                    return NikonCommandTile(
+                        title: title, value: entry.value,
+                        unavailableReason: ControlUnavailability.setOnCameraDial.notice(
+                            setting: title))
+                }
+                return NikonCommandTile(
+                    title: title, value: entry.value,
                     request: CameraPicker.forValueLabel(entry.label, photography: true).map {
                         NikonCommandRequest(picker: $0)
                     })
             }
         }
         return visibleCommandGridOrder.map { kind in
-            NikonCommandTile(
-                kind: kind, title: Self.commandTitle(kind), value: commandValue(kind),
+            let title = Self.commandTitle(kind)
+            if let property = Self.videoDialProperty(kind), isSetOnCameraDial(property) {
+                return NikonCommandTile(
+                    kind: kind, title: title, value: commandValue(kind),
+                    unavailableReason: ControlUnavailability.setOnCameraDial.notice(setting: title))
+            }
+            return NikonCommandTile(
+                kind: kind, title: title, value: commandValue(kind),
                 request: NikonCommandRequest(picker: Self.commandPicker(kind)))
+        }
+    }
+
+    /// Shows a greyed tile's reason; a value set on the camera dial also offers Remote Mode.
+    func explainCommandTile(_ reason: String) {
+        showMonitorNotice(reason)
+        let dialTitles =
+            isPhotographyMode
+            ? cameraPropertySnapshot.photographyCaptureValues.map {
+                Self.commandStillsTitle($0.label)
+            }
+            : visibleCommandGridOrder.map(Self.commandTitle)
+        if let setting = dialTitles.first(where: {
+            ControlUnavailability.setOnCameraDial.notice(setting: $0) == reason
+        }) {
+            remoteModeOffer = RemoteModeOffer(setting: setting)
+        }
+    }
+
+    /// The property a video tile writes that a dial body can keep on its dial.
+    private static func videoDialProperty(_ kind: CommandTileKind) -> PTPPropertyCode? {
+        switch kind {
+        case .mode: .exposureProgramMode
+        case .iso: .movieExposureIndex
+        case .shutter: .movieShutterSpeed
+        default: nil
+        }
+    }
+
+    /// The property a photography tile writes that a dial body can keep on its dial.
+    private static func stillsDialProperty(_ label: String) -> PTPPropertyCode? {
+        switch label {
+        case "MODE": .exposureProgramMode
+        case "ISO": .exposureIndexEx
+        case "SHUTTER": .stillShutterSpeed
+        default: nil
         }
     }
 

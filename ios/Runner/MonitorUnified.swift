@@ -557,7 +557,7 @@ struct NikonMonitorShell: View {
     private var record: MonitorOperatorRecordSource {
         .init(
             photo: model.isPhotographyMode, confirm: model.preferences.recordConfirmationEnabled,
-            busy: false, openMode: nil,
+            busy: model.recordCommandInFlight, openMode: nil,
             external: model.pictureOnlyMonitor
                 ? .init(
                     recording: model.forwardedRecording,
@@ -749,6 +749,17 @@ struct NikonMonitorShell: View {
             }
         }
         .overlay { MonitorRecoveryOverlay() }
+        .alert(
+            model.remoteModeOffer?.title ?? "",
+            isPresented: Binding(
+                get: { model.remoteModeOffer != nil },
+                set: { if !$0 { model.remoteModeOffer = nil } })
+        ) {
+            Button(NikonRemoteModeText.action) { model.acceptRemoteModeOffer() }
+            Button("Not now", role: .cancel) { model.remoteModeOffer = nil }
+        } message: {
+            Text(NikonRemoteModeText.offer)
+        }
         .frame(width: context.viewportWidth, height: context.viewportHeight, alignment: .topLeading)
         .onChange(of: layout.portrait, initial: true) { _, value in model.monitorIsPortrait = value
         }
@@ -834,6 +845,7 @@ private struct NikonCommandDashboard: View {
             controlsEnabled: !model.interfaceLocked,
             onOpenControl: { model.showPicker($0.picker, mode: $0.mode) },
             onMoveTile: { model.moveCommandTile($0, to: $1) },
+            onExplain: { model.explainCommandTile($0) },
             healthTrailing: {
                 MonitorOperatorLinkGauge<LiveDesign>(
                     fps: model.liveFPS, signalBars: model.liveSignalBars)

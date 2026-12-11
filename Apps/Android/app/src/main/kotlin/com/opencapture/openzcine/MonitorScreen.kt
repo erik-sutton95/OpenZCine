@@ -148,6 +148,7 @@ import com.opencapture.opencine.nikon.SwiftLiveViewPreviewState
 import com.opencapture.opencine.nikon.CameraControl
 import com.opencapture.opencine.nikon.NikonFocusPunch
 import com.opencapture.opencine.nikon.CameraControlException
+import com.opencapture.opencine.nikon.NikonRemoteModeText
 import com.opencapture.opencine.nikon.CameraPropertySnapshot
 import com.opencapture.opencine.nikon.CameraSessionEvent
 import com.opencapture.openzcine.diagnostics.AndroidDiagnosticEvent
@@ -453,10 +454,13 @@ internal fun MonitorScreen(
     // The session is Disconnected while recovering, so the affordance needs the name from before
     // the drop rather than the live identity.
     var lastConnectedCameraName by remember(session) { mutableStateOf("") }
+    // Remote Mode the operator accepted. The camera holds it for this connection only, so a
+    // drop returns the body to PC camera mode and its dials.
+    var remoteModeHeld by remember(session) { mutableStateOf(false) }
     LaunchedEffect(sessionState) {
         (sessionState as? CameraSessionState.Connected)?.let {
             lastConnectedCameraName = it.identity.name
-        }
+        } ?: run { remoteModeHeld = false }
     }
     MonitorSessionRecoveryEffect(
         session,
@@ -612,6 +616,8 @@ internal fun MonitorScreen(
         }
     }
     var commandControlFeedback by remember { mutableStateOf<CommandControlFeedback?>(null) }
+    // A greyed tile's reason or a dial refusal, with the Remote Mode offer (iOS `remoteModeOffer`).
+    var commandExplanation by remember { mutableStateOf<CommandExplanation?>(null) }
     /**
      * Native control writes through the Core latest-wins queue (iOS write-queue coalesce): the drum lands
      * optimistically, an in-flight write never blocks it, and only the last label per control goes out.
@@ -639,6 +645,10 @@ internal fun MonitorScreen(
                 } else {
                     // With Hi-Res Zoom on the body holds the AF-area mode and electronic VR; say why.
                     val locked = NikonHiResZoom.lockedReason(control, session.cameraProperties.value.hiResZoom)
+                    // Otherwise a setting the body keeps on its dial explains itself and offers Remote Mode.
+                    if (locked == null) {
+                        commandDialRefusalExplanation(selection.request.title, error)?.let { commandExplanation = it }
+                    }
                     commandControlFeedback = CommandControlFeedback(
                         appContext.getString(R.string.control_error, selection.request.title,
                             locked ?: error.message ?: appContext.getString(R.string.control_change_rejected)),
@@ -670,6 +680,7 @@ internal fun MonitorScreen(
             commandTileOrder,
             recording,
             stringResolver,
+            remoteModeHeld,
         ) {
             commandDashboardPresentation(
                 snapshot = shownCameraProperties,
@@ -678,6 +689,7 @@ internal fun MonitorScreen(
                 tileOrder = commandTileOrder,
                 strings = stringResolver,
                 recording = recording,
+                remoteModeHeld = remoteModeHeld,
             )
         }
     val captureSettings =
@@ -2134,6 +2146,9 @@ internal fun MonitorScreen(
                         session.applyControl(captured.request.control, target, admission)
                         if (admission.admits(session)) session.refreshProperties()
                     } catch (error: CameraControlException) {
+                        if (admission.admits(session)) {
+                            commandDialRefusalExplanation(captured.request.title, error)?.let { commandExplanation = it }
+                        }
                         if (admission.admits(session)) commandControlFeedback = CommandControlFeedback(
                             appContext.getString(R.string.control_error, captured.request.title,
                                 error.message ?: appContext.getString(R.string.control_change_rejected)), isError = true)
@@ -2293,7 +2308,10 @@ internal fun MonitorScreen(
                         }
                         CommandDashboard(commandPresentation, isPortrait, commandControlsEnabled && accepts,
                             pendingCommandControl, openCommandControl, moveCommandTileTo,
-                            link.label, link.bars, hero)
+                            link.label, link.bars, hero,
+                            onExplain = { reason ->
+                                commandExplanation = commandTileExplanation(reason, commandPresentation.tiles.map { it.title })
+                            })
                     },
                     focusDrive = if (showsMfStrip || showsZoom || showsHiRes) { accepts ->
                         Column(
@@ -2745,6 +2763,24 @@ internal fun MonitorScreen(
                 desqueeze = localFraming,
                 options = assists.reviewOptions,
             )
+        }
+
+        commandExplanation?.let { explanation ->
+            CommandExplanationDialog(explanation,
+                onUseRemoteMode = {
+                    commandExplanation = null
+                    recordScope.launch {
+                        // The result replaces the offer, so the operator sees it with no panel open.
+                        commandExplanation = try {
+                            session.holdRemoteMode()
+                            remoteModeHeld = true
+                            CommandExplanation(NikonRemoteModeText.HELD)
+                        } catch (_: CameraControlException) {
+                            CommandExplanation(NikonRemoteModeText.REFUSED)
+                        }
+                    }
+                },
+                onDismiss = { commandExplanation = null })
         }
 
         // Dropped-session recovery over the held frame: the shared card and its grace (iOS `MonitorRecoveryOverlay`).
