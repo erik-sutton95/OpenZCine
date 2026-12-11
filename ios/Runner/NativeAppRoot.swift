@@ -13,6 +13,7 @@ import OpenCineFrameIO
 import OpenCineGyro
 import OpenCineGyroApple
 import OpenCineMedia
+import OpenCineMotion
 import OpenCineRelay
 import OpenCineRelayApple
 import OpenCineStreaming
@@ -2426,6 +2427,10 @@ final class NativeAppModel {
         }
         if let roll = metadata.levelRoll { cameraLevelRoll = roll }
         if let pitch = metadata.levelPitch { cameraLevelPitch = pitch }
+        if let roll = metadata.levelRoll, let pitch = metadata.levelPitch {
+            cameraWorldLevel.ingest(
+                rollDeg: roll, tiltDeg: pitch, now: ProcessInfo.processInfo.systemUptime)
+        }
         observedLiveAudioLevels = metadata.sound.map { sound in
             MonitorAudioMeterLevels(
                 cameraIndicator: PTPLiveViewSoundIndicator(
@@ -3064,6 +3069,9 @@ final class NativeAppModel {
     /// level overlay. Nil until the body reports a level — the overlay falls back to CoreMotion then.
     var cameraLevelRoll: Double?
     var cameraLevelPitch: Double?
+    /// The same angles through core's world level (OpenCine#467): near plumb the overlay shows its
+    /// bubble, as Pocket's gimbal level does. Fed the raw angles; it smooths them itself.
+    var cameraWorldLevel = LevelReading()
     /// Live streaming (the shared OpenCine coordinator) and, while a stream runs, its clean picture tap.
     private(set) var liveStream: LiveStreamCoordinator?
     @ObservationIgnored var liveStreamTap: MonitorCleanPictureTap?
@@ -8715,6 +8723,7 @@ final class NativeAppModel {
         cameraReportsTimecode = false
         cameraLevelRoll = nil
         cameraLevelPitch = nil
+        cameraWorldLevel = LevelReading()
         liveFeedRotation = .landscape
     }
 
@@ -9827,6 +9836,8 @@ final class NativeAppModel {
                 let pitch = PTPLevelAngles.signedDegrees(level.pitch)
                 cameraLevelRoll = (cameraLevelRoll ?? roll) * 0.7 + roll * 0.3
                 cameraLevelPitch = (cameraLevelPitch ?? pitch) * 0.7 + pitch * 0.3
+                cameraWorldLevel.ingest(
+                    rollDeg: roll, tiltDeg: pitch, now: ProcessInfo.processInfo.systemUptime)
             }
         }
         // Sound indicator (bytes 824–827) → the audio-levels panel. The camera applies its own
