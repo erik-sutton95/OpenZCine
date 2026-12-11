@@ -5,7 +5,6 @@ import com.opencapture.monitorui.MonitorZebraUnit
 import com.opencapture.opencine.appkit.MonitorAssistState
 import com.opencapture.opencine.media.MonitorLUTCube
 import com.opencapture.opencine.media.MonitorPeakingColor
-import com.opencapture.opencine.media.MonitorPeakingSense
 import com.opencapture.opencine.media.MonitorZebraPaint
 import com.opencapture.opencine.appkit.MonitorDisplayMode
 import kotlin.test.Test
@@ -222,9 +221,9 @@ class FeedEffectsTest {
         assertEquals(0, FeedFalseColorScale.STOPS.wireOrdinal)
         assertEquals(1, FeedFalseColorScale.IRE.wireOrdinal)
         assertEquals(2, FeedFalseColorScale.LIMITS.wireOrdinal)
-        // Peaking.Sensitivity / Peaking.Color / Zebra.StripeColor / zebra unit: the shared enum ordinal is the wire value.
-        assertEquals(listOf("LOW", "MED", "HIGH"), MonitorPeakingSense.entries.map { it.name })
-        assertEquals(listOf("WHITE", "BLUE", "RED", "GREEN"), MonitorPeakingColor.entries.map { it.name })
+        // Peaking.Color / Zebra.StripeColor / zebra unit: the shared enum ordinal is the wire value.
+        // Peaking sensitivity crosses as its 0 to 100% value (OpenCine #438), not an ordinal.
+        assertEquals(listOf("WHITE", "BLUE", "RED", "GREEN", "YELLOW"), MonitorPeakingColor.entries.map { it.name })
         assertEquals(listOf("WHITE", "AMBER", "RED", "CYAN", "GREEN"), MonitorZebraPaint.entries.map { it.name })
         assertEquals(listOf("NATIVE", "IRE"), MonitorZebraUnit.entries.map { it.name })
     }

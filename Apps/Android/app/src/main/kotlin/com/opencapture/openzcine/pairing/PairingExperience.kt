@@ -66,6 +66,8 @@ import com.opencapture.opencine.appkit.IntegrationPairingFlow
 import com.opencapture.opencine.appkit.PairScreen
 import com.opencapture.opencine.appkit.pairPageFrame
 import com.opencapture.openzcine.R
+import com.opencapture.opencine.media.FeedIncidentConnectFailure
+import com.opencapture.opencine.nikon.CameraConnectionFailure
 import com.opencapture.opencine.nikon.PtpIpConnectionStrategy
 import com.opencapture.opencine.nikon.PtpIpInitiatorIdentity
 import com.opencapture.opencine.nikon.SwiftCoreCameraSession
@@ -202,10 +204,12 @@ public class PairingEnvironment(
  *
  * [phaseLogger] receives progress and failure phases. Callers must discard or
  * privately handle the detail value rather than placing it in a shared
- * report. Safe phases are also written to logcat.
+ * report. Safe phases are also written to logcat. [connectFailed] receives the
+ * closed class of every session's failed connect (#480), never its message.
  */
 public fun realPairingEnvironment(
     context: Context,
+    connectFailed: (FeedIncidentConnectFailure) -> Unit = {},
     phaseLogger: (String, String) -> Unit = { _, _ -> },
 ): PairingEnvironment {
     val joiner = NikonCameraAp.joiner(context)
@@ -215,6 +219,15 @@ public fun realPairingEnvironment(
     val combinedPhaseLogger: (String, String) -> Unit = { phase, detail ->
         logCameraSessionPhase(phase, detail)
         phaseLogger(phase, detail)
+    }
+    // Every session reports its own failed connects through its phase logger.
+    fun reporting(create: (phaseLogger: (String, String) -> Unit) -> SwiftCoreCameraSession): SwiftCoreCameraSession {
+        var created: SwiftCoreCameraSession? = null
+        val logger =
+            connectFailureReporting(combinedPhaseLogger, connectFailed) {
+                created?.connectionProgress?.value?.failure
+            }
+        return create(logger).also { created = it }
     }
     // Enumeration facts reach the EXPORTED report, not just logcat: a field report is a file an
     // operator can send, and logcat needs a cable to a laptop. The detail is deliberately empty —
@@ -231,53 +244,65 @@ public fun realPairingEnvironment(
         primeCameraApScan = { joiner.primeScan() },
         hotspotCameras = discovery.cameras(),
         createSession = { host ->
-            SwiftCoreCameraSession(
-                host = host,
-                connectionStrategy = PtpIpConnectionStrategy.RESTORE_PROFILE_THEN_PAIRING,
-                initiatorGuid = initiatorGuid,
-                phaseLogger = combinedPhaseLogger,
-            )
+            reporting { logger ->
+                SwiftCoreCameraSession(
+                    host = host,
+                    connectionStrategy = PtpIpConnectionStrategy.RESTORE_PROFILE_THEN_PAIRING,
+                    initiatorGuid = initiatorGuid,
+                    phaseLogger = logger,
+                )
+            }
         },
         createSavedProfileSession = { host ->
-            SwiftCoreCameraSession(
-                host = host,
-                connectionStrategy = PtpIpConnectionStrategy.SAVED_PROFILE,
-                initiatorGuid = initiatorGuid,
-                phaseLogger = combinedPhaseLogger,
-            )
+            reporting { logger ->
+                SwiftCoreCameraSession(
+                    host = host,
+                    connectionStrategy = PtpIpConnectionStrategy.SAVED_PROFILE,
+                    initiatorGuid = initiatorGuid,
+                    phaseLogger = logger,
+                )
+            }
         },
         createFirstTimePairingSession = { host ->
-            SwiftCoreCameraSession(
-                host = host,
-                connectionStrategy = PtpIpConnectionStrategy.FIRST_TIME_PAIRING,
-                initiatorGuid = initiatorGuid,
-                phaseLogger = combinedPhaseLogger,
-            )
+            reporting { logger ->
+                SwiftCoreCameraSession(
+                    host = host,
+                    connectionStrategy = PtpIpConnectionStrategy.FIRST_TIME_PAIRING,
+                    initiatorGuid = initiatorGuid,
+                    phaseLogger = logger,
+                )
+            }
         },
         usbCameraSource = usbCameraSource,
         createUsbSession = { opened ->
-            usbCameraSession(
-                opened = opened,
-                source = usbCameraSource,
-                connectionStrategy = PtpIpConnectionStrategy.RESTORE_PROFILE_THEN_PAIRING,
-                phaseLogger = combinedPhaseLogger,
-            )
+            reporting { logger ->
+                usbCameraSession(
+                    opened = opened,
+                    source = usbCameraSource,
+                    connectionStrategy = PtpIpConnectionStrategy.RESTORE_PROFILE_THEN_PAIRING,
+                    phaseLogger = logger,
+                )
+            }
         },
         createSavedProfileUsbSession = { opened ->
-            usbCameraSession(
-                opened = opened,
-                source = usbCameraSource,
-                connectionStrategy = PtpIpConnectionStrategy.SAVED_PROFILE,
-                phaseLogger = combinedPhaseLogger,
-            )
+            reporting { logger ->
+                usbCameraSession(
+                    opened = opened,
+                    source = usbCameraSource,
+                    connectionStrategy = PtpIpConnectionStrategy.SAVED_PROFILE,
+                    phaseLogger = logger,
+                )
+            }
         },
         createFirstTimePairingUsbSession = { opened ->
-            usbCameraSession(
-                opened = opened,
-                source = usbCameraSource,
-                connectionStrategy = PtpIpConnectionStrategy.RESTORE_PROFILE_THEN_PAIRING,
-                phaseLogger = combinedPhaseLogger,
-            )
+            reporting { logger ->
+                usbCameraSession(
+                    opened = opened,
+                    source = usbCameraSource,
+                    connectionStrategy = PtpIpConnectionStrategy.RESTORE_PROFILE_THEN_PAIRING,
+                    phaseLogger = logger,
+                )
+            }
         },
         credentials = CameraWifiCredentialStore(context),
         awaitCameraApRestart = joiner::awaitReassociation,
@@ -307,6 +332,22 @@ private fun usbCameraSession(
             },
         phaseLogger = phaseLogger,
     )
+
+/**
+ * A session phase logger that also hands each failed connect's closed class to [connectFailed]
+ * (#480): `failed.ptp` and `failed.usb` are the session's failure phases, and the session sets its
+ * connection progress, which [failure] reads, before it logs one. An unknown cause is OTHER.
+ */
+internal fun connectFailureReporting(
+    phaseLogger: (String, String) -> Unit,
+    connectFailed: (FeedIncidentConnectFailure) -> Unit,
+    failure: () -> CameraConnectionFailure?,
+): (String, String) -> Unit = { phase, detail ->
+    phaseLogger(phase, detail)
+    if (phase == "failed.ptp" || phase == "failed.usb") {
+        connectFailed(failure()?.incidentFailure ?: FeedIncidentConnectFailure.OTHER)
+    }
+}
 
 /** Emits only safe connection failures to logcat, never pairing-phase details. */
 private fun logCameraSessionPhase(phase: String, detail: String) {
@@ -1167,9 +1208,13 @@ public fun PairingExperience(
             PairingPhase.Joining -> stringResource(R.string.conn_joining_detail)
             PairingPhase.Handshaking -> stringResource(R.string.conn_handshaking_detail, deviceName)
             is PairingPhase.Pairing -> stringResource(R.string.conn_pairing_detail, deviceName)
-            // The app auto-accepts the pairing request, so the camera's PIN is never something
-            // the operator has to enter (iOS omits it too).
-            is PairingPhase.ConfirmOnCamera -> stringResource(R.string.conn_confirm_detail, deviceName)
+            // The app auto-accepts the pairing request, so the camera's code is never something
+            // the operator enters; it is shown so they can check the request on the body is this
+            // phone's when two phones pair on one set (#444, iOS shows it too).
+            is PairingPhase.ConfirmOnCamera ->
+                active.pin?.trim()?.takeIf { it.isNotEmpty() }
+                    ?.let { stringResource(R.string.conn_confirm_code_detail, deviceName, it) }
+                    ?: stringResource(R.string.conn_confirm_detail, deviceName)
             PairingPhase.Reconnecting -> stringResource(R.string.conn_reconnecting_detail, deviceName)
             is PairingPhase.Error -> active.message
         }

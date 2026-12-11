@@ -148,19 +148,25 @@ enum DiagnosticReportError: LocalizedError {
     }
 }
 
-/// The closed event journal, the connect-attempt trace and the MetricKit payloads of the iOS
-/// shell. Events and the trace are OpenCine `DiagnosticJournal`s, the owner Pocket, Insta and Z
-/// Android use: recording never touches disk on the caller's thread, and each file stays bounded.
-/// MetricKit payloads stay this shell's own files.
+/// The closed event journal, the connect-attempt trace, the Multiview stage log and the MetricKit
+/// payloads of the iOS shell. Events, the trace and the stage log are OpenCine
+/// `DiagnosticJournal`s, the owner Pocket, Insta and Z Android use: recording never touches disk
+/// on the caller's thread, and each file stays bounded. MetricKit payloads stay this shell's own
+/// files.
 actor DiagnosticEventStore {
     /// Events the report shows and the event journal keeps (Z Android keeps the same bound).
     static let maximumEventCount = 500
+    /// Multiview stage lines both reports carry (Z Android keeps the same bound).
+    static let maximumMultiviewLineCount = 200
+    /// The longest Multiview line kept; a longer one is cut there.
+    static let maximumMultiviewLineLength = 240
 
     private let fileManager: FileManager
     private let payloadDirectory: URL
     private let maximumPayloadCount: Int
     private let events: DiagnosticJournal
     private let connectTrace: DiagnosticJournal
+    private let multiview: DiagnosticJournal
 
     init(
         rootDirectory: URL? = nil,
@@ -190,6 +196,10 @@ actor DiagnosticEventStore {
             subsystem: "com.opencapture.openzcine", category: "connect-trace",
             file: root.appendingPathComponent("connect-trace.log"),
             cap: ConnectAttemptDiagnostic.maximumLineCount, redact: redact)
+        multiview = DiagnosticJournal(
+            subsystem: "com.opencapture.openzcine", category: "multiview",
+            file: root.appendingPathComponent("multiview.log"),
+            cap: Self.maximumMultiviewLineCount, redact: redact)
     }
 
     /// Appends one closed event; never waits on disk.
@@ -211,6 +221,27 @@ actor DiagnosticEventStore {
 
     nonisolated func recentConnectTrace() -> [String] {
         connectTrace.recentLines()
+    }
+
+    /// Appends one line of the shared Multiview stage's log hook (`ZCineMultiview.logLine`), as
+    /// Pocket's journal does: one redacted line of at most `maximumMultiviewLineLength`. Stays on
+    /// the phone until the operator shares a report or includes technical details in a problem
+    /// report.
+    nonisolated func recordMultiview(_ line: String) {
+        guard let line = Self.multiviewLine(line) else { return }
+        multiview.line(line)
+    }
+
+    nonisolated func recentMultiviewLines() -> [String] {
+        multiview.recentLines()
+    }
+
+    /// One trimmed line: line breaks become spaces and a long line is cut; nil when empty.
+    static func multiviewLine(_ text: String) -> String? {
+        let flat = text.components(separatedBy: .newlines).joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+        guard !flat.isEmpty else { return nil }
+        return String(flat.prefix(maximumMultiviewLineLength))
     }
 
     func storeMetricPayload(_ data: Data, kind: String, at timestamp: Date = Date()) {
@@ -242,11 +273,15 @@ actor DiagnosticEventStore {
         }
     }
 
-    func makeReport(metadata: DiagnosticReportMetadata) throws -> URL {
+    func makeReport(metadata: DiagnosticReportMetadata, capabilityScan: String? = nil) throws
+        -> URL
+    {
         let report = Self.renderReport(
             metadata: metadata,
             events: recentEvents(),
             connectTrace: recentConnectTrace(),
+            multiview: recentMultiviewLines(),
+            capabilityScan: capabilityScan,
             payloads: metricPayloads()
         )
         guard let data = report.data(using: .utf8) else {
@@ -264,11 +299,14 @@ actor DiagnosticEventStore {
     }
 
     /// The shared OpenCine report (environment header, privacy redaction, journal) with this app's
-    /// privacy note, connect-attempt trace and MetricKit payloads as its sections.
+    /// privacy note, connect-attempt trace, Multiview stage log, camera capability scan and
+    /// MetricKit payloads as its sections.
     static func renderReport(
         metadata: DiagnosticReportMetadata,
         events: [String],
         connectTrace: [String] = [],
+        multiview: [String] = [],
+        capabilityScan: String? = nil,
         payloads: [(name: String, data: Data)]
     ) -> String {
         let formatter = ISO8601DateFormatter()
@@ -283,9 +321,16 @@ actor DiagnosticEventStore {
                     "The connect-attempt trace below is closed tokens only (body family, DeviceInfo",
                     "known/unknown, pairing decision). It never leaves this phone unless you share",
                     "this file.",
+                    "The camera capability scan lists the connected camera's model, firmware and",
+                    "setting codes with their values, never its serial number or any text setting.",
                 ].joined(separator: "\n")
             ),
             Self.connectTraceSection(connectTrace),
+            Self.multiviewSection(multiview),
+            (
+                "Camera capability scan",
+                capabilityScan ?? "No camera was connected when this report was made."
+            ),
         ]
         if payloads.isEmpty {
             extras.append(
@@ -311,15 +356,27 @@ actor DiagnosticEventStore {
     }
 
     /// The technical details an operator can add to a problem report (reviewed in the form before
-    /// sending): the shared manual report on this app's journal and connect-attempt trace. Reads
-    /// the journals at once.
+    /// sending): the shared manual report on this app's journal, connect-attempt trace and
+    /// Multiview stage log. Reads the journals at once.
     nonisolated func manualReport(metadata: DiagnosticReportMetadata) -> String {
         DiagnosticReport.manualReport(
             environment: Self.environment(metadata),
             journal: Array(recentEvents().suffix(Self.maximumEventCount)),
             exceptions: [],
-            extras: [Self.connectTraceSection(recentConnectTrace())],
+            extras: [
+                Self.connectTraceSection(recentConnectTrace()),
+                Self.multiviewSection(recentMultiviewLines()),
+            ],
             isSafeNetwork: { _ in false })
+    }
+
+    private static func multiviewSection(_ lines: [String]) -> (name: String, body: String) {
+        (
+            "Multiview log",
+            lines.isEmpty
+                ? "No retained Multiview lines."
+                : lines.suffix(maximumMultiviewLineCount).joined(separator: "\n")
+        )
     }
 
     private static func connectTraceSection(_ trace: [String]) -> (name: String, body: String) {
@@ -446,6 +503,11 @@ final class AppDiagnostics: NSObject, MXMetricManagerSubscriber, @unchecked Send
         store.recordConnectTrace(line)
     }
 
+    /// One line of the Multiview stage's log hook; see `DiagnosticEventStore.recordMultiview`.
+    func recordMultiview(_ line: String) {
+        store.recordMultiview(line)
+    }
+
     /// Technical details for an operator's problem report.
     @MainActor
     func manualReport() -> String {
@@ -456,9 +518,11 @@ final class AppDiagnostics: NSObject, MXMetricManagerSubscriber, @unchecked Send
         return incidents.isEmpty ? report : report + "\n" + incidents
     }
 
+    /// The shared report; `capabilityScan` is the connected camera's read-only scan (#480), its
+    /// own section.
     @MainActor
-    func makeReport() async throws -> URL {
-        let url = try await store.makeReport(metadata: .current)
+    func makeReport(capabilityScan: String? = nil) async throws -> URL {
+        let url = try await store.makeReport(metadata: .current, capabilityScan: capabilityScan)
         store.record(.diagnosticsExported)
         return url
     }

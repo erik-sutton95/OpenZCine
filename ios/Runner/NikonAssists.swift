@@ -13,8 +13,8 @@ final class NikonMonitorLooks: MonitorLookProvider {
     var selection: LUTSelection = .builtIn(.log3G10Rec709)
     /// The shared preview borrows the calibrated native image; controls do not prepare its cube.
     var cube: CubeLUT? { nil }
-    /// The calibrated native graph does not apply the shared input-exposure option.
-    var appliesLUTExposure: Bool { false }
+    /// The native graph applies Match Exposure before the cube, in the recording curve (#448).
+    var appliesLUTExposure: Bool { true }
     var transfer: MonitorTransfer { .rec709 }
     var referenceClipByte: Int { 255 }
     func lutExposureTransfer(for transfer: MonitorTransfer) -> MonitorTransfer { transfer }
@@ -86,7 +86,8 @@ extension MonitorAssistState where Looks == NikonMonitorLooks {
     static let legacyConfigurationKey = "assistConfiguration.v1"
 
     /// The app's assist state. A first launch on the shared state seeds it from the Nikon blobs;
-    /// a fresh install takes the shared defaults (Nikon's zebra and compensation) with the LUT off.
+    /// a fresh install takes the shared defaults (Nikon's zebra and compensation) with only the
+    /// LUT preview on (S02-001, as on Android).
     static func restore(storage: UserDefaults = .standard) -> NikonAssistState {
         let firstRun = storage.data(forKey: nikonKeys.assist) == nil
         let state = NikonAssistState(
@@ -191,7 +192,8 @@ extension MonitorAssistState where Looks == NikonMonitorLooks {
             crushClipCompensation = defaults.crushClipCompensation
         case .peaking:
             peakingColor = .red
-            peakingSensitivity = .medium
+            peakingSensitivityPercent = MonitorPeakingSensitivityScale.defaultPercent
+            peakingMonoBackground = false
         default:
             return
         }
@@ -218,8 +220,9 @@ extension MonitorAssistState where Looks == NikonMonitorLooks {
             (value as? NSNumber).map(\.doubleValue).flatMap { $0.isFinite ? $0 : nil }
         }
 
-        // Tool on/off. The LUT starts off unless the operator had it on.
-        let live = tools("liveViewVisibleAssistTools") ?? tools("visibleAssistTools") ?? []
+        // Tool on/off. An operator's saved list decides the LUT too; with none, only the LUT
+        // preview starts on (S02-001), so a log body's first picture is graded.
+        let live = tools("liveViewVisibleAssistTools") ?? tools("visibleAssistTools") ?? [.lut]
         for tool in MonitorAssistSelection.allCases where tool != .magnification {
             if isOn(tool) != live.contains(tool) { toggle(tool) }
         }

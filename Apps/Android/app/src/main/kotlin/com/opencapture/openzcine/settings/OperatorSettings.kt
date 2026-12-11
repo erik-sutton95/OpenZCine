@@ -6,6 +6,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateOf
 import com.opencapture.monitorui.MonitorGuideAspect
 import com.opencapture.monitorui.MonitorGuideSafeAreas
+import com.opencapture.monitorui.MonitorGuideStyle
 import com.opencapture.monitorui.MonitorLevelStyle
 import com.opencapture.opencine.appkit.CameraSettingsPresetStore
 import com.opencapture.opencine.appkit.MonitorDisplayChrome
@@ -14,7 +15,9 @@ import com.opencapture.opencine.appkit.MonitorDisplayPreferences
 import com.opencapture.opencine.appkit.MonitorDisplaySection
 import com.opencapture.opencine.cameracontrols.PortraitFeedAspect
 import com.opencapture.opencine.appkit.MonitorOperatorPreferences
+import com.opencapture.opencine.media.MediaCacheLimit
 import com.opencapture.opencine.media.MonitorDesqueezeDirection
+import com.opencapture.opencine.nikon.TouchFocusStyle
 
 
 /**
@@ -30,11 +33,17 @@ public data class LocalFramingAssistConfiguration(
     public val guideMaskEnabled: Boolean = false,
     /** Action safe and title safe lines drawn inside each guide frame. */
     public val guideSafeAreas: MonitorGuideSafeAreas = MonitorGuideSafeAreas.STANDARD,
+    /** The taking frame, drawn solid; the other selected ratios draw dashed (OpenCine#465). */
+    public val primaryGuide: MonitorGuideAspect? = null,
+    /** Guide opacity, matte opacity, frame scale and the custom ratio (OpenCine#465). */
+    public val guideStyle: MonitorGuideStyle = MonitorGuideStyle.STANDARD,
     /** Whether the locally configured grid is drawn. */
     public val gridVisible: Boolean = false,
     public val ruleOfThirdsEnabled: Boolean = true,
     public val phiGridEnabled: Boolean = false,
     public val diagonalGridEnabled: Boolean = false,
+    /** The 4x4 grid, a switch of its own beside the three patterns (OpenCine#465). */
+    public val fourByFourGridEnabled: Boolean = false,
     public val centerCrosshairEnabled: Boolean = false,
     /** Whether the local camera-level overlay is visible. */
     public val levelEnabled: Boolean = false,
@@ -69,7 +78,7 @@ public data class LocalFramingAssistConfiguration(
 
     /** Whether at least one configured grid pattern is currently visible. */
     public val drawsGrid: Boolean
-        get() = gridVisible && (ruleOfThirdsEnabled || phiGridEnabled || diagonalGridEnabled)
+        get() = gridVisible && (ruleOfThirdsEnabled || phiGridEnabled || diagonalGridEnabled || fourByFourGridEnabled)
 
     /** Local horizontal monitor scale after applying the selected de-squeeze. */
     public val horizontalPresentationScale: Float
@@ -217,6 +226,13 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
             default = com.opencapture.openzcine.core.RelayEncoderProfile.LOW_LATENCY.wireValue,
         )
     /**
+     * What a relay viewer grades the picture with (iOS `relayViewerLook`, the same stored values):
+     * the broadcaster's look by default, or Off, or this device's own LUT. Read back through
+     * [com.opencapture.opencine.relay.RelayViewerLookChoice.fromStored].
+     */
+    public val relayViewerLook: Text =
+        Text("relay.viewer.look", default = com.opencapture.opencine.relay.RelayViewerLookChoice.DEFAULT.storedValue)
+    /**
      * Enables the live-view focus-by-wire scrub strip in video and photo mode (**default off**).
      * Surfaced as a row inside the FOCUS popup rather than Operator Setup, mirroring the iOS
      * shell; off hides the strip even in an AF focus mode.
@@ -228,10 +244,40 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
      */
     public val mfDriveScrubEnabled: Toggle = Toggle("controls.mfDriveScrub", default = false)
 
+    /**
+     * Focus pull between AF points (#437): the Focus Panel on the live surface. Off by default; on,
+     * it takes the focus dial's place (the shared surface shows one focus accessory). Twin of iOS
+     * `PreferencesStore.loadFocusPullEnabled`.
+     */
+    public val focusPullEnabled: Toggle = Toggle("controls.focusPull", default = false)
+
     private val levelStyleState = mutableStateOf(loadLevelStyle())
     private val streamPresetState = mutableStateOf(loadStreamPreset())
     private val qualityBiasState = mutableStateOf(loadQualityBias())
     private val portraitFeedAspectState = mutableStateOf(loadPortraitFeedAspect())
+    private val touchFocusStyleState = mutableStateOf(loadTouchFocusStyle())
+
+    /**
+     * What a tap on the picture does besides moving the AF point (iOS `touchFocusStyle`). Auto
+     * follows the AF mode; Instant always focuses at once; Cinematic lets AF-C and AF-F rack to the
+     * point at the camera's movie AF speed. Shown under the FOCUS popup's AF Mode tab.
+     */
+    public var touchFocusStyle: TouchFocusStyle
+        get() = touchFocusStyleState.value
+        set(new) {
+            touchFocusStyleState.value = new
+            preferences.edit().putString(TOUCH_FOCUS_STYLE_KEY, new.name).apply()
+        }
+    private val cacheLimitState = mutableStateOf(
+        MediaCacheLimit.fromStored(preferences.getInt(CACHE_LIMIT_KEY, 0).takeIf { it > 0 }))
+
+    /** Settings > Storage > Cache Limit: the media cache's cap, 40 GB until the operator picks one. */
+    public var cacheLimit: MediaCacheLimit
+        get() = cacheLimitState.value
+        set(new) {
+            cacheLimitState.value = new
+            preferences.edit().putInt(CACHE_LIMIT_KEY, new.gigabytes).apply()
+        }
 
     /**
      * Writes a stream-settings pick onto the setup it was made on, when there is a live one.
@@ -318,6 +364,7 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
             keepScreenAwake,
             autoRotateFeedEnabled,
             mfDriveScrubEnabled,
+            focusPullEnabled,
         )
 
     private fun loadLevelStyle(): MonitorLevelStyle =
@@ -333,6 +380,11 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
         LiveViewQualityBias.fromStoredName(preferences.getString(QUALITY_BIAS_KEY, null))
             ?: LiveViewQualityBias.SHIPPED_DEFAULT
 
+    private fun loadTouchFocusStyle(): TouchFocusStyle =
+        preferences.getString(TOUCH_FOCUS_STYLE_KEY, null)
+            ?.let { stored -> TouchFocusStyle.entries.firstOrNull { it.name == stored } }
+            ?: TouchFocusStyle.AUTO
+
     private fun loadPortraitFeedAspect(): PortraitFeedAspect =
         if (preferences.getString(PORTRAIT_FEED_ASPECT_KEY, null) == "FILL") PortraitFeedAspect.FILL
         else PortraitFeedAspect.FIT_16X9
@@ -343,9 +395,15 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
         const val STREAM_PRESET_KEY = "link.streamPreset.v1"
         const val QUALITY_BIAS_KEY = "link.qualityBias.v1"
         const val PORTRAIT_FEED_ASPECT_KEY = "display.portraitFeedAspect.v1"
+        const val TOUCH_FOCUS_STYLE_KEY = "controls.touchFocusStyle.v1"
+        const val CACHE_LIMIT_KEY = "cache.limitGigabytes"
         const val REMOTE_SHUTTER_KEY = "OpenZCine.RemoteShutter"
+        // Settings > Display offers the REC border, Touch AF and device battery switches (each on
+        // by default), and the tray's TURN chip holds the picture's turn, stored like iOS.
         val DISPLAY_KEYS = MonitorDisplayPreferences.Keys("monitorDisplay.live.v1", "monitorDisplay.clean.v1",
-            "monitorDisplay.command.v1")
+            "monitorDisplay.command.v1", recordingBorder = "monitorDisplay.recordingBorder.v1",
+            touchFocus = "monitorDisplay.touchFocus.v1", deviceBattery = "monitorDisplay.deviceBattery.v1",
+            feedRotation = "monitorDisplay.feedRotation.v1")
     }
 }
 

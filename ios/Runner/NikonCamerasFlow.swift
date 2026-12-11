@@ -188,6 +188,7 @@ final class NativeNikonPort: NikonConnectPort {
         withObservationTracking {
             _ = model.resolvedConnectionPhase
             _ = model.connectionStageDetail
+            _ = model.connectionPairingCode
             _ = model.connection
             _ = model.isConnectionProgressPresented
         } onChange: { [weak self] in
@@ -220,7 +221,8 @@ final class NativeNikonPort: NikonConnectPort {
         case .idle, .connected:
             break
         default:
-            onPhase?(phase, model.connectionStageDetail.isEmpty ? nil : model.connectionStageDetail)
+            let stage = model.connectionStageDetail
+            onPhase?(phase, model.pairingCodeDetail(for: phase) ?? (stage.isEmpty ? nil : stage))
         }
     }
 
@@ -438,6 +440,7 @@ struct NikonConnectFlow {
     /// The live step beats a static phase line while a step is grinding; never the discovery
     /// loop's `connectionMessage`, which it keeps overwriting.
     private var detail: String {
+        if let code = model.pairingCodeDetail(for: phase) { return code }
         let stage = model.connectionStageDetail
         if !stage.isEmpty, phase != .connected, phase != .readyToJoin { return stage }
         // Without the progress sheet the session's own message (a live view that did not start,

@@ -5,9 +5,24 @@ import com.opencapture.openzcine.bridge.SwiftCore
 import com.opencapture.openzcine.lut.AndroidLutLibrary
 import com.opencapture.opencine.media.MonitorLUTCubeCache
 import com.opencapture.opencine.media.MonitorLUTCube
+import com.opencapture.opencine.media.MonitorLUTExposureCompensation
+import com.opencapture.opencine.media.MonitorZebraMidtoneTarget
 
 private const val TAG = "ZCFeedEffects"
 private const val BUILT_IN_LUT_SIZE = 33
+
+/**
+ * The cube a relay host shares for [selection]: the same cube its live picture renders (a
+ * built-in baked at the live size, an imported look as the library packed it).
+ */
+internal fun sharedLookCube(selection: FeedLutSelection, lutLibrary: AndroidLutLibrary?): MonitorLUTCube? =
+    when (selection) {
+        is FeedLutSelection.BuiltIn ->
+            SwiftCore.bakeLut(selection.value.wireOrdinal, BUILT_IN_LUT_SIZE)?.let { MonitorLUTCube(BUILT_IN_LUT_SIZE, it) }
+        is FeedLutSelection.Stored ->
+            lutLibrary?.packedCube(selection.value)?.let { MonitorLUTCube(it.cubeSize, it.rgba) }
+        is FeedLutSelection.SharedByHost -> selection.cube
+    }
 
 /**
  * Immutable renderer input produced entirely from shared Swift policy.
@@ -21,6 +36,8 @@ internal class FeedEffectsRenderPlan(
     val baseCube: MonitorLUTCube?,
     val limitsPaintCube: MonitorLUTCube?,
     val limitsWeightCube: MonitorLUTCube?,
+    /** Greys the picture under the peaking marks (`FeedEffectsConfiguration.peakingMonoBackground`). */
+    val peakingMonoBackground: Boolean = false,
 ) {
     internal val nativePlan: com.opencapture.opencine.media.FeedEffectsRenderPlan by lazy {
         com.opencapture.opencine.media.FeedEffectsRenderPlan(
@@ -28,6 +45,7 @@ internal class FeedEffectsRenderPlan(
             peaking = effects.peaking, peakingColor = configuration.peakingColor,
             peakingRatioThreshold = configuration.peakingRatioThreshold,
             peakingNoiseGate = configuration.peakingNoiseGate,
+            peakingMonoBackground = effects.peaking && peakingMonoBackground,
             zebraHighlightOn = effects.zebra && configuration.highlightEnabled,
             zebraHighlightCode = configuration.highlightCode,
             zebraHighlightColor = configuration.highlightColor,
@@ -114,7 +132,8 @@ internal class FeedEffectsRenderPlans(
         }
         val baseCube = baseCube(effects, renderConfiguration, lutLibrary)
         val limitsActive = effects.falseColor == FeedFalseColorScale.LIMITS
-        val readingCurveOrdinal = renderConfiguration.curveOrdinal + if (effects.falseColorRec709) 4 else 0
+        val readingCurveOrdinal = renderConfiguration.curveOrdinal +
+            if (effects.falseColorRec709) ExposureCurveOrdinals.READ_THROUGH_LOOK_OFFSET else 0
         val limitsPaint =
             if (limitsActive) {
                 cachedCube(
@@ -154,6 +173,7 @@ internal class FeedEffectsRenderPlans(
                 baseCube = baseCube,
                 limitsPaintCube = limitsPaint,
                 limitsWeightCube = limitsWeight,
+                peakingMonoBackground = configuration.peakingMonoBackground,
             )
         if (BuildConfig.DEBUG) {
             Log.d(
@@ -169,24 +189,34 @@ internal class FeedEffectsRenderPlans(
     private fun renderConfiguration(
         configuration: FeedEffectsConfiguration,
         cameraInput: ExposureAssistCameraInput,
-    ): FeedEffectsRenderConfiguration =
-        requireNotNull(
+    ): FeedEffectsRenderConfiguration {
+        // A mid-grey midtone zebra reads this camera's curve (#470); a level needs no lookup.
+        val midtoneIre =
+            if (configuration.zebraMidtoneTarget == MonitorZebraMidtoneTarget.LEVEL) {
+                configuration.zebraMidtoneIre
+            } else {
+                resolveExposureAssistMapping(cameraInput)?.let { configuration.midtoneMonitorIre(it.transfer) }
+                    ?: configuration.zebraMidtoneIre
+            }
+        return requireNotNull(
             SwiftCore.feedEffectsConfiguration(
                 cameraInput.codec,
+                cameraInput.movieTone,
                 cameraInput.isoWireValue,
                 cameraInput.baseIso,
                 cameraInput.stillsToneMode,
-                configuration.peakingSensitivity.ordinal,
+                configuration.peakingSensitivityPercent,
                 configuration.peakingColor.ordinal,
                 configuration.zebraHighlightEnabled,
                 configuration.zebraHighlightIre,
                 configuration.zebraHighlightColor.ordinal,
                 configuration.zebraMidtoneEnabled,
-                configuration.zebraMidtoneIre,
+                midtoneIre,
                 configuration.zebraMidtoneColor.ordinal,
             ),
         ) { "core rejected the effect configuration" }
             .let(FeedEffectsRenderConfiguration::parse)
+    }
 
     private fun baseCube(
         effects: FeedEffects,
@@ -210,22 +240,42 @@ internal class FeedEffectsRenderPlans(
                         )
                     }
                 selection is FeedLutSelection.BuiltIn ->
-                    cachedCube(
-                        key = "lut:${selection.value.wireOrdinal}:$BUILT_IN_LUT_SIZE",
-                        size = BUILT_IN_LUT_SIZE,
-                    ) {
-                        SwiftCore.bakeLut(selection.value.wireOrdinal, BUILT_IN_LUT_SIZE)
+                    exposed(effects, configuration, "lut:${selection.value.wireOrdinal}") {
+                        cachedCube(
+                            key = "lut:${selection.value.wireOrdinal}:$BUILT_IN_LUT_SIZE",
+                            size = BUILT_IN_LUT_SIZE,
+                        ) {
+                            SwiftCore.bakeLut(selection.value.wireOrdinal, BUILT_IN_LUT_SIZE)
+                        }
                     }
                 selection is FeedLutSelection.Stored ->
                     lutLibrary?.packedCube(selection.value)?.let { packed ->
-                        MonitorLUTCube(packed.cubeSize, packed.rgba)
+                        val stored = MonitorLUTCube(packed.cubeSize, packed.rgba)
+                        // The library swaps the payload on a re-import, so its identity re-pulls.
+                        val identity = System.identityHashCode(packed.rgba)
+                        exposed(effects, configuration, "stored:${selection.value}:$identity") { stored }
                     }
+                selection is FeedLutSelection.SharedByHost -> selection.cube
                 else -> null
             }
         if (cube == null && (effects.falseColor != null || selection != null)) {
             Log.w(TAG, "core returned no base cube for $effects; base look disabled")
         }
         return cube
+    }
+
+    /** The look with Match Exposure (#448) before it, in the recording curve; the plain cube at 0. */
+    private fun exposed(
+        effects: FeedEffects,
+        configuration: FeedEffectsRenderConfiguration,
+        key: String,
+        look: () -> MonitorLUTCube?,
+    ): MonitorLUTCube? {
+        val stops = MonitorLUTExposureCompensation.snap(effects.lutExposureStops)
+        if (stops == 0.0) return look()
+        return cubes.value("$key:ev$stops:${configuration.curveOrdinal}") {
+            look()?.compensatingExposure(stops, exposureCurveTransfer(configuration.curveOrdinal))
+        }
     }
 
     private fun cachedCube(key: String, size: Int, bake: () -> ByteArray?): MonitorLUTCube? =
