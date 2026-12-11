@@ -9,6 +9,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.stringResource
 import com.opencapture.monitorui.MonitorBackdropPolicy
 import com.opencapture.monitorui.MonitorBackdropSource
 import com.opencapture.opencine.appkit.MonitorInspectorPreviewClient
@@ -191,8 +192,8 @@ internal fun NikonInspectorImagePreview(
                 (effects.falseColor == null || it.falseColorReady) }
     }
     if (plan == null || colorMode != LiveFeedColorMode.SDR) {
-        com.opencapture.monitorui.MonitorImagePreview(null, "${tool.title} image preview",
-            waitingLabel = "Preview unavailable")
+        com.opencapture.monitorui.MonitorImagePreview(null, stringResource(R.string.ui_x_image_preview, tool.title),
+            waitingLabel = stringResource(R.string.ui_preview_unavailable))
     } else {
         com.opencapture.opencine.cameracontrols.MonitorOperatorInspectorImagePreview(
             tool, assists.shared, client, plan.nativePlan, sourceIdentity, colorMode.ordinal, false)

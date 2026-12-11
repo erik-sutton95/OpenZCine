@@ -1,5 +1,6 @@
 package com.opencapture.openzcine.multiview
 
+import androidx.compose.ui.res.stringResource
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -82,6 +83,7 @@ import com.opencapture.openzcine.ExposureAssistCameraInput
 import com.opencapture.openzcine.FeedFalseColorScale
 import com.opencapture.openzcine.FeedLut
 import com.opencapture.openzcine.FeedLutSelection
+import com.opencapture.openzcine.R
 import com.opencapture.openzcine.multicam.MulticamCameraEditor
 import com.opencapture.openzcine.multicam.MulticamEditorSession
 import com.opencapture.openzcine.multicam.MulticamFalseColor
@@ -552,7 +554,7 @@ class ZCineMultiview(
     @Composable
     override fun SettingsPreview(slot: Int, modifier: Modifier) {
         MonitorImagePreview(
-            shown[slot], "${coordinator.cameraName(slot).orEmpty()} picture",
+            shown[slot], stringResource(R.string.ui_x_picture, coordinator.cameraName(slot).orEmpty()),
             modifier.testTag("multiview.settings.preview"),
         )
     }
@@ -621,7 +623,7 @@ class ZCineMultiview(
     @Composable
     private fun Unavailable() {
         Text(
-            "Not available on this camera", style = MonitorTypography.text(13f, FontWeight.Medium),
+            stringResource(R.string.ui_not_available_on_this_camera), style = MonitorTypography.text(13f, FontWeight.Medium),
             color = MonitorPalette.muted,
         )
     }
