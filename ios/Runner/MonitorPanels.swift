@@ -1774,6 +1774,94 @@ struct MFDriveVerticalScrub: View {
     }
 }
 
+/// Power zoom W / T for a PZ lens, the drive speed in the body menu's steps, and the HI-RES switch.
+/// Hold to drive, release to stop: the press lives in gesture state, so a cancelled touch (an
+/// alert, the app leaving the screen) also stops the lens.
+struct PowerZoomRocker: View {
+    @Environment(NativeAppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if model.showsPowerZoom {
+                PowerZoomHoldButton(direction: .tele)
+                Menu {
+                    ForEach(NikonPowerZoom.speeds.reversed(), id: \.self) { speed in
+                        Button(NikonPowerZoom.speedLabel(speed)) { model.powerZoomSpeed = speed }
+                    }
+                } label: {
+                    VStack(spacing: 1) {
+                        Text("SPD").foregroundStyle(LiveDesign.muted)
+                        Text(NikonPowerZoom.speedLabel(model.powerZoomSpeed))
+                            .foregroundStyle(LiveDesign.text)
+                    }
+                    .frame(width: 36, height: 30)
+                }
+                .accessibilityLabel("Power zoom speed \(model.powerZoomSpeed)")
+                PowerZoomHoldButton(direction: .wide)
+            }
+            if model.showsHiResZoom {
+                let on = NikonHiResZoom.isOn(model.cameraPropertySnapshot.hiResZoom)
+                Button {
+                    model.toggleHiResZoom()
+                } label: {
+                    Text("HI-RES")
+                        .font(.system(size: 8, weight: .bold, design: .monospaced))
+                        .foregroundStyle(on ? LiveDesign.accent : LiveDesign.muted)
+                        .frame(width: 40, height: 26)
+                }
+                .buttonStyle(.plain)
+                .opacity(model.isRecording ? 0.55 : 1)
+                .accessibilityLabel("Hi-Res Zoom")
+                .accessibilityValue(on ? "On" : "Off")
+                .accessibilityIdentifier("monitor.hiResZoom")
+            }
+        }
+        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+        .padding(.vertical, 8)
+        .padding(.horizontal, 4)
+        .liquidGlass(in: Capsule())
+        .onDisappear { model.stopPowerZoom() }
+    }
+}
+
+/// One W or T key: drives while pressed.
+private struct PowerZoomHoldButton: View {
+    @Environment(NativeAppModel.self) private var model
+    let direction: NikonPowerZoomDirection
+    @GestureState private var pressed = false
+
+    var body: some View {
+        let held = model.powerZoomHeld == direction
+        Text(direction == .tele ? "T" : "W")
+            .font(.system(size: 14, weight: .bold, design: .rounded))
+            .foregroundStyle(held ? LiveDesign.accent : LiveDesign.text)
+            .frame(width: 40, height: 40)
+            .background(Circle().fill(held ? LiveDesign.accentDim : Color.white.opacity(0.08)))
+            .contentShape(Circle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($pressed) { _, state, _ in state = true }
+            )
+            .onChange(of: pressed) { _, now in
+                if now { model.startPowerZoom(direction) } else { model.stopPowerZoom() }
+            }
+            .accessibilityElement()
+            .accessibilityLabel(direction == .tele ? "Zoom in" : "Zoom out")
+            .accessibilityHint("Hold to drive the power zoom.")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                // VoiceOver cannot hold: a short nudge.
+                model.startPowerZoom(direction)
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    model.stopPowerZoom()
+                }
+            }
+            .accessibilityIdentifier(
+                direction == .tele ? "monitor.powerZoomTele" : "monitor.powerZoomWide")
+    }
+}
+
 #if DEBUG
     /// Debug trigger for the focus-peaking frame corpus.
     ///
