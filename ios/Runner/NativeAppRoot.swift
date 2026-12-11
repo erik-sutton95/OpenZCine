@@ -11022,6 +11022,8 @@ final class NativeAppModel {
             (.activePicCtrlItem, 2),
             (.stillFocusMode, 1),
             (.stillFocusMeteringMode, 2),
+            // The first-generation stills AF area; each body advertises only one of the two.
+            (.focusMeteringMode, 2),
             (.afSubjectDetection, 1),
             (.exposureBiasCompensation, 2),
             // The photo ISO values the body lists (OpenCine #433).
@@ -13666,9 +13668,11 @@ final class NativeAppModel {
     private func applyStillControl(
         _ control: PTPCameraControl, picker: CameraPicker, value: String
     ) {
-        guard let write = PTPCameraPropertyWrite.request(control: control, label: value) else {
-            return
-        }
+        // The snapshot routes a first-generation body's AF area to 0x501C (#452).
+        guard
+            let write = PTPCameraPropertyWrite.request(
+                control: control, label: value, snapshot: reportedPropertySnapshot)
+        else { return }
         cameraPropertySnapshot = cameraPropertySnapshot.applying(
             property: write.property, data: write.data)
         publishCameraDisplayState()
