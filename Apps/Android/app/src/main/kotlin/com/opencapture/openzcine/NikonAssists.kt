@@ -158,6 +158,8 @@ internal fun nikonPresetParts(
         when (val lut = assists.lut) {
             is FeedLutSelection.BuiltIn -> "builtIn:${lut.value.id}"
             is FeedLutSelection.Stored -> "stored:${lut.value.category.name}/${lut.value.fileName}"
+            // A look followed from the broadcaster is the host's cube: a preset keeps none.
+            is FeedLutSelection.SharedByHost -> null
         }
     }, apply = { text ->
         val selection = when {
