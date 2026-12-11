@@ -618,7 +618,7 @@ class MediaLibraryStateTest {
             MediaLibraryFilters(
                 formats = setOf(MediaFormatFilter.MOV),
                 resolutions = setOf(MediaResolutionFilter.FOUR_K),
-                dateWindow = MediaDateWindowFilter.TODAY,
+                captureDay = "20260715",
                 storageId = 11,
             )
 
@@ -780,40 +780,27 @@ class MediaLibraryStateTest {
     }
 
     @Test
-    fun `date windows cover today seven and thirty days and only when they split the listing`() {
+    fun `each capture day is a date choice newest first and only when it splits the listing`() {
         fun daysAgo(days: Long) = TODAY.minusDays(days).format(DateTimeFormatter.BASIC_ISO_DATE) + "T120000"
-
-        assertTrue(MediaDateWindowFilter.TODAY.contains(daysAgo(0), TODAY))
-        assertFalse(MediaDateWindowFilter.TODAY.contains(daysAgo(1), TODAY))
-        assertTrue(MediaDateWindowFilter.LAST_7_DAYS.contains(daysAgo(6), TODAY))
-        assertFalse(MediaDateWindowFilter.LAST_7_DAYS.contains(daysAgo(7), TODAY))
-        assertTrue(MediaDateWindowFilter.LAST_30_DAYS.contains(daysAgo(29), TODAY))
-        assertFalse(MediaDateWindowFilter.LAST_30_DAYS.contains(daysAgo(30), TODAY))
-        for (malformed in listOf("", "2026", "not-a-date", "20261332T120000")) {
-            assertFalse(MediaDateWindowFilter.LAST_30_DAYS.contains(malformed, TODAY))
-        }
 
         val spread =
             listOf(
                 clip(1, "A001.MOV", captureDate = daysAgo(0)),
                 clip(2, "A002.MP4", captureDate = daysAgo(3)),
                 clip(3, "A003.MP4", captureDate = daysAgo(90)),
+                clip(4, "A004.MP4", captureDate = "20261332T120000"),
             )
         assertEquals(
-            listOf(
-                MediaDateWindowFilter.TODAY,
-                MediaDateWindowFilter.LAST_7_DAYS,
-                MediaDateWindowFilter.LAST_30_DAYS,
-            ),
-            filterOptions(spread, TODAY).dateWindows,
+            listOf("20260727", "20260724", "20260428"),
+            filterOptions(spread, TODAY).captureDays,
         )
-        // Everything shot today: every window selects every row, so none of them filters.
-        val allToday =
+        // Everything shot on one day: the day selects every row, so it does not filter.
+        val oneDay =
             listOf(
                 clip(1, "A001.MOV", captureDate = daysAgo(0)),
                 clip(2, "A002.MP4", captureDate = daysAgo(0)),
             )
-        assertTrue(filterOptions(allToday, TODAY).dateWindows.isEmpty())
+        assertTrue(filterOptions(oneDay, TODAY).captureDays.isEmpty())
     }
 
     @Test
@@ -824,15 +811,19 @@ class MediaLibraryStateTest {
             MediaLibraryFilters(
                 formats = setOf(MediaFormatFilter.MOV, MediaFormatFilter.JPEG),
                 resolutions = setOf(MediaResolutionFilter.SIX_K),
-                dateWindow = MediaDateWindowFilter.TODAY,
+                captureDay = "20260727",
                 storageId = 11,
+                shapes = setOf(com.opencapture.opencine.media.MonitorMediaShape.TALL),
+                minimumRating = 3,
             )
 
         val retained = stale.retainingOfferedChips(filterOptions(photos, TODAY))
 
         assertEquals(setOf(MediaFormatFilter.JPEG), retained.formats)
         assertTrue(retained.resolutions.isEmpty())
-        assertNull(retained.dateWindow)
+        assertNull(retained.captureDay)
+        assertTrue(retained.shapes.isEmpty())
+        assertNull(retained.minimumRating)
         // Card selection is scoped by the inserted cards, not by the category's media.
         assertEquals(11L, retained.storageId)
     }

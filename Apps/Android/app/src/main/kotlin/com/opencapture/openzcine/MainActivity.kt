@@ -1456,6 +1456,7 @@ class MainActivity : ComponentActivity() {
                                         autoPlayFirstProxy = DemoHarness.autoPlaysMedia(intent),
                                         onRatingDiagnostic = diagnostics::record,
                                         tetherReview = root.mediaTetherReview,
+                                        filterMemory = root.mediaFilterMemory,
                                         cameraCaptures = remember(active) {
                                             active.events
                                                 .filter { it is CameraSessionEvent.StillCaptureCompleted }
@@ -1502,6 +1503,7 @@ class MainActivity : ComponentActivity() {
                             autoPlayFirstProxy = localReview?.screen ==
                                 com.opencapture.monitorui.ReviewLaunch.Screen.PLAYBACK,
                             onRatingDiagnostic = diagnostics::record,
+                            filterMemory = root.mediaFilterMemory,
                             onClose = { shell.dismissCover() },
                         )
                     }

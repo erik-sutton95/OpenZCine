@@ -17,10 +17,11 @@ struct NikonAppGalleryProjection {
         clips: [MediaClip], actualIDs: [String: MediaAssetID], category: MediaCategoryTab,
         sort: MediaSortOrder, formats: Set<MediaFormatChip>,
         resolutions: Set<NikonMediaResolutionBucket>,
-        photoSizes: Set<NikonMediaPhotoSizeClass>, dateWindow: NikonMediaDateWindow?,
+        photoSizes: Set<NikonMediaPhotoSizeClass>, captureDay: String?,
         storage: UInt32?,
         requireLocal: Bool, downloaded: (MediaClip) -> Bool, showsRawVideo: Bool = false,
-        capturedSince: String? = nil,
+        capturedSince: String? = nil, shapes: Set<MonitorMediaShape> = [],
+        minimumRating: Int? = nil,
         now: Date = Date(), calendar: Calendar = .current
     ) {
         MediaPerformanceProbe.count(.projectionPass)
@@ -38,9 +39,10 @@ struct NikonAppGalleryProjection {
             category: Self.category(category), sort: Self.sort(sort),
             formats: Set(formats.map(\.rawValue)),
             resolutions: Set(resolutions.map(\.rawValue)),
-            photoSizes: Set(photoSizes.map(\.rawValue)), dateWindow: dateWindow?.rawValue,
+            photoSizes: Set(photoSizes.map(\.rawValue)), dateWindow: captureDay,
             storage: storage.map(String.init), requireLocal: requireLocal,
-            capturedSince: capturedSince)
+            capturedSince: capturedSince, shapes: Set(shapes.map(\.rawValue)),
+            minimumRating: minimumRating)
         result = MonitorMediaProjection.project(ids, request: request, policy: policy)
     }
     var gridClips: [MediaClip] { result.gridIDs.compactMap { rowsByID[$0] } }
@@ -72,7 +74,8 @@ struct NikonAppGalleryProjection {
             category: category, sort: request.sort, formats: request.formats,
             resolutions: request.resolutions, photoSizes: request.photoSizes,
             dateWindow: request.dateWindow, storage: request.storage,
-            requireLocal: request.requireLocal, capturedSince: request.capturedSince)
+            requireLocal: request.requireLocal, capturedSince: request.capturedSince,
+            shapes: request.shapes, minimumRating: request.minimumRating)
         return MonitorMediaProjection.project(ids, request: other, policy: policy).gridIDs.count
     }
     var filterOptions: NikonMediaFilterOptions {
@@ -82,9 +85,16 @@ struct NikonAppGalleryProjection {
                 NikonMediaResolutionBucket.init(rawValue:)),
             photoSizes: result.offered.photoSizes.compactMap(
                 NikonMediaPhotoSizeClass.init(rawValue:)),
-            dateWindows: result.offered.dateWindows.compactMap(NikonMediaDateWindow.init(rawValue:))
-        )
+            dateWindows: [])
     }
+    /// DATE choices: one camera capture day (`YYYYMMDD`) each, newest first.
+    var captureDays: [String] { result.offered.dateWindows }
+    /// SHAPE choices that split the current tab.
+    var shapes: [MonitorMediaShape] {
+        result.offered.shapes.compactMap(MonitorMediaShape.init(rawValue:))
+    }
+    /// RATING thresholds that split the current tab.
+    var ratings: [Int] { result.offered.ratings }
     func series(for clip: MediaClip) -> BurstSeries? {
         guard let id = idsByLegacy[clip.id], let group = result.group(for: id) else { return nil }
         return .init(memberIDs: group.members.compactMap { rowsByID[$0]?.id })
@@ -115,7 +125,7 @@ struct NikonAppGalleryProjection {
     static func ungroupedExpanded(_ clips: [MediaClip]) -> [MediaClip] {
         Self(
             clips: [], actualIDs: [:], category: .all, sort: .newest,
-            formats: [], resolutions: [], photoSizes: [], dateWindow: nil, storage: nil,
+            formats: [], resolutions: [], photoSizes: [], captureDay: nil, storage: nil,
             requireLocal: false, downloaded: { _ in false }
         ).expanded(clips, current: [])
     }
@@ -162,7 +172,7 @@ struct NikonAppGalleryProjection {
             pixelHeight: clip.pixelHeight, sourcePixelWidth: clip.sourcePixelWidth,
             storageID: clip.storageID, storageMembership: memberships.isEmpty ? nil : memberships,
             handle: clip.handle, favorite: clip.isFavorite, rating: clip.starRating,
-            localEligible: localEligible)
+            localEligible: localEligible, exifOrientation: clip.exifOrientation)
     }
     static func sourceID(_ clip: MediaClip) -> MediaAssetID {
         NikonMediaLibraryAssets.asset(
@@ -197,10 +207,11 @@ extension NativeAppModel {
         return .init(
             clips: mediaClips, actualIDs: actualIDs, category: mediaCategoryTab,
             sort: mediaSortOrder, formats: mediaFormatFilters, resolutions: mediaResolutionFilters,
-            photoSizes: mediaPhotoSizeFilters, dateWindow: mediaDateWindow,
+            photoSizes: mediaPhotoSizeFilters, captureDay: mediaCaptureDay,
             storage: mediaStorageSlotFilter,
             requireLocal: !isConnected, downloaded: isClipDownloaded, showsRawVideo: showRawVideo,
-            capturedSince: mediaSessionCapturedSince)
+            capturedSince: mediaSessionCapturedSince, shapes: mediaShapeFilters,
+            minimumRating: mediaMinimumRating)
     }
 
     /// The tether session of the camera this browser lists, when it has one (#439).
@@ -230,6 +241,7 @@ extension NativeAppModel {
         -> MonitorMediaGalleryPresentation
     {
         let options = pass.filterOptions
+        let year = Calendar.current.component(.year, from: Date())
         let slots = mediaBrowserSource == .camera ? mediaStorageSlots : []
         let session = mediaTetherSession
         return .init(
@@ -250,14 +262,16 @@ extension NativeAppModel {
                 formats: options.formats.map(\.rawValue),
                 resolutions: options.resolutions.map(\.rawValue),
                 photoSizes: options.photoSizes.map { .init(id: $0.rawValue, label: $0.rawValue) },
-                dateWindows: options.dateWindows.map { .init(id: $0.rawValue, label: $0.rawValue) },
+                dateWindows: pass.captureDays.map {
+                    .init(id: $0, label: MonitorMediaCaptureStamp.dayLabel($0, currentYear: year))
+                },
                 storage: slots.map {
                     .init(id: String($0.storageID), label: "SLOT \($0.slotNumber)")
                 },
                 formatSelection: Set(mediaFormatFilters.map(\.rawValue)),
                 resolutionSelection: Set(mediaResolutionFilters.map(\.rawValue)),
                 photoSizeSelection: Set(mediaPhotoSizeFilters.map(\.rawValue)),
-                dateWindow: mediaDateWindow?.rawValue,
+                dateWindow: mediaCaptureDay,
                 storageID: mediaStorageSlotFilter.map(String.init),
                 session: session.map { session in
                     .init(
@@ -266,7 +280,13 @@ extension NativeAppModel {
                             ? MonitorMediaTetherSession.sessionScopeID
                             : MonitorMediaTetherSession.allScopeID,
                         followsLatest: mediaTetherReview.follow.isOn)
-                }),
+                },
+                shapes: pass.shapes.map { .init(id: $0.rawValue, label: $0.rawValue) },
+                shapeSelection: Set(mediaShapeFilters.map(\.rawValue)),
+                ratings: pass.ratings.map {
+                    .init(id: String($0), label: MonitorMediaRatingThreshold.label($0))
+                },
+                minimumRating: mediaMinimumRating.map(String.init)),
             storage: slots.map {
                 .init(
                     id: String($0.storageID), title: "Slot \($0.slotNumber)",
@@ -288,7 +308,17 @@ extension NativeAppModel {
                 toggleMediaPhotoSizeFilter(value)
             }
         case .dateWindow(let id):
-            if let value = NikonMediaDateWindow(rawValue: id) { toggleMediaDateWindow(value) }
+            // Only an offered day, or the selected one being cleared, is a capture day.
+            guard id == mediaCaptureDay || mediaGalleryProjection.captureDays.contains(id)
+            else { return }
+            toggleMediaCaptureDay(id)
+        case .shape(let id):
+            if let value = MonitorMediaShape(rawValue: id) { toggleMediaShapeFilter(value) }
+        case .rating(let id):
+            guard let value = Int(id),
+                value == mediaMinimumRating || mediaGalleryProjection.ratings.contains(value)
+            else { return }
+            toggleMediaMinimumRating(value)
         case .storage(let id):
             guard mediaBrowserSource == .camera, let value = UInt32(id),
                 mediaStorageSlots.contains(where: { $0.storageID == value })
