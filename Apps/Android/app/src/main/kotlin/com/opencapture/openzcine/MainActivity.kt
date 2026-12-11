@@ -245,6 +245,9 @@ class MainActivity : ComponentActivity() {
             OperatorSettings(applicationContext).also { settings ->
                 debugPortraitAspect?.let { settings.portraitFeedAspect = it }
             }
+        // The cache keeps to the operator's limit; a delivery run reading originals holds eviction.
+        root.mediaCacheStore.limitBytes = { operatorSettings.cacheLimit.bytes }
+        root.mediaCacheStore.evictionAllowed = { !root.mediaDeliveryCoordinator.isActive }
         // Screenshot affordance: open the Edit view straight away (zc.demo.chromeEdit).
         val debugChromeEdit = DemoHarness.chromeEditMode(intent) ?: MonitorReview.chromeEdit(localReview)
         // Camera-monitor chrome owns the whole panel, like the iOS shell: the shared launch draws
@@ -730,6 +733,12 @@ class MainActivity : ComponentActivity() {
                         remember(watching) {
                             restoreNikonAssists(applicationContext, availableStoredLut = lutLibrary::contains)
                         }
+                    // Follow Host (the default), Off or this device's own LUT, over the
+                    // broadcaster's shared look (iOS `liveLUTSelection`).
+                    val watchHostLook by watching.hostLook.collectAsState()
+                    val watchLookChoice =
+                        com.opencapture.opencine.relay.RelayViewerLookChoice.fromStored(
+                            operatorSettings.relayViewerLook.value)
                     val leaveWatch: () -> Unit = {
                         val leaving = watching
                         watchController = null
@@ -779,6 +788,10 @@ class MainActivity : ComponentActivity() {
                                     holdsControl = watchUi.holdsControl
                                 ),
                             relayedState = watchUi.state,
+                            relayViewerLut = { own ->
+                                com.opencapture.openzcine.relay.RelayLookSharing
+                                    .viewerLut(watchLookChoice, watchHostLook, own).selection
+                            },
                             onOpenSettings = { watchSettingsPresented = true },
                             onOpenMedia = {},
                             onBackToOperatorMenu = leaveWatch,
@@ -814,6 +827,7 @@ class MainActivity : ComponentActivity() {
                                 // including while THIS device holds control, which is the one
                                 // moment the row exists to report (iOS `linkRows`).
                                 relayWatchUi = watchUi,
+                                relayHostLook = watchHostLook,
                                 gyro = gyroSource,
                                 systemSettingsActions = systemSettingsActions,
                                 onReportProblem = { showProblemReport = true },
@@ -1192,6 +1206,19 @@ class MainActivity : ComponentActivity() {
                                 onDriveDiagnostic = diagnostics::record,
                                 controlsSurrendered =
                                     relayBroadcastUi.controlHolderName != null,
+                                // The look this monitor renders, kept by the broadcast for
+                                // viewers that follow it (sent on their join, even if the
+                                // broadcast starts later).
+                                onLiveLutChanged = { lut ->
+                                    val look = withContext(Dispatchers.Default) {
+                                        com.opencapture.openzcine.relay.RelayLookSharing.hostLook(
+                                            lut,
+                                            (lut as? FeedLutSelection.Stored)?.let { lutLibrary.displayName(it.value) },
+                                            lut?.let { sharedLookCube(it, lutLibrary) },
+                                        )
+                                    }
+                                    relayBroadcastController.publishLook(look)
+                                },
                                 borrowed = shellState.monitor?.isBorrowed == true,
                                 returnToStage = returnToMulticam,
                                 note = monitorNote.value,
@@ -1246,11 +1273,13 @@ class MainActivity : ComponentActivity() {
                         val playbackExposureAssistCameraInput =
                             remember(
                                 currentCameraProperties.codec,
+                                currentCameraProperties.movieTone,
                                 currentCameraProperties.iso,
                                 currentCameraProperties.baseIso,
                             ) {
                                 ExposureAssistCameraInput(
                                     codec = currentCameraProperties.codec,
+                                    movieTone = currentCameraProperties.movieTone,
                                     iso = currentCameraProperties.iso,
                                     baseIso = currentCameraProperties.baseIso,
                                 )

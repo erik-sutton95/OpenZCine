@@ -158,6 +158,10 @@ import XCTest
         XCTAssertEqual(model.filteredMediaClips.map(\.filename), ["B.JPG", "A.JPG", "C.JPG"])
         model.mediaCategoryTab = .favorites
         model.mediaClips = [clip("D.JPG"), a]
+        // #430: Favourites read the heart alone, as on Android; stars do not add a clip.
+        XCTAssertEqual(model.filteredMediaClips.map(\.filename), [])
+        a.isFavorite = true
+        model.mediaClips = [clip("D.JPG"), a]
         XCTAssertEqual(model.filteredMediaClips.map(\.filename), ["A.JPG"])
     }
 }
