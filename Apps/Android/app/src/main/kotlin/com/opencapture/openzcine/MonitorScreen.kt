@@ -446,6 +446,7 @@ internal fun MonitorScreen(
         if (assists.followsRecording && redDefaultLut != null) lutLibrary?.prepare(redDefaultLut)
     }
     val thermalTier = rememberAndroidThermalTier()
+    val powerSave = rememberAndroidPowerSave()
     val actualLinkHealth = linkHealth ?: remember(session) { AndroidLinkHealthMonitor() }
     val swiftLiveFrameSource =
         (session as? SwiftCoreCameraSession)?.liveFrames as? SwiftCoreLiveFrameSource
@@ -1864,7 +1865,8 @@ internal fun MonitorScreen(
                 geometry = feedGestureGeometry,
                 interfaceLocked = locked || isCommand,
                 focusPointLocked = focusPointLocked,
-                focusAvailable = focusMetadataAvailable,
+                // The AF tray switch: off, the picture ignores focus taps and holds (swipes stay).
+                focusAvailable = focusMetadataAvailable && operatorSession.touchFocus,
                 commandPending = otherCameraCommandPending || focusResetPending,
                 mediaBusy = mediaOwnsCommandChannel,
             )
@@ -2016,7 +2018,7 @@ internal fun MonitorScreen(
         val scopes = scopesShown { assists.shared.rendersLive(it, effectiveDisplayMode, isPhotographyMode) }
         val emptyScopes = remember { MutableStateFlow(com.opencapture.opencine.media.ScopeAssistBundle.EMPTY) }
         val scopeSource = monitorFrameSource?.let { source -> rememberNikonLiveScopeBundles(scopes,
-            assists.shared, exposureAssistCameraInput, thermalTier, source) } ?: emptyScopes
+            assists.shared, exposureAssistCameraInput, thermalTier, source, powerSave) } ?: emptyScopes
         val floating = MonitorAnalysisPanelLayout(physicalViewport, geometry.scopePlacement)
         val reference = liveFeedEffectsPresentation.falseColorReference?.let { value ->
             value.referenceValues().takeIf { it.segments.isNotEmpty() }

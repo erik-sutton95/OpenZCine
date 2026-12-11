@@ -1,4 +1,4 @@
 - New: live streaming, and Multiview for up to four Z bodies. Untested on real hardware.
 - Presets, safe guides, EV chip, Mode in every codec; ISO uses each body's range; refusals say why; Zf and Z fc offer Remote Mode.
 - Fixes: USB-C retries a failed first reply; zebra above N-Log white; SDR and HLG get their own scale.
-- Monitor: recording border; a link lost mid-take reconnects after it.
+- Monitor: recording border; tray AF, ROT; Device Battery; LUT split divider; battery saver slows only scopes; a link lost mid-take reconnects after it.
