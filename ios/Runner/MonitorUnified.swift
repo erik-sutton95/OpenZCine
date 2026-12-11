@@ -389,7 +389,7 @@ struct NikonMonitorShell: View {
     private var readouts: [Readout] {
         let values =
             model.isPhotographyMode
-            ? model.cameraPropertySnapshot.photographyCaptureValues : model.shownCameraValues
+            ? model.cameraPropertySnapshot.photographyCaptureValues : model.videoStripValues
         return values.compactMap { value in
             guard
                 let picker = CameraPicker.forValueLabel(
@@ -557,13 +557,14 @@ struct NikonMonitorShell: View {
     private var record: MonitorOperatorRecordSource {
         .init(
             photo: model.isPhotographyMode, confirm: model.preferences.recordConfirmationEnabled,
-            busy: false, openMode: nil,
+            busy: model.recordCommandInFlight, openMode: nil,
             external: model.pictureOnlyMonitor
                 ? .init(
                     recording: model.forwardedRecording,
                     confirmation: model.pendingRecordConfirmation,
                     request: model.toggleRecording, cancel: model.cancelRecordToggle,
-                    confirm: model.confirmRecordToggle) : nil)
+                    confirm: model.confirmRecordToggle) : nil,
+            blockedReason: NativeAppModel.recordBlockedReason(model.recordBlocks))
     }
     private var source: MonitorOperatorLiveSource<NikonLiveReadoutKey, NikonOperatorQuickIdentity> {
         .init(
@@ -625,9 +626,26 @@ struct NikonMonitorShell: View {
                 }
             })
     }
+    /// The accessory beside REC: the MF dial, the power zoom rocker for a PZ lens or a body with
+    /// Hi-Res Zoom, or both stacked (the rocker on top) when both apply. Like the dial, the rocker
+    /// waits for every panel to close: it absorbs touches.
+    static func focusDrive(_ model: NativeAppModel) -> AnyView? {
+        let rocker = (model.showsPowerZoom || model.showsHiResZoom) && model.activePanel == nil
+        switch (rocker, model.showsMFDriveScrub) {
+        case (true, true):
+            return AnyView(
+                VStack(spacing: 8) {
+                    PowerZoomRocker()
+                    MFDriveVerticalScrub()
+                })
+        case (true, false): return AnyView(PowerZoomRocker())
+        case (false, true): return AnyView(MFDriveVerticalScrub())
+        case (false, false): return nil
+        }
+    }
     private func bodyViews(_ layout: FieldMonitorLayout) -> MonitorOperatorBodyViews {
         .init(
-            focusDrive: model.showsMFDriveScrub ? AnyView(MFDriveVerticalScrub()) : nil,
+            focusDrive: Self.focusDrive(model),
             dashboard: AnyView(NikonCommandDashboard(layout: layout)),
             connection: connectionControl,
             comparison: LUTResolution.showsSplitComparisonKey(
@@ -645,7 +663,9 @@ struct NikonMonitorShell: View {
             // Framing marks ride the picture in the camera's own orientation (FeedAlignedAssists).
             feedMarks: AnyView(EmptyView()),
             waiting: model.videoSource == .relay && model.relayFailureReason != nil
-                ? AnyView(RelayJoinRecovery()) : nil)
+                ? AnyView(RelayJoinRecovery()) : nil,
+            // The Focus Panel's focus pull, while the operator has it on (it takes the dial's place).
+            focusAccessory: model.focusPullAccessory)
     }
     private var connectionControl: AnyView? {
         if model.videoSource == .relay, model.relayHoldsControl || model.relayAllowsControlRequests
@@ -730,6 +750,17 @@ struct NikonMonitorShell: View {
             }
         }
         .overlay { MonitorRecoveryOverlay() }
+        .alert(
+            model.remoteModeOffer?.title ?? "",
+            isPresented: Binding(
+                get: { model.remoteModeOffer != nil },
+                set: { if !$0 { model.remoteModeOffer = nil } })
+        ) {
+            Button(NikonRemoteModeText.action) { model.acceptRemoteModeOffer() }
+            Button("Not now", role: .cancel) { model.remoteModeOffer = nil }
+        } message: {
+            Text(NikonRemoteModeText.offer)
+        }
         .frame(width: context.viewportWidth, height: context.viewportHeight, alignment: .topLeading)
         .onChange(of: layout.portrait, initial: true) { _, value in model.monitorIsPortrait = value
         }
@@ -815,6 +846,7 @@ private struct NikonCommandDashboard: View {
             controlsEnabled: !model.interfaceLocked,
             onOpenControl: { model.showPicker($0.picker, mode: $0.mode) },
             onMoveTile: { model.moveCommandTile($0, to: $1) },
+            onExplain: { model.explainCommandTile($0) },
             healthTrailing: {
                 MonitorOperatorLinkGauge<LiveDesign>(
                     fps: model.liveFPS, signalBars: model.liveSignalBars)
