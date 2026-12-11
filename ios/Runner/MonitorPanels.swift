@@ -57,7 +57,9 @@ extension NativeAppModel {
     /// strip tile for tile in its fixed order, so they carry no kind.
     var commandDashboardTiles: [NikonCommandTile] {
         if isPhotographyMode {
-            return cameraPropertySnapshot.photographyCaptureValues.map { entry in
+            return cameraPropertySnapshot.photographyCaptureValues(
+                pictureControlNames: pictureControlNames
+            ).map { entry in
                 let title = Self.commandStillsTitle(entry.label)
                 if let property = Self.stillsDialProperty(entry.label), isSetOnCameraDial(property)
                 {
@@ -158,7 +160,11 @@ extension NativeAppModel {
                 title: "Image",
                 cells: [
                     NikonCommandTile(title: "Tone", value: commandToneLabel),
-                    NikonCommandTile(title: "Picture Profile", value: "\u{2014}", muted: true),
+                    // The video Picture Control (0xD237), custom slots by their stored names.
+                    NikonCommandTile(
+                        title: "Picture Profile", value: commandPictureProfileLabel ?? "\u{2014}",
+                        unavailableReason: commandPictureProfileReason,
+                        muted: commandPictureProfileLabel == nil),
                 ]),
             MonitorCommandSection(
                 title: "Focus",

@@ -482,6 +482,47 @@ import Testing
         #expect(monitor().map(\.title) == ["Grid"])
     }
 
+    @Test func profileShowsCustomPictureControlsByNameAndWritesTheirSlot() {
+        let model = NativeAppModel()
+        model.applyBootstrapObservation(.property(.activePicCtrlItem, Data([203, 0])))
+        #expect(model.cameraValue(for: .stillPicture) == "Custom 3")
+        model.pictureControlNames = NikonPictureControlNames(names: [203: "MY LOOK"])
+        #expect(model.cameraValue(for: .stillPicture) == "MY LOOK")
+        model.applyBootstrapObservation(.property(.liveViewSelector, Data([0])))
+        #expect(model.commandDashboardTiles.contains { $0.value == "MY LOOK" })
+
+        model.applyBootstrapObservation(.property(.activePicCtrlItem, Data([1, 0])))
+        #expect(model.queuePickerWrites("MY LOOK", for: .stillPicture) == 1)
+        // The optimistic readback is the slot the write encoded.
+        #expect(model.cameraPropertySnapshot.pictureControl == "Custom 3")
+        #expect(model.cameraValue(for: .stillPicture) == "MY LOOK")
+    }
+
+    @Test func thePictureProfileCellReadsTheVideoPictureControlInSDROnly() {
+        let model = NativeAppModel()
+        func cell() -> NikonCommandTile { model.commandDashboardSections[0].cells[1] }
+        #expect(cell().title == "Picture Profile")
+        #expect(cell().value == "\u{2014}" && cell().muted)
+
+        model.applyBootstrapObservation(.property(.movieActivePicCtrlItem, Data([203, 0])))
+        #expect(cell().value == "Custom 3" && !cell().muted)
+        model.moviePictureControlNames = NikonPictureControlNames(names: [203: "FILM"])
+        #expect(cell().value == "FILM")
+        #expect(cell().request == nil)
+        #expect(cell().unavailableReason == "Set the Picture Control in the camera's video menu.")
+        model.applyBootstrapObservation(.property(.movieActivePicCtrlItem, Data([100, 0])))
+        #expect(cell().value == "Same as photo")
+
+        // N-Log records without a Picture Control; ZR refuses the read there.
+        model.cameraFileTypeModes = PTPCameraPropertyDecoders.fileTypeModes(fromEnum: [0x0002_0C02])
+        model.cameraMovieTones[.movieNRawToneMode] = [.nLog]
+        model.applyDemoProperty(
+            .movieFileType, data: PTPCameraPropertyWrite.fileType(raw: 0x0002_0C02).data)
+        model.applyDemoProperty(.movieNRawToneMode, data: Data([1]))
+        #expect(cell().value == "\u{2014}" && cell().muted)
+        #expect(cell().unavailableReason == "Picture Controls apply only to SDR recording.")
+    }
+
     @Test func theHealthStripReadsTheCameraState() {
         let model = NativeAppModel()
         let health = model.commandDashboardHealth
