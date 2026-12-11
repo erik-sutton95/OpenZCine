@@ -361,6 +361,7 @@ internal fun MonitorScreen(
     clearNote: (String) -> Unit = {},
     gyroState: GyroCaptureState? = null,
     onOpenGyroLogs: () -> Unit = {},
+    teleprompter: com.opencapture.opencine.appkit.MonitorTeleprompterModel? = null,
 ) {
     val appContext = LocalContext.current.applicationContext
     // A monitor-scoped relay means the wearable never becomes an independent
@@ -2460,7 +2461,7 @@ internal fun MonitorScreen(
             com.opencapture.opencine.cameracontrols.MonitorInstantReviewHost(presented = instantReviewState != null) {
             MonitorOperatorLiveSurface(commonControl, operatorSession, geometry, source,
                 MonitorOperatorLiveAssists(assistSource, palette, rendered, null, signal, usage,
-                    { usage = it; usageStore.value = it }, nikonUsageSeed),
+                    { usage = it; usageStore.value = it }, nikonUsageSeed, teleprompter = teleprompter),
                 MonitorOperatorBodyViews(
                     reference = referenceAction,
                     dashboard = { accepts ->
@@ -2494,7 +2495,7 @@ internal fun MonitorScreen(
                     },
                     focusDrive = if (showsMfStrip || showsZoom || showsHiRes) { accepts ->
                         Column(
-                            Modifier.fillMaxSize(),
+                            Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -2993,7 +2994,8 @@ internal fun MonitorScreen(
                 layout.topDeck, layout.viewportWidth, layout.safeTop, layout.safeTrailing)
             com.opencapture.opencine.appkitnative.LiveStreamOverlay(it.coordinator,
                 Modifier.align(Alignment.TopStart).offset(0.dp, anchor.y.dp)
-                    .size(anchor.x.coerceAtLeast(0f).dp, (layout.viewportHeight - anchor.y).coerceAtLeast(0f).dp))
+                    .size(anchor.x.coerceAtLeast(0f).dp, (layout.viewportHeight - anchor.y).coerceAtLeast(0f).dp),
+                teleprompter = teleprompter)
         }
 
         gyroState?.takeIf { state ->

@@ -236,11 +236,13 @@ class MainActivity : ComponentActivity() {
         // A recreated activity's intent was already handed to the retained controller.
         if (savedInstanceState == null) publishFrameioRedirect(intent)
         if (BuildConfig.DEBUG) SwiftCoreSmoke.run()
+        val operatorSettings = OperatorSettings(applicationContext)
         root =
             retainedMonitorRoot {
                 AppRoot(
                     applicationContext, DemoHarness.demoLiveFeed(stagedIntent, applicationContext),
                     DemoHarness.pairingScript(stagedIntent), diagnostics, DemoHarness.galleryFailureInjection(stagedIntent),
+                    operatorSettings.teleprompter(applicationContext),
                 )
             }
         val demo = root.demo
@@ -251,10 +253,7 @@ class MainActivity : ComponentActivity() {
         val debugSession: CameraSession? = demo?.first
         val pairingScript = root.pairingScript
         val debugSplitComparison = DemoHarness.splitComparison(intent)
-        val operatorSettings =
-            OperatorSettings(applicationContext).also { settings ->
-                debugPortraitAspect?.let { settings.portraitFeedAspect = it }
-            }
+        debugPortraitAspect?.let { operatorSettings.portraitFeedAspect = it }
         // The cache keeps to the operator's limit; a delivery run reading originals holds eviction.
         root.mediaCacheStore.limitBytes = { operatorSettings.cacheLimit.bytes }
         root.mediaCacheStore.evictionAllowed = { !root.mediaDeliveryCoordinator.isActive }
@@ -805,6 +804,7 @@ class MainActivity : ComponentActivity() {
                             commonSession = watchCommon,
                             commonControl = watchControl,
                             operatorSession = watchOperatorSession,
+                            teleprompter = root.teleprompter,
                             frameSource = watching.frameSource,
                             assists = watchAssist,
                             operatorSettings = operatorSettings,
@@ -852,6 +852,7 @@ class MainActivity : ComponentActivity() {
                                 controlSession = watchCommon,
                                 assists = watchAssist,
                                 operatorSession = watchOperatorSession,
+                                teleprompter = root.teleprompter,
                                 settings = operatorSettings,
                                 mediaCacheStore = mediaCacheStore,
                                 frameioController = frameioController,
@@ -1199,6 +1200,7 @@ class MainActivity : ComponentActivity() {
                                 commonSession = shellSessions.acquire(active),
                                 commonControl = shell.control,
                                 operatorSession = operatorSession,
+                                teleprompter = root.teleprompter,
                                 frameSource = demo?.second ?: uvcSource,
                                 assists = assist,
                                 operatorSettings = operatorSettings,
@@ -1355,6 +1357,7 @@ class MainActivity : ComponentActivity() {
                                         operatorSession = operatorSession,
                                         monitorPresets = monitorPresets,
                                         interfaceLayout = interfaceLayout,
+                                        teleprompter = root.teleprompter,
                                         editsLiveView = true,
                                         settings = operatorSettings,
                                         mediaCacheStore = mediaCacheStore,
@@ -1530,6 +1533,7 @@ class MainActivity : ComponentActivity() {
                                     interfaceLayout)
                             },
                             interfaceLayout = interfaceLayout,
+                            teleprompter = root.teleprompter,
                             settings = operatorSettings,
                             mediaCacheStore = mediaCacheStore,
                             frameioController = frameioController,

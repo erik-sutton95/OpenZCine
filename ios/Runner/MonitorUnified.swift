@@ -635,7 +635,7 @@ struct NikonMonitorShell: View {
                 if let tool = MonitorAssistTool(rawValue: $0.rawValue) {
                     model.toggleAssist(tool, context: .liveView)
                 }
-            })
+            }, teleprompter: model.teleprompter)
     }
     /// The accessory beside REC: the MF dial, the power zoom rocker for a PZ lens or a body with
     /// Hi-Res Zoom, or both stacked (the rocker on top) when both apply. Like the dial, the rocker
@@ -774,6 +774,7 @@ struct NikonMonitorShell: View {
                     .offset(x: anchor.x - Self.liveStreamWidth, y: anchor.y)
             }
         }
+        .monitorTeleprompterChromeContainer()
         .overlay { MonitorRecoveryOverlay() }
         .alert(
             model.remoteModeOffer?.title ?? "",

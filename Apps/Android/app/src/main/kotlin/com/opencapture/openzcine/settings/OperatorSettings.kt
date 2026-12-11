@@ -1,5 +1,8 @@
 package com.opencapture.openzcine.settings
 
+import com.opencapture.opencine.appkit.MonitorTeleprompterModel
+import com.opencapture.opencine.cameracontrols.MonitorTeleprompterImport
+
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.Stable
@@ -130,6 +133,12 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
     public constructor(
         context: Context
     ) : this(context.getSharedPreferences(STORE_NAME, Context.MODE_PRIVATE))
+
+    internal fun teleprompter(context: Context) =
+        MonitorTeleprompterModel(preferences, "OpenZCine.teleprompter.", context.filesDir.resolve("teleprompter/script.properties"),
+            legacyPreferences = context.getSharedPreferences("teleprompter", Context.MODE_PRIVATE)) { link ->
+            MonitorTeleprompterImport.remoteOnInternet(context, link)
+        }
 
     /** The connected camera model's exposure and white balance presets, stored beside these settings. */
     public val cameraPresetStore: CameraSettingsPresetStore by lazy { CameraSettingsPresetStore(preferences) }

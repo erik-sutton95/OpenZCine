@@ -89,6 +89,20 @@ through the reference on the chosen side. Each mode keeps its own opacity.
 If the framing differs, match the aspect and desqueeze or replace the
 reference. The comparison appears in Live View only.
 
+## Teleprompter
+
+Open **Settings → Controls → Teleprompter** to paste text, choose a TXT or
+Markdown file, or load a direct HTTPS text link. Review the preview before
+**Use script** replaces the saved offline copy. Web pages and sign-in pages
+are not supported script links.
+
+On the live monitor, tap **PROMPT** in View Assist to show or hide the reader.
+Hold PROMPT for text size, speed, mirroring, background opacity and live-preview
+controls. The existing camera picture and recording controls stay in place;
+teleprompter controls never start or stop recording. Without a camera, use
+**Read** in the script manager. Playback pauses when you hide the reader
+or leave the app. This version uses timed scrolling without speech tracking.
+
 ## Level
 
 The LEVEL overlay prefers the camera's virtual-horizon angles, in Horizon or
