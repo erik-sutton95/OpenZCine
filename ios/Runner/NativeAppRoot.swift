@@ -3363,8 +3363,12 @@ final class NativeAppModel {
     var mediaResolutionFilters: Set<NikonMediaResolutionBucket> = []
     /// Still L/M/S size chips — ranked against the sizes present, so this is stills-only.
     var mediaPhotoSizeFilters: Set<NikonMediaPhotoSizeClass> = []
-    /// Single relative capture-date window; the windows nest, so they are mutually exclusive.
-    var mediaDateWindow: NikonMediaDateWindow?
+    /// Single camera capture day (`YYYYMMDD`) the DATE row keeps; one day at a time (#461).
+    var mediaCaptureDay: String?
+    /// Upright frame shapes the SHAPE row keeps (#461).
+    var mediaShapeFilters: Set<MonitorMediaShape> = []
+    /// RATING threshold: keep shots rated at least this many stars (#461).
+    var mediaMinimumRating: Int?
     var mediaStorageSlotFilter: UInt32?
     /// Tether session scope and Follow Latest (#439); kept while the app runs, never stored.
     var mediaTetherReview = MediaTetherReview()
@@ -17286,8 +17290,9 @@ extension NativeAppModel {
             rows: MediaProjectionMemo.identity(rows),
             category: mediaCategoryTab, sort: mediaSortOrder, formats: mediaFormatFilters,
             resolutions: mediaResolutionFilters, photoSizes: mediaPhotoSizeFilters,
-            dateWindow: mediaDateWindow, storage: mediaStorageSlotFilter,
-            capturedSince: mediaSessionCapturedSince, requireLocal: requireLocal,
+            captureDay: mediaCaptureDay, storage: mediaStorageSlotFilter,
+            capturedSince: mediaSessionCapturedSince, shapes: mediaShapeFilters,
+            minimumRating: mediaMinimumRating, requireLocal: requireLocal,
             showsRawVideo: showRawVideo,
             cacheRevision: requireLocal ? mediaLibrary?.cacheRevision : nil,
             day: Calendar.current.startOfDay(for: Date()))
@@ -17329,9 +17334,10 @@ extension NativeAppModel {
             formatFilters: mediaFormatFilters,
             resolutionFilters: mediaResolutionFilters,
             photoSizeFilters: mediaPhotoSizeFilters,
-            dateWindow: mediaDateWindow,
+            captureDay: mediaCaptureDay,
             storageSlotFilter: mediaStorageSlotFilter
-        ) + (mediaSessionCapturedSince != nil ? 1 : 0)
+        ) + (mediaSessionCapturedSince != nil ? 1 : 0) + mediaShapeFilters.count
+            + (mediaMinimumRating != nil ? 1 : 0)
     }
 
     /// Clears popup filter state; category tab and sort are unchanged.
@@ -17339,7 +17345,9 @@ extension NativeAppModel {
         mediaFormatFilters = []
         mediaResolutionFilters = []
         mediaPhotoSizeFilters = []
-        mediaDateWindow = nil
+        mediaCaptureDay = nil
+        mediaShapeFilters = []
+        mediaMinimumRating = nil
         mediaStorageSlotFilter = nil
         mediaTetherReview.scopesToSession = false
     }
@@ -17354,8 +17362,13 @@ extension NativeAppModel {
         mediaFormatFilters.formIntersection(offered.formats)
         mediaResolutionFilters.formIntersection(offered.resolutions)
         mediaPhotoSizeFilters.formIntersection(offered.photoSizes)
-        if let window = mediaDateWindow, !offered.dateWindows.contains(window) {
-            mediaDateWindow = nil
+        let pass = memoizedMediaProjection
+        if let day = mediaCaptureDay, !pass.captureDays.contains(day) {
+            mediaCaptureDay = nil
+        }
+        mediaShapeFilters.formIntersection(pass.shapes)
+        if let minimum = mediaMinimumRating, !pass.ratings.contains(minimum) {
+            mediaMinimumRating = nil
         }
     }
 
@@ -17376,9 +17389,18 @@ extension NativeAppModel {
         mediaPhotoSizeFilters.formSymmetricDifference([size])
     }
 
-    /// Date windows nest, so selecting one replaces the other; tapping the active one clears it.
-    func toggleMediaDateWindow(_ window: NikonMediaDateWindow) {
-        mediaDateWindow = mediaDateWindow == window ? nil : window
+    /// One capture day at a time: selecting one replaces the other; tapping it again clears it.
+    func toggleMediaCaptureDay(_ day: String) {
+        mediaCaptureDay = mediaCaptureDay == day ? nil : day
+    }
+
+    func toggleMediaShapeFilter(_ shape: MonitorMediaShape) {
+        mediaShapeFilters.formSymmetricDifference([shape])
+    }
+
+    /// One threshold at a time: 3+ replaces 1+; tapping the active one clears it.
+    func toggleMediaMinimumRating(_ minimum: Int) {
+        mediaMinimumRating = mediaMinimumRating == minimum ? nil : minimum
     }
 
     /// Preserves the original per-appearance storage read through the actual source producer.
@@ -18396,9 +18418,11 @@ struct MediaProjectionMemo {
         let formats: Set<MediaFormatChip>
         let resolutions: Set<NikonMediaResolutionBucket>
         let photoSizes: Set<NikonMediaPhotoSizeClass>
-        let dateWindow: NikonMediaDateWindow?
+        let captureDay: String?
         let storage: UInt32?
         let capturedSince: String?
+        let shapes: Set<MonitorMediaShape>
+        let minimumRating: Int?
         let requireLocal: Bool
         let showsRawVideo: Bool
         let cacheRevision: UInt64?

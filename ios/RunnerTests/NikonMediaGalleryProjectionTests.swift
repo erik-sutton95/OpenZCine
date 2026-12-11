@@ -114,6 +114,35 @@ import XCTest
             model.mediaGalleryPresentation(model.mediaGalleryProjection).status.hasPrefix(
                 "Following latest"))
     }
+    /// #461: SHAPE reads the learned orientation, RATING keeps rated shots, and Clear resets both.
+    func testShapeAndRatingFiltersComposeWithTheCaptureDay() throws {
+        var portrait = clip("PORTRAIT.JPG", handle: 2, date: "20261211T090001", stars: 4)
+        portrait.exifOrientation = 6
+        let model = model([
+            clip("WIDE.JPG", handle: 1, date: "20261211T090000", stars: 2),
+            portrait,
+            clip("OLD.JPG", handle: 3, date: "20261209T090000", stars: 5),
+        ])
+        model.mediaCategoryTab = .photos
+        let filters = model.mediaGalleryPresentation(model.mediaGalleryProjection).filters
+        XCTAssertEqual(filters.shapes.map(\.id), ["WIDE", "TALL"])
+        XCTAssertEqual(filters.ratings.map(\.label), ["3+", "4+", "5+"])
+        XCTAssertEqual(filters.dateWindows.map(\.id), ["20261211", "20261209"])
+        model.applyMediaGalleryFilter(.shape("WIDE"))
+        XCTAssertEqual(Set(model.filteredMediaClips.map(\.filename)), ["WIDE.JPG", "OLD.JPG"])
+        model.applyMediaGalleryFilter(.rating("3"))
+        XCTAssertEqual(model.filteredMediaClips.map(\.filename), ["OLD.JPG"])
+        model.applyMediaGalleryFilter(.shape("WIDE"))
+        model.applyMediaGalleryFilter(.rating("4"))
+        XCTAssertEqual(model.mediaMinimumRating, 4)
+        model.applyMediaGalleryFilter(.dateWindow("20261211"))
+        XCTAssertEqual(model.filteredMediaClips.map(\.filename), ["PORTRAIT.JPG"])
+        XCTAssertEqual(model.mediaActiveFilterCount, 2)
+        model.applyMediaGalleryFilter(.reset)
+        XCTAssertEqual(model.filteredMediaClips.count, 3)
+        XCTAssertNil(model.mediaMinimumRating)
+        XCTAssertTrue(model.mediaShapeFilters.isEmpty)
+    }
     func testActualPhotoRankUsesWholeCategoryBeforeFormatAndKeepsUnknownFourWidthDomain() {
         let model = model([
             clip("L.JPG", width: 6048), clip("M.NEF", width: 4032), clip("S.TIF", width: 3024),
