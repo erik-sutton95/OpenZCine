@@ -171,6 +171,7 @@ import com.opencapture.opencine.nikon.LiveFrameSource
 import com.opencapture.openzcine.core.MonitorDataAvailability
 import com.opencapture.opencine.nikonwire.MonitorRelayWire
 import com.opencapture.openzcine.lut.AndroidLutLibrary
+import com.opencapture.openzcine.lut.StoredLutCategory
 import com.opencapture.opencine.appkit.MonitorRemoteShutter
 import com.opencapture.opencine.appkit.MonitorRemoteShutterCommand
 import com.opencapture.opencine.appkit.monitorRemoteShutterShouldArm
@@ -432,6 +433,18 @@ internal fun MonitorScreen(
                     },
             )
         }
+    // A following LUT (#426) reads the active codec's tone, the codec and RED's default preset,
+    // which it prepares before it is drawn, as a pick from the picker is.
+    val storedLutEntries = lutLibrary?.entries?.collectAsState()?.value.orEmpty()
+    val redDefaultLut = remember(storedLutEntries) {
+        defaultRedLutEntry(storedLutEntries.filter { it.selection.category == StoredLutCategory.RED })?.selection
+    }
+    LaunchedEffect(cameraProperties.movieTone, cameraProperties.codec, redDefaultLut) {
+        assists.updateRecording(RecordingLutSource(cameraProperties.movieTone, cameraProperties.codec, redDefaultLut))
+    }
+    LaunchedEffect(assists.followsRecording, redDefaultLut, lutLibrary) {
+        if (assists.followsRecording && redDefaultLut != null) lutLibrary?.prepare(redDefaultLut)
+    }
     val thermalTier = rememberAndroidThermalTier()
     val actualLinkHealth = linkHealth ?: remember(session) { AndroidLinkHealthMonitor() }
     val swiftLiveFrameSource =
