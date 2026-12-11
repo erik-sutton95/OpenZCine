@@ -34,36 +34,49 @@ import XCTest
         await library.dispose()
     }
 
-    @Test func cameraRatingOnlyFavoriteClearsAndStalePlaybackRecordTogglesCurrentRow() async throws
-    {
+    /// The heart is a phone-side flag, as on Android, Pocket and Insta: un-hearting a starred shot
+    /// takes it out of Favorites but leaves its 4-star rating alone (the card is the operator's
+    /// data), and hearting an unrated shot does not invent a star.
+    @Test func heartIsALocalFlagThatNeverChangesTheStarRating() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = MediaClipStore(root: root)
         let model = NativeAppModel(mediaClipStore: store)
         model.mediaBrowserSource = .iPhone
-        var clip = MediaClip(
-            cameraID: MediaClipStore.localBucketID, filename: "RATED.MOV", handle: nil,
+        var rated = MediaClip(
+            cameraID: MediaClipStore.localBucketID, filename: "RATED.JPG", handle: nil,
             storageID: nil, sizeBytes: 4, captureDate: "20261011T120000")
-        clip.starRating = 4
-        clip.isFavorite = false
-        store.upsertBatch([clip], cameraID: clip.cameraID)
+        // A star write mirrors into the heart, so a starred shot starts in Favorites.
+        rated.starRating = 4
+        rated.isFavorite = true
+        let unrated = MediaClip(
+            cameraID: MediaClipStore.localBucketID, filename: "UNRATED.JPG", handle: nil,
+            storageID: nil, sizeBytes: 4, captureDate: "20261011T120001")
+        store.upsertBatch([rated, unrated], cameraID: rated.cameraID)
         model.refreshMediaClips()
         let library = try #require(model.mediaLibrary)
-        let record = try #require(library.records.first)
+        let record = try #require(library.records.first { $0.payload.filename == rated.filename })
         #expect(record.favorite)
+        func row(_ filename: String) throws -> MediaClip {
+            try #require(store.list(cameraID: rated.cameraID).first { $0.filename == filename })
+        }
         // Playback keeps its captured record while the canonical catalog amends operator flags.
         model.toggleClipFavorite(record.payload)
-        let cleared = try #require(store.list(cameraID: clip.cameraID).first)
-        #expect(!cleared.isFavorited)
-        #expect(cleared.starRating == 0)
+        #expect(try !row(rated.filename).isFavorite)
+        #expect(try row(rated.filename).starRating == 4)
         #expect(library.record(record.asset.id)?.favorite == false)
         model.toggleClipFavorite(record.payload)
-        let selected = try #require(store.list(cameraID: clip.cameraID).first)
-        #expect(selected.isFavorite)
-        #expect(selected.starRating == 1)
+        #expect(try row(rated.filename).isFavorite)
+        #expect(try row(rated.filename).starRating == 4)
         #expect(library.record(record.asset.id)?.favorite == true)
+        let other = try #require(library.records.first { $0.payload.filename == unrated.filename })
+        model.toggleClipFavorite(other.payload)
+        #expect(try row(unrated.filename).isFavorite)
+        #expect(try row(unrated.filename).starRating == nil)
         let reopened = MediaClipStore(root: root)
-        #expect(reopened.list(cameraID: clip.cameraID).first?.starRating == 1)
+        #expect(
+            reopened.list(cameraID: rated.cameraID).first { $0.filename == rated.filename }?
+                .starRating == 4)
         await library.dispose()
     }
 }
@@ -528,48 +541,6 @@ import XCTest
         XCTAssertFalse(row.isFavorite)
         XCTAssertEqual(model.mediaClips.first?.starRating, 0)
         XCTAssertEqual(model.mediaClips.first?.sizeBytes, 4)
-        await model.mediaLibrary?.dispose()
-    }
-
-    func testActualFavoriteKeepsCoupledImmediateWriteAndRejectsDelayedConfirmationIntoNewContent()
-        async throws
-    {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let store = MediaClipStore(root: root)
-        let model = NativeAppModel(mediaClipStore: store)
-        model.mediaBrowserSource = .iPhone
-        var old = sample()
-        old.cameraID = MediaClipStore.localBucketID
-        old.isFavorite = false
-        old.starRating = 0
-        store.upsertBatch([old], cameraID: old.cameraID)
-        model.refreshMediaClips()
-        let entered = LibrarySignal()
-        let release = LibrarySignal()
-        let task = try XCTUnwrap(
-            model.toggleClipFavorite(
-                old,
-                ratingOperation: { requested, sentClip in
-                    XCTAssertEqual(requested, 1)
-                    XCTAssertEqual(sentClip.handle, old.handle)
-                    entered.signal()
-                    await release.wait()
-                    return 4
-                }))
-        await entered.wait()
-        XCTAssertTrue(try XCTUnwrap(store.list(cameraID: old.cameraID).first).isFavorite)
-        XCTAssertEqual(model.mediaClips.first?.starRating, 1)
-        var successor = old
-        successor.sizeBytes = 8
-        store.upsertBatch([successor], cameraID: old.cameraID)
-        model.refreshMediaClips()
-        let successorBytes = try XCTUnwrap(store.catalogBytes(cameraID: old.cameraID))
-        release.signal()
-        await task.value
-        XCTAssertEqual(try store.catalogBytes(cameraID: old.cameraID), successorBytes)
-        XCTAssertEqual(model.mediaClips.first?.sizeBytes, 8)
-        XCTAssertEqual(model.mediaClips.first?.starRating, 1)
         await model.mediaLibrary?.dispose()
     }
 

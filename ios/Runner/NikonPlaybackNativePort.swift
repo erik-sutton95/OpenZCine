@@ -73,6 +73,7 @@ import OpenCineMedia
         startStream: (@MainActor @Sendable () -> NativeAppModel.MediaClipStreamTicket?)? = nil
     ) -> [MonitorPlaybackCandidate] {
         guard let url = model.clipLocalURL(clip), token != nil else { return [] }
+        if model.isClipDownloaded(clip) { model.noteCachedClipUsed(clip) }
         let item = MonitorPlaybackItem(
             url: url, mimeType: clip.fileExtension == "mov" ? "video/quicktime" : "video/mp4",
             sourceKey: clip.id)

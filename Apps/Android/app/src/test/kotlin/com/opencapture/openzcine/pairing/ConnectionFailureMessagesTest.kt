@@ -137,4 +137,13 @@ class ConnectionFailureMessagesTest {
             }
         }
     }
+
+    /** #429: a body that refuses a session while it records is the take still rolling. */
+    @Test
+    fun `a refusal while the camera records says the take is safe`() {
+        assertEquals(
+            "The camera is recording. It reconnects when the take ends.",
+            friendlyCameraConnectionFailure(CameraConnectionFailure.CAMERA_RECORDING, "Access_Denied"),
+        )
+    }
 }
