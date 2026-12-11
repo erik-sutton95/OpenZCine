@@ -40,7 +40,9 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -143,6 +145,7 @@ import com.opencapture.opencine.nikon.SwiftCoreCameraSession
 import com.opencapture.openzcine.bridge.SwiftLiveViewPolicyInput
 import com.opencapture.opencine.nikon.SwiftLiveViewPreviewState
 import com.opencapture.opencine.nikon.CameraControl
+import com.opencapture.opencine.nikon.NikonFocusPunch
 import com.opencapture.opencine.nikon.CameraControlException
 import com.opencapture.opencine.nikon.CameraPropertySnapshot
 import com.opencapture.opencine.nikon.CameraSessionEvent
@@ -674,6 +677,9 @@ internal fun MonitorScreen(
             cameraProperties.movieAfSpeed,
             cameraProperties.movieAfTrackingSensitivity,
             recording,
+            cameraProperties.controlCapabilities,
+            shownCameraProperties.focusPunch,
+            recording,
             relayedState,
         ) {
             monitorCaptureSettings(
@@ -688,6 +694,9 @@ internal fun MonitorScreen(
                         trackingSensitivity = cameraProperties.movieAfTrackingSensitivity,
                         recording = recording,
                     ),
+                focusPunchOptions = cameraProperties.controlCapabilities.options(CameraControl.FOCUS_PUNCH),
+                focusPunch = shownCameraProperties.focusPunch,
+                recording = recording,
             ).let { settings ->
                 // A watcher's strip shows the broadcaster's values (iOS `applyRelayState`);
                 // no local session ever fills these cells.
@@ -2507,13 +2516,32 @@ internal fun MonitorScreen(
                     }) { drawPictureAnnotations() }
                 }
                     // Outside the rotated stack: reads as screen chrome, never sideways text.
-                    LiveFeedColorModeNotice(
-                        colorMode = liveFeedPresentation.colorMode,
-                        effectsActive = !renderedEffects.isIdentity,
-                        modifier =
-                            Modifier.align(Alignment.TopCenter)
-                                .padding(top = liveFeedColorNoticeTopInset.dp),
-                    )
+                    Column(
+                        Modifier.align(Alignment.TopCenter).padding(top = liveFeedColorNoticeTopInset.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        LiveFeedColorModeNotice(
+                            colorMode = liveFeedPresentation.colorMode,
+                            effectsActive = !renderedEffects.isIdentity,
+                        )
+                        // The camera magnifier is on: one tap back to the whole picture.
+                        FocusPunchBadge(
+                            badge = focusPunchBadge(shownCameraProperties.focusPunch, recording, relayedState != null),
+                            onExit = {
+                                val options = cameraProperties.controlCapabilities.options(CameraControl.FOCUS_PUNCH)
+                                applyCameraControl(
+                                    CommandControlRequest(
+                                        title = FOCUS_PUNCH_TAB,
+                                        control = CameraControl.FOCUS_PUNCH,
+                                        currentValue = shownCameraProperties.focusPunch ?: NikonFocusPunch.OFF_LABEL,
+                                        options = options,
+                                    ),
+                                    NikonFocusPunch.OFF_LABEL,
+                                )
+                            },
+                        )
+                    }
                 }
                 },
                 cameraPanel = { key, _, isTopDropDown, _ ->

@@ -3401,6 +3401,67 @@ extension RunnerTests {
             "On mark 1 of 2. Next pulls on.")
     }
 
+    /// PUNCH is the camera's own magnifier, so its tab exists only when the body lists a ladder.
+    /// It sits last, so the earlier FOCUS tabs keep their indices, and it reads the camera.
+    @MainActor
+    func testFocusPunchTabFollowsTheBodysLadder() {
+        let model = NativeAppModel()
+        model.isDemoSession = true
+        XCTAssertEqual(model.pickerModes(for: .focus), CameraPicker.focus.modes)
+
+        // The ZR descriptor lists monitor and EVF widths; one step per magnification survives.
+        model.focusPunchLadder = NikonFocusPunch.ladder(
+            descriptorValues: [0, 2_400, 1_200, 600, 300, 2_560, 1_280])
+        let modes = model.pickerModes(for: .focus)
+        XCTAssertEqual(Array(modes.dropLast()), CameraPicker.focus.modes)
+        XCTAssertEqual(modes.last?.title, CameraPicker.focusPunchTitle)
+        XCTAssertEqual(modes.last?.options, ["Off", "50%", "100%", "200%", "400%"])
+        let punch = modes.count - 1
+        XCTAssertTrue(model.isFocusPunchMode(.focus, mode: punch))
+        XCTAssertFalse(model.isFocusPunchMode(.focus, mode: 0))
+        XCTAssertFalse(model.isFocusPunchMode(.stillFocus, mode: punch))
+        XCTAssertEqual(model.pickerModeValue(.focus, mode: punch), "Off")
+
+        let area = model.focusArea
+        model.applyPicker(.focus, mode: punch, value: "200%")
+        XCTAssertEqual(model.cameraPropertySnapshot.focusPunch, "200%")
+        XCTAssertEqual(model.pickerModeValue(.focus, mode: punch), "200%")
+        XCTAssertEqual(model.focusArea, area)
+        // A label off the body's ladder writes nothing.
+        model.applyFocusPunch("800%")
+        XCTAssertEqual(model.cameraPropertySnapshot.focusPunch, "200%")
+    }
+
+    /// The badge keeps a punched-in picture from passing for the whole shot, and one tap puts the
+    /// camera back. During a take the body does not magnify the picture it sends, so the tab
+    /// grays out, a pick is refused with the reason and the badge leaves the picture.
+    @MainActor
+    func testFocusPunchBadgeExitsAndStaysOutOfATake() {
+        let model = NativeAppModel()
+        model.isDemoSession = true
+        model.isMonitorPresented = true
+        model.focusPunchLadder = NikonFocusPunch.ladder(descriptorValues: [2_400, 1_200, 600])
+        let punch = model.pickerModes(for: .focus).count - 1
+        XCTAssertNil(model.focusPunchBadge)
+
+        model.applyFocusPunch("100%")
+        XCTAssertEqual(model.focusPunchBadge, "PUNCH 100%")
+        XCTAssertFalse(model.pickerModeDisabled(.focus, mode: punch))
+
+        model.isRecording = true
+        XCTAssertNil(model.focusPunchBadge)
+        XCTAssertTrue(model.pickerModeDisabled(.focus, mode: punch))
+        XCTAssertFalse(model.pickerModeDisabled(.focus, mode: 0))
+        model.applyFocusPunch("200%")
+        XCTAssertEqual(model.cameraPropertySnapshot.focusPunch, "100%")
+        XCTAssertEqual(model.monitorNote, NikonFocusPunch.recordingReason)
+
+        model.isRecording = false
+        model.exitFocusPunch()
+        XCTAssertEqual(model.cameraPropertySnapshot.focusPunch, NikonFocusPunch.offLabel)
+        XCTAssertNil(model.focusPunchBadge)
+    }
+
     // MARK: - Controls that must be able to act
 
     /// The photography strip's WB tile reads the STILLS white balance. `WhiteBalance` (0x5005) and

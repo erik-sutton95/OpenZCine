@@ -935,6 +935,7 @@ internal fun cameraPropertyConfirmsSelection(
         CameraControl.FOCUS_MODE -> snapshot.focusMode == label
         CameraControl.FOCUS_AREA -> snapshot.focusArea == label
         CameraControl.FOCUS_SUBJECT -> snapshot.focusSubject == label
+        CameraControl.FOCUS_PUNCH -> snapshot.focusPunch == label
         CameraControl.EXPOSURE_MODE -> snapshot.exposureMode == label
         CameraControl.AUDIO_SENSITIVITY -> snapshot.audioSensitivity == label
         CameraControl.AUDIO_INPUT -> snapshot.audioInput == label

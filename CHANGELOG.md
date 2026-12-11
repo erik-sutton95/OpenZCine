@@ -22,6 +22,14 @@ All notable changes to this project are documented here. The format is based on
   tap, Cinematic lets AF-C and AF-F rack to the point at the camera's AF speed. Not yet tested on
   camera hardware (OpenCine #436).
 
+### Added: Focus Punch with the camera's magnifier
+
+- iOS and Android: FOCUS has a Punch tab that drives the camera's own live view magnifier (50 to
+  400% on the ZR). It shows only the steps the body lists. A PUNCH badge on the picture shows the
+  step, and one tap returns to the whole picture. AF boxes and tap to focus follow the enlarged
+  picture. Punch is unavailable during a take, and REC first returns the camera to the whole
+  picture (OpenCine #435). Not yet verified on hardware.
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of
