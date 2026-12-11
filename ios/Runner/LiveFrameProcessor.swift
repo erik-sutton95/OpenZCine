@@ -67,6 +67,23 @@ enum LUTCubeCache {
         return cube
     }
 
+    /// The cache key of a look with Match Exposure before it. It carries the base look's revision,
+    /// so re-importing a stored cube also retires its compensated copies.
+    static func key(for selection: LUTSelection, exposure: LUTInputExposure?) -> String {
+        guard let exposure else { return selection.cacheKey }
+        return versionedKey(forKey: selection.cacheKey) + exposure.cacheSuffix
+    }
+
+    /// A look's cube with Match Exposure before it, built once from the cached base cube.
+    static func cube(
+        for selection: LUTSelection, exposure: LUTInputExposure?, _ make: () -> CubeLUT?
+    ) -> CubeLUT? {
+        guard let exposure else { return cube(forKey: selection.cacheKey, make) }
+        return cube(forKey: key(for: selection, exposure: exposure)) {
+            cube(forKey: selection.cacheKey, make).map(exposure.apply)
+        }
+    }
+
     /// Builds every built-in look's cube into the cache. Safe to call off the main actor (the cube
     /// math is pure) so the first scroll onto a log look doesn't hitch.
     static func prewarmBuiltIns() {
@@ -81,6 +98,8 @@ enum LUTCubeCache {
 /// frame; `isIdentity` lets the renderer skip Core Image entirely when nothing is on.
 struct LiveImageEffects: Equatable, Sendable {
     var lut: LUTSelection?
+    /// Match Exposure (#448): the pull before `lut`. Nil at 0.0 and whenever there is no LUT.
+    var lutExposure: LUTInputExposure?
     var falseColor: FalseColorSettings?
     var peaking: PeakingSettings?
     var zebra: ZebraSettings?
@@ -91,10 +110,35 @@ struct LiveImageEffects: Equatable, Sendable {
     /// When set, `lut` grades only its half of the frame (see ``SplitComparison``). Never affects
     /// `isIdentity`: with no LUT there is nothing to compare, so the split alone changes nothing.
     var splitComparison: SplitComparisonOrientation?
+    /// Where the split's divider sits, 0 to 1 along the split axis (OpenCine's
+    /// `MonitorSplitComparison`); centered unless the operator dragged it.
+    var splitBoundary: Double = MonitorSplitComparison.centered
 
     var isIdentity: Bool {
         lut == nil && falseColor == nil && peaking == nil && zebra == nil
             && blockSmoothing == nil && blockDither == nil
+    }
+}
+
+/// Match Exposure (S02-015): input-referred stops applied before the creative cube, in the
+/// recording curve's linear light, so ETTR footage lands on the cube's mid-grey. The shared core
+/// owns the range, the snap and the remap (`LUTExposureCompensation`); the camera EV is untouched.
+struct LUTInputExposure: Equatable, Sendable {
+    var stops: Double
+    var transfer: MonitorTransfer
+
+    /// The operator's pull for a look, or nil when it changes nothing.
+    init?(stops: Double, transfer: MonitorTransfer) {
+        let snapped = LUTExposureCompensation.snap(stops)
+        guard snapped != 0 else { return nil }
+        self.stops = snapped
+        self.transfer = transfer
+    }
+
+    var cacheSuffix: String { "@ev\(stops):\(transfer.rawValue)" }
+
+    func apply(_ cube: CubeLUT) -> CubeLUT {
+        cube.compensatingExposure(stops: stops, transfer: transfer)
     }
 }
 
@@ -148,9 +192,11 @@ struct FalseColorSettings: Equatable, Sendable {
 
 struct PeakingSettings: Equatable, Sendable {
     var color: Peaking.Color = .red  // reads clearly over almost any scene
-    /// The operator-facing step. The detector constants behind it live in shared core
-    /// (`Peaking.Sensitivity`), which is also what the Android shells resolve.
-    var sensitivity: Peaking.Sensitivity = .medium
+    /// The operator's 0 to 100% setting. The detector constants behind it live in shared core
+    /// (`MonitorPeakingSensitivityScale`), which is also what the Android shells resolve.
+    var sensitivityPercent: Int = MonitorPeakingSensitivityScale.defaultPercent
+    /// Greys the picture under the marks while peaking is on (`MonitorPeakingOptions`).
+    var monoBackground = false
     /// Multiplies the sensitivity's noise gate, in the gate's own (squared) domain.
     ///
     /// The RATIO the detector thresholds is near-invariant to the camera's encoding, but the gate is
@@ -158,6 +204,29 @@ struct PeakingSettings: Equatable, Sendable {
     /// a step keeps meaning the same thing on the photography feed, which is display-referred, as it
     /// does on the log video feed the gates were calibrated against.
     var gateScale: Double = 1
+
+    init(
+        color: Peaking.Color = .red,
+        sensitivityPercent: Int = MonitorPeakingSensitivityScale.defaultPercent,
+        monoBackground: Bool = false, gateScale: Double = 1
+    ) {
+        self.color = color
+        self.sensitivityPercent = MonitorPeakingSensitivityScale.clamp(sensitivityPercent)
+        self.monoBackground = monoBackground
+        self.gateScale = gateScale
+    }
+
+    /// One of the calibrated steps the parity fixtures are named after.
+    init(color: Peaking.Color = .red, sensitivity: Peaking.Sensitivity, gateScale: Double = 1) {
+        self.init(color: color, sensitivityPercent: sensitivity.percent, gateScale: gateScale)
+    }
+
+    var detectorSensitivity: MonitorPeakingSensitivity {
+        MonitorPeakingSensitivity(
+            ratioThreshold: MonitorPeakingSensitivityScale.ratioThreshold(
+                percent: sensitivityPercent),
+            noiseGate: MonitorPeakingSensitivityScale.noiseGate(percent: sensitivityPercent))
+    }
 }
 
 struct ZebraSettings: Equatable, Sendable {
@@ -186,9 +255,9 @@ extension NativeAppModel {
     /// Shared 0–100 black-to-clip mapping used by every live exposure assist. In photography
     /// mode the live view is a display-referred preview, so the mapping follows the stills
     /// tone mode (sRGB, or HLG when the body reports it) — the movie codec's log curve would
-    /// anchor mid grey and the clip line in the wrong places. Video keeps the codec-derived
-    /// log mapping; R3D NE follows Nikon's base-circuit/metadata-ISO warning table instead of
-    /// assuming a fixed 70% native endpoint.
+    /// anchor mid grey and the clip line in the wrong places. Video follows the movie tone the
+    /// body reports for the active codec (SDR on Rec.709, HLG on HLG, N-Log, R3D NE on
+    /// Log3G10 with Nikon's base-circuit/metadata-ISO warning table).
     var exposureSignalMapping: ExposureSignalMapping {
         if isPhotographyMode {
             return .stills(toneMode: cameraPropertySnapshot.stillToneMode)
@@ -201,17 +270,17 @@ extension NativeAppModel {
     private var videoExposureSignalMapping: ExposureSignalMapping {
         ExposureSignalMapping.camera(
             codec: cameraState.codec,
+            movieTone: activeMovieTone,
             iso: cameraPropertySnapshot.iso,
             baseISO: cameraPropertySnapshot.baseISO)
     }
 
     /// The mapping playback assists use. Clips do not yet persist a verified tone profile, so
-    /// this follows the connected camera like every other assist — but with no camera at all it
-    /// falls back to Log3G10 (the ZR's primary R3D NE profile) instead of `forCameraCodec("")`'s
-    /// N-Log default, so reviewing R3D-derived clips offline anchors correctly.
+    /// this follows the connected camera like every other assist; with no camera at all it
+    /// takes the shared unreported-movie fallback (N-Log), the same one Android resolves.
     var playbackExposureSignalMapping: ExposureSignalMapping {
         guard isConnected || isDemoSession else {
-            return ExposureSignalMapping(curve: .redLog3G10)
+            return ExposureSignalMapping(curve: ExposureToneCurve.unreportedMovieFallback)
         }
         return videoExposureSignalMapping
     }
@@ -225,13 +294,19 @@ extension NativeAppModel {
             photographyPreview: false)
     }
 
+    /// `live` is the monitored picture, where a watched feed follows the Look setting; playback
+    /// of this device's own media always uses this device's LUT.
     private func imageEffects(
         for visible: Set<MonitorAssistTool>, mapping: ExposureSignalMapping,
-        photographyPreview: Bool
+        photographyPreview: Bool, live: Bool = false
     ) -> LiveImageEffects {
-        LiveImageEffects(
-            lut: LUTResolution.active(
-                visibleTools: visible, selected: assistConfiguration.selectedLUT),
+        let lut =
+            live
+            ? liveLUTSelection(visibleTools: visible)
+            : LUTResolution.active(visibleTools: visible, selected: effectiveLUTSelection)
+        return LiveImageEffects(
+            lut: lut,
+            lutExposure: lut == nil ? nil : lutInputExposure(mapping: mapping),
             falseColor: visible.contains(.falseColor)
                 ? FalseColorSettings(
                     scale: assist.falseColorScale.nikonScale,
@@ -241,7 +316,8 @@ extension NativeAppModel {
             peaking: visible.contains(.peaking)
                 ? PeakingSettings(
                     color: assist.peakingColor,
-                    sensitivity: assist.peakingSensitivity,
+                    sensitivityPercent: assist.peakingSensitivityPercent,
+                    monoBackground: assist.peakingMonoBackground,
                     // The photography feed is a display-referred preview, so its gradients run
                     // larger than the log video feed the gates were calibrated on. Shared core
                     // owns the squaring, so both shells resolve the same number.
@@ -255,7 +331,11 @@ extension NativeAppModel {
                     highlightIRE: assist.zebraHighlightIRE,
                     highlightColor: assist.zebraHighlightColor,
                     midtoneEnabled: assist.zebraMidtone,
-                    midtoneIRE: assist.zebraMidtoneIRE,
+                    // A mid-grey target stripes this curve's 18% grey, not the level (#470).
+                    midtoneIRE: assist.zebraMidtoneTarget.monitorIRE(
+                        level: assist.zebraMidtoneIRE,
+                        middleGrayIRE: MonitorZebraMidtoneTarget.middleGrayIRE(
+                            transfer: mapping.curve.monitorTransfer, clipByte: mapping.clipByte)),
                     midtoneColor: assist.zebraMidtoneColor,
                     curve: mapping.curve,
                     clipNative: mapping.clipNative) : nil,
@@ -267,7 +347,8 @@ extension NativeAppModel {
             blockDither: DemoHarness.blockDitherLevels.map { BlockDitherSettings(levels: $0) },
             splitComparison: LUTResolution.splitComparison(
                 visibleTools: visible, enabled: assist.splitComparison,
-                vertical: assist.splitVertical, muted: splitComparisonMuted))
+                vertical: assist.splitVertical, muted: splitComparisonMuted),
+            splitBoundary: assist.splitBoundary)
     }
 
     var liveImageEffects: LiveImageEffects {
@@ -276,7 +357,7 @@ extension NativeAppModel {
         // toolbar. It comes back untouched on the flip to video.
         imageEffects(
             for: renderedLiveAssistTools, mapping: exposureSignalMapping,
-            photographyPreview: isPhotographyMode)
+            photographyPreview: isPhotographyMode, live: true)
     }
 
     /// Audition the selected tool without changing the live assist switches or its calibration.
@@ -285,7 +366,8 @@ extension NativeAppModel {
         if renderedLiveAssistTools.contains(.lut) || tool == .lut { visible.insert(.lut) }
         if [.falseColor, .peaking, .zebra].contains(tool) { visible.insert(tool) }
         return imageEffects(
-            for: visible, mapping: exposureSignalMapping, photographyPreview: isPhotographyMode)
+            for: visible, mapping: exposureSignalMapping, photographyPreview: isPhotographyMode,
+            live: true)
     }
 
     /// Inspector demand uses the existing tap without enabling an assist on the monitor.
@@ -345,22 +427,45 @@ extension NativeAppModel {
         return (packed.size, packed.rgba)
     }
 
-    /// The operator's LUT when the LUT tool is on, keyed by its stored revision.
-    func armedLUT(visibleTools: Set<MonitorAssistTool>) -> (key: String, cube: CubeLUT)? {
-        guard
-            let selection = LUTResolution.active(
-                visibleTools: visibleTools, selected: assistConfiguration.selectedLUT),
+    /// Match Exposure (#448) for a look read on `mapping`'s curve: the operator's pull, or nil.
+    func lutInputExposure(mapping: ExposureSignalMapping) -> LUTInputExposure? {
+        LUTInputExposure(stops: assist.lutExposureStops, transfer: mapping.curve.monitorTransfer)
+    }
+
+    /// The operator's LUT when the LUT tool is on, with Match Exposure before it, keyed by its
+    /// stored revision and the pull. `playback` reads the playback signal's curve.
+    func armedLUT(visibleTools: Set<MonitorAssistTool>, playback: Bool) -> (
+        key: String, cube: CubeLUT
+    )? {
+        armedLUT(
+            selection: LUTResolution.active(
+                visibleTools: visibleTools, selected: effectiveLUTSelection),
+            exposure: lutInputExposure(
+                mapping: playback ? playbackExposureSignalMapping : exposureSignalMapping))
+    }
+
+    /// `selection`'s cube with `exposure` (Match Exposure) before it, keyed by its stored
+    /// revision and the pull; nil `exposure` is the look itself.
+    func armedLUT(selection: LUTSelection?, exposure: LUTInputExposure?) -> (
+        key: String, cube: CubeLUT
+    )? {
+        guard let selection,
             let cube = LUTCubeCache.cube(
-                forKey: selection.cacheKey,
+                for: selection, exposure: exposure,
                 {
                     switch selection {
                     case .builtIn(let look): return look.cube()
                     case .stored(let category, let fileName):
                         return self.lutFileStore.cube(category: category, fileName: fileName)
+                    case .sharedByHost(_, let generation):
+                        return HostSharedLUTStore.shared.cube(generation: generation)
                     }
                 })
         else { return nil }
-        return (LUTCubeCache.versionedKey(forKey: selection.cacheKey), cube)
+        return (
+            LUTCubeCache.versionedKey(
+                forKey: LUTCubeCache.key(for: selection, exposure: exposure)), cube
+        )
     }
 
     func clearScopeAssist() {
@@ -444,9 +549,15 @@ final class LiveFrameProcessor {
 
     private func graph(for effects: LiveImageEffects) -> MonitorUIImageGraph {
         var graph = MonitorUIImageGraph()
+        graph.splitBoundary = effects.splitBoundary
         let split = effects.splitComparison.map { $0 == .vertical }
         let grade = effects.lut.map { lut in
-            request(key: lut.cacheKey) { self.cube(for: lut) }
+            let exposure = effects.lutExposure
+            return request(key: LUTCubeCache.key(for: lut, exposure: exposure)) {
+                guard let exposure else { return self.cube(for: lut) }
+                return LUTCubeCache.cube(forKey: lut.cacheKey) { self.cube(for: lut) }
+                    .map(exposure.apply)
+            }
         }
         if let falseColor = effects.falseColor, falseColor.scale == .limits {
             let mappingKey =
@@ -483,10 +594,8 @@ final class LiveFrameProcessor {
             _ = ImageEffectsCompositor.fusedPeakingAvailable
             return MonitorPeakingOverlay(
                 color: MonitorRGB($0.color.rgb),
-                sensitivity: MonitorPeakingSensitivity(
-                    ratioThreshold: $0.sensitivity.ratioThreshold,
-                    noiseGate: $0.sensitivity.noiseGate), gateScale: $0.gateScale,
-                fusedWindowPolicy: .admittedKernel)
+                sensitivity: $0.detectorSensitivity, gateScale: $0.gateScale,
+                fusedWindowPolicy: .admittedKernel, monoBackground: $0.monoBackground)
         }
         graph.zebra = effects.zebra.map { ImageEffectsCompositor.resolvedZebra(settings: $0) }
         return graph
@@ -508,6 +617,8 @@ final class LiveFrameProcessor {
         case .builtIn(let look): return look.cube()
         case .stored(let category, let fileName):
             return fileStore.cube(category: category, fileName: fileName)
+        case .sharedByHost(_, let generation):
+            return HostSharedLUTStore.shared.cube(generation: generation)
         }
     }
 }
