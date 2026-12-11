@@ -41,14 +41,26 @@ import com.opencapture.opencine.appkit.MultiviewScreenHost
 import com.opencapture.opencine.appkit.MultiviewSettingsCategory
 import com.opencapture.opencine.appkit.MultiviewStagePreferencesStore
 import com.opencapture.opencine.appkit.MultiviewTally
+import com.opencapture.opencine.appkit.MultiviewTile
+import com.opencapture.opencine.appkit.MultiviewTimecodeJam
 import com.opencapture.opencine.appkit.MultiviewTileReadings
 import com.opencapture.opencine.appkit.captureField
 import com.opencapture.opencine.appkit.cameraName
+import com.opencapture.opencine.core.CameraTimecode
 import com.opencapture.opencine.core.MonotonicInstant
 import com.opencapture.opencine.core.SettingKey
 import com.opencapture.opencine.core.StationHostPath
 import com.opencapture.opencine.media.storageReadout
 import com.opencapture.opencine.multicam.ResourceBudget
+import com.opencapture.opencine.multicam.TimecodeJam
+import com.opencapture.opencine.multicam.TimecodeJamCamera
+import com.opencapture.opencine.multicam.TimecodeJamMode
+import com.opencapture.opencine.multicam.TimecodeJamReadBack
+import com.opencapture.opencine.multicam.TimecodeJamReadiness
+import com.opencapture.opencine.multicam.TimecodeJamRefusal
+import com.opencapture.opencine.multicam.TimecodeJamTarget
+import com.opencapture.opencine.nikon.CameraControl
+import com.opencapture.opencine.nikon.CameraControlException
 import com.opencapture.opencine.nikon.CameraPropertySnapshot
 import com.opencapture.opencine.nikon.CameraSession
 import com.opencapture.opencine.nikon.CameraSessionState
@@ -63,6 +75,7 @@ import com.opencapture.opencine.nikon.NikonMultiviewSavedSetup
 import com.opencapture.opencine.nikon.NikonMultiviewScanner
 import com.opencapture.opencine.nikon.NikonMultiviewTransport
 import com.opencapture.opencine.nikon.NikonSighting
+import com.opencapture.opencine.nikon.NikonTimecodeSettings
 import com.opencapture.openzcine.FeedLut
 import com.opencapture.openzcine.FeedLutSelection
 import com.opencapture.openzcine.multicam.MulticamCameraEditor
@@ -70,6 +83,7 @@ import com.opencapture.openzcine.multicam.MulticamEditorSession
 import com.opencapture.openzcine.multicam.MulticamLookRenderer
 import com.opencapture.openzcine.multicam.MulticamPicture
 import com.opencapture.openzcine.multicam.identifier
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -431,6 +445,16 @@ class ZCineMultiview(
     override val editsCameraSettings: Boolean get() = true
     override val appliesAutoLUT: Boolean get() = true
 
+    /** The Timecode Jam panel the TC tool opens (#454). */
+    private val jam = MultiviewTimecodeJam(now = environment.monotonic) { timecodeJamTargets() }
+    override val timecodeJam: MultiviewTimecodeJam get() = jam
+
+    /** Every tile with a camera, as the Timecode Jam panel lists and writes it. */
+    fun timecodeJamTargets(): List<TimecodeJamTarget> = coordinator.members.indices.mapNotNull { slot ->
+        val name = coordinator.cameraName(slot) ?: return@mapNotNull null
+        ZCineTimecodeJamTarget(slot, "${MultiviewTile.letter(slot)} \u00B7 $name", links[slot], lent = lentSlot == slot)
+    }
+
     override fun lutChanged(slot: Int) = applyLUT(slot)
 
     override fun openCameraSettings(slot: Int) {
@@ -623,5 +647,61 @@ class ZCineMultiview(
         fun joinsMultiview(transport: com.opencapture.opencine.nikon.SavedCameraTransport): Boolean =
             transport == com.opencapture.opencine.nikon.SavedCameraTransport.INFRASTRUCTURE ||
                 transport == com.opencapture.opencine.nikon.SavedCameraTransport.PHONE_HOTSPOT
+    }
+}
+
+/**
+ * One tile's Z body as the Timecode Jam panel writes it (#454): the count-up method (0xD1FC), then
+ * the origin (TimeCodeOrigin 0xD1FD, a manual HH:MM:SS:FF; 00:00:00:00 is the body's reset). The
+ * body refuses both during a take and while Rec TC is off, so those tiles are skipped; the running
+ * count comes back in the picture header, the stored origin in the session's poll. Nikon MTP spec
+ * (ZR, Z9, Z8). iOS twin: `ZCineTimecodeJamTarget`.
+ */
+class ZCineTimecodeJamTarget(
+    private val slot: Int,
+    private val name: String,
+    private val link: NikonMultiviewLink<ZCineMemberTransport>,
+    private val lent: Boolean,
+) : TimecodeJamTarget {
+    private val session: CameraSession? get() = if (lent || link.lent) null else link.transport?.session
+
+    /** The nominal rate the body counts at (24, 25 or 30), from its movie frame rate. */
+    private val framesPerSecond: Int? get() = NikonTimecodeSettings.maxFrame(link.reported.frameRate?.toDouble())?.plus(1)
+
+    override suspend fun prepare(): TimecodeJamCamera {
+        val readiness = when {
+            session == null -> TimecodeJamReadiness.UNAVAILABLE
+            link.recordReport?.recording == true -> TimecodeJamReadiness.RECORDING
+            // Unknown is not off: the body stays the authority and refuses what it cannot take.
+            link.reported.recordTimecode == "Off" -> TimecodeJamReadiness.TIMECODE_OFF
+            else -> TimecodeJamReadiness.READY
+        }
+        return TimecodeJamCamera(slot, name, readiness, framesPerSecond)
+    }
+
+    override suspend fun write(mode: TimecodeJamMode, origin: CameraTimecode) {
+        val session = session ?: throw TimecodeJamRefusal()
+        val writes = listOf(
+            CameraControl.TIMECODE_COUNT_UP to mode.label,
+            CameraControl.TIMECODE_ORIGIN to TimecodeJam.label(origin),
+        )
+        for ((control, label) in writes) {
+            try {
+                session.applyControl(control, label)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (rejected: CameraControlException.CommandRejected) {
+                throw TimecodeJamRefusal(NikonTimecodeSettings.REFUSED_MESSAGE)
+            } catch (failure: Exception) {
+                throw TimecodeJamRefusal()
+            }
+        }
+    }
+
+    override suspend fun readBack(origin: CameraTimecode): TimecodeJamReadBack {
+        val running = link.timecode?.takeIf { it.on }?.let { CameraTimecode(it.hour, it.minute, it.second, it.frame) }
+        // The poll may not have read the origin back yet: a value that differs says nothing.
+        val stored = link.reported.timecodeOrigin?.takeIf { it == TimecodeJam.label(origin) }?.let { true }
+        return TimecodeJamReadBack(running, stored)
     }
 }

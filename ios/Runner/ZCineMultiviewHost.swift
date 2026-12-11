@@ -70,6 +70,9 @@ final class ZCineMultiview {
     private(set) var editorNote: String?
     @ObservationIgnored private var liveExit: (() -> Void)?
     @ObservationIgnored private let clock: HostClock
+    @ObservationIgnored private let isCameraRefusal: @Sendable (any Error) -> Bool
+    /// The Timecode Jam panel the TC tool opens (#454).
+    @ObservationIgnored private var jam: MultiviewTimecodeJam?
 
     /// The operator's record confirmation preference.
     @ObservationIgnored var recordConfirmation: @MainActor () -> Bool = { true }
@@ -87,6 +90,7 @@ final class ZCineMultiview {
 
     init(environment: ZCineMultiviewEnvironment) {
         clock = environment.clock
+        isCameraRefusal = environment.isCameraRefusal
         let opener = NikonMemberOpener<ZCineMemberTransport>(
             now: environment.clock.now, sleep: environment.clock.sleep,
             currentHolder: environment.currentHolder, connect: environment.connect,
@@ -127,6 +131,9 @@ final class ZCineMultiview {
             links[slot].onFrame = { [weak self] frame in self?.show(frame, slot: slot) }
         }
         coordinator.host = self
+        jam = MultiviewTimecodeJam(clock: environment.clock) { [weak self] in
+            self?.timecodeJamTargets() ?? []
+        }
     }
 
     /// The look for a recording tone: N-Log and Log3G10 need theirs, SDR and HLG none.
@@ -315,6 +322,7 @@ extension ZCineMultiview: MultiviewHost {
 
     var editsCameraSettings: Bool { true }
     var appliesAutoLUT: Bool { true }
+    var timecodeJam: MultiviewTimecodeJam? { jam }
 
     func lutChanged(slot: Int) { applyLUT(slot) }
 
@@ -433,5 +441,105 @@ extension ZCineMultiview: MultiviewScreenHost {
         StationNetworkServices(
             savedNetworks: { [] }, currentSSID: { nil }, hotspotActive: { false },
             acceptsJoin: { _, _ in false })
+    }
+}
+
+// MARK: Timecode jam (#454)
+
+extension ZCineMultiview {
+    /// Every tile with a camera, as the Timecode Jam panel lists and writes it.
+    func timecodeJamTargets() -> [any TimecodeJamTarget] {
+        coordinator.members.indices.compactMap { slot -> (any TimecodeJamTarget)? in
+            guard let name = coordinator.cameraName(slot: slot) else { return nil }
+            return ZCineTimecodeJamTarget(
+                slot: slot, name: "\(MultiviewTile.letter(slot)) · \(name)", link: links[slot],
+                lent: lentSlot == slot, isCameraRefusal: isCameraRefusal)
+        }
+    }
+}
+
+/// One tile's Z body as the jam writes it: the count-up method (0xD1FC), then the origin
+/// (TimeCodeOrigin 0xD1FD, a manual HH:MM:SS:FF; 00:00:00:00 is the body's reset). The body
+/// refuses both during a take and while Rec TC is off, so those tiles are skipped; the running
+/// count comes back in the picture header, the stored origin from 0xD1FD. Nikon MTP spec (ZR, Z9,
+/// Z8).
+@MainActor
+final class ZCineTimecodeJamTarget: TimecodeJamTarget {
+    let slot: Int
+    let name: String
+    private let link: ZCineMultiview.Link
+    private let lent: Bool
+    private let isCameraRefusal: @Sendable (any Error) -> Bool
+
+    init(
+        slot: Int, name: String, link: ZCineMultiview.Link, lent: Bool,
+        isCameraRefusal: @escaping @Sendable (any Error) -> Bool
+    ) {
+        self.slot = slot
+        self.name = name
+        self.link = link
+        self.lent = lent
+        self.isCameraRefusal = isCameraRefusal
+    }
+
+    /// The nominal rate the body counts at (24, 25 or 30), from its movie frame rate.
+    private var framesPerSecond: Int? {
+        NikonTimecodeOrigin.maxFrame(frameRate: link.reported.fps.map(Double.init)).map { $0 + 1 }
+    }
+
+    private var transport: ZCineMemberTransport? { lent || link.lent ? nil : link.transport }
+
+    func prepare() async -> TimecodeJamCamera {
+        let readiness: TimecodeJamReadiness
+        if let transport {
+            if link.control?.nikonControlFacts.recording == true {
+                readiness = .recording
+            } else if let data = try? await transport.readCameraProperty(.recordTimeCodes),
+                PTPCameraPropertySnapshot().applying(property: .recordTimeCodes, data: data)
+                    .timecode.isRecordingTimecodeOff
+            {
+                readiness = .timecodeOff
+            } else {
+                // Unknown is not off: the body stays the authority and refuses what it cannot take.
+                readiness = .ready
+            }
+        } else {
+            readiness = .unavailable
+        }
+        return TimecodeJamCamera(
+            slot: slot, name: name, readiness: readiness, framesPerSecond: framesPerSecond)
+    }
+
+    func write(mode: TimecodeJamMode, origin: CameraTimecode) async throws {
+        guard let transport else { throw TimecodeJamRefusal(TimecodeJamRefusal.generic) }
+        let writes = [
+            PTPCameraPropertyWrite.request(control: .timecodeCountUp, label: mode.label),
+            PTPCameraPropertyWrite.request(
+                control: .timecodeOrigin, label: TimecodeJam.label(origin)),
+        ]
+        for write in writes {
+            guard let write else { throw TimecodeJamRefusal(TimecodeJamRefusal.generic) }
+            do {
+                try await transport.writeCameraProperty(write)
+            } catch {
+                throw TimecodeJamRefusal(
+                    isCameraRefusal(error)
+                        ? NikonTimecodeSettings.refusedMessage : TimecodeJamRefusal.generic)
+            }
+        }
+    }
+
+    func readBack(origin: CameraTimecode) async -> TimecodeJamReadBack {
+        let running = link.timecode.flatMap { code -> CameraTimecode? in
+            guard code.on else { return nil }
+            return CameraTimecode(
+                hours: code.hour, minutes: code.minute, seconds: code.second, frames: code.frame)
+        }
+        var stored: Bool?
+        if let transport, let data = try? await transport.readCameraProperty(.timeCodeOrigin) {
+            let read = PTPCameraPropertySnapshot().applying(property: .timeCodeOrigin, data: data)
+            stored = read.timecode.origin?.label == TimecodeJam.label(origin)
+        }
+        return TimecodeJamReadBack(running: running, stored: stored)
     }
 }

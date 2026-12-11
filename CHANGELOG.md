@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added: Multiview timecode jam
+
+- iOS and Android: Multiview's toolbar has a **TC** button that opens Timecode Jam. It sends one
+  run mode (Free Run or Rec Run) and one start (the phone's time of day, 00:00:00:00,
+  01:00:00:00, 10:00:00:00 or a typed HH:MM:SS:FF) to every ready camera at once, skips a camera
+  that is recording, has Rec TC off or is in Live View, then reads each camera's running timecode
+  back and shows whether it matches (OpenCine #454).
+
 ### Added: timecode settings
 
 - iOS and Android: the command monitor (DISP 3) has a Timecode section with Rec TC (Off, On,

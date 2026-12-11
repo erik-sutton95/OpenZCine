@@ -95,6 +95,26 @@ Settings. This is a shared command, not frame-accurate synchronized recording.
 
 Commands go out between two live-view frames on that camera's own session.
 
+## Timecode jam
+
+The toolbar's **TC** button (after LUT) opens **Timecode Jam**. Pick the run mode
+(**Free Run** keeps counting between takes, **Rec Run** counts only while
+recording) and a start: **Current Time** (the phone's time of day),
+**00:00:00:00**, **01:00:00:00**, **10:00:00:00** or a value typed as
+**HH:MM:SS:FF**. **Jam** sends the run mode and the start to every ready camera at
+once. Current Time is read on the phone the moment the writes go out; the cameras'
+own clocks are not changed.
+
+A camera that is recording, has Rec TC off or is in Live View is skipped and says
+why. After a short settle each camera's running timecode, from its live-view
+header, is checked against what was sent: **Verified, on time** or **+1 frame**,
+the frames it is off by, or what it shows instead. A camera the panel cannot read
+back says the value was set but not seen. The summary under Jam says how many
+cameras took it and how far apart they are. Under Free Run the check allows up
+to a second, because the moment each camera starts counting after the write is
+not known; how close real bodies land is untested. Drop frame is left as set in
+the camera's Timecode settings.
+
 ## Live View
 
 Double-tap a connected tile to open the normal Live View for that camera, on the

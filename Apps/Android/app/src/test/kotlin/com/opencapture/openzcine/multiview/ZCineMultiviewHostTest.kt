@@ -6,6 +6,7 @@ import com.opencapture.opencine.appkit.MultiviewNetworkRestore
 import com.opencapture.opencine.appkit.MultiviewStageLayout
 import com.opencapture.opencine.appkit.MultiviewStagePreferences
 import com.opencapture.opencine.appkit.MultiviewStagePreferencesStore
+import com.opencapture.opencine.appkit.MultiviewTimecodeJam
 import com.opencapture.opencine.appkit.pickerFooter
 import com.opencapture.opencine.appkit.enqueueAdd
 import com.opencapture.opencine.appkit.networkRestore
@@ -13,9 +14,13 @@ import com.opencapture.opencine.appkit.pickerRows
 import com.opencapture.opencine.appkit.screenAppeared
 import com.opencapture.opencine.appkit.stageTile
 import com.opencapture.opencine.appkit.toggleLUT
+import com.opencapture.opencine.appkit.toolAvailability
 import com.opencapture.opencine.core.MonotonicInstant
 import com.opencapture.opencine.core.StationHostPath
 import com.opencapture.opencine.core.StationNetwork
+import com.opencapture.opencine.multicam.TimecodeJamMode
+import com.opencapture.opencine.nikon.CameraControl
+import com.opencapture.opencine.nikon.CameraControlException
 import com.opencapture.opencine.nikon.CameraIdentity
 import com.opencapture.opencine.nikon.CameraPropertySnapshot
 import com.opencapture.opencine.nikon.CameraRecordingState
@@ -26,12 +31,14 @@ import com.opencapture.opencine.nikon.LiveFrameTimecode
 import com.opencapture.opencine.nikon.NikonMovieTone
 import com.opencapture.opencine.nikon.NikonMultiviewSavedSetup
 import com.opencapture.opencine.nikon.NikonSighting
+import com.opencapture.opencine.nikon.NikonTimecodeSettings
 import com.opencapture.openzcine.FeedLut
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -79,13 +86,27 @@ class ZCineMultiviewHostTest {
             }
         }
 
-        fun frame(recording: Boolean = false) {
+        /** Refuses every control write, as a body does during a take or with Rec TC off. */
+        var refusesWrites = false
+
+        fun frame(recording: Boolean = false, timecode: String = "14:32:08:12") {
+            val (hour, minute, second, frame) = timecode.split(":").map(String::toInt)
             pending.trySend(
                 LiveFrame(
                     timestampNanos = 0, jpegData = ByteArray(0), isRecording = recording,
-                    timecode = LiveFrameTimecode(on = true, hour = 14, minute = 32, second = 8, frame = 12),
+                    timecode = LiveFrameTimecode(on = true, hour = hour, minute = minute, second = second, frame = frame),
                 ),
             )
+        }
+
+        /** A held (Rec Run) origin: the body stores it and the next header shows it. */
+        override suspend fun applyControl(control: CameraControl, label: String) {
+            received += "control ${control.name} $label"
+            if (refusesWrites) throw CameraControlException.CommandRejected
+            if (control == CameraControl.TIMECODE_ORIGIN) {
+                properties.value = properties.value.copy(timecodeOrigin = label)
+                frame(timecode = label)
+            }
         }
 
         override suspend fun connect() {}
@@ -244,6 +265,62 @@ class ZCineMultiviewHostTest {
         assertTrue(stopped)
         until("the session is closed") { "shutdown" in body.received }
         assertFalse("start" in body.received || "stop" in body.received)
+    }
+
+    @Test
+    fun theTCToolJamsALiveTileAndVerifiesItsRunningTimecode() = runTest {
+        val network = Network()
+        val (stage, body) = liveStage(network)
+        assertEquals(setOf(0), stage.coordinator.toolAvailability.timecodeSlots)
+        val jam = stage.timecodeJam
+        jam.refresh()
+        assertEquals(listOf("A \u00B7 ZR"), jam.cameras.map { it.name })
+        assertEquals(listOf("Ready"), jam.cameras.map(jam::status))
+        assertEquals("Jam 1 camera", jam.jamTitle)
+        jam.select(TimecodeJamMode.REC_RUN)
+        jam.select(MultiviewTimecodeJam.PRESETS[1])
+        backgroundScope.launch { jam.jam() }
+        until("the jam reports") { jam.report != null }
+        assertEquals(
+            listOf("control TIMECODE_COUNT_UP Rec Run", "control TIMECODE_ORIGIN 01:00:00:00"),
+            body.received.filter { it.startsWith("control ") },
+            "the run mode, then the origin",
+        )
+        assertEquals(listOf("Verified, on time"), jam.cameras.map(jam::status), "the header holds 01:00:00:00")
+        assertEquals("Jammed 1 of 1 camera", jam.report?.summary)
+        jam.select(TimecodeJamMode.FREE_RUN)
+        val writes = body.received.size
+        backgroundScope.launch { jam.jam() }
+        until("the origin is written again") { body.received.drop(writes).any { it.startsWith("control TIMECODE_ORIGIN") } }
+        body.frame(timecode = "01:00:01:12")
+        until("the jam reports") { jam.report != null }
+        assertEquals(listOf("Verified, on time"), jam.cameras.map(jam::status), "the count runs on through the settle")
+        stage.coordinator.stop()
+    }
+
+    @Test
+    fun theJamSkipsATakeAndRecTCOffAndShowsARefusal() = runTest {
+        val network = Network()
+        val (stage, body) = liveStage(network)
+        val jam = stage.timecodeJam
+        body.properties.value = body.properties.value.copy(recordTimecode = "Off")
+        jam.refresh()
+        assertEquals(listOf("Rec TC is off"), jam.cameras.map(jam::status))
+        assertFalse(jam.canJam)
+        body.properties.value = body.properties.value.copy(recordTimecode = "On")
+        body.frame(recording = true)
+        until("the take shows") { stage.links[0].recordReport?.recording == true }
+        jam.refresh()
+        assertEquals(listOf("Recording"), jam.cameras.map(jam::status))
+        body.frame(recording = false)
+        until("the take ends") { stage.links[0].recordReport?.recording == false }
+        body.refusesWrites = true
+        jam.refresh()
+        backgroundScope.launch { jam.jam() }
+        until("the jam reports") { jam.report != null }
+        assertEquals(listOf(NikonTimecodeSettings.REFUSED_MESSAGE), jam.cameras.map(jam::status))
+        assertEquals("No camera took the jam.", jam.report?.summary)
+        stage.coordinator.stop()
     }
 
     @Test
