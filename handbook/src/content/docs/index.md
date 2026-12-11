@@ -19,8 +19,10 @@ Product pages live on the marketing site:
 
 OpenZCine is not affiliated with Nikon. No vendor SDK or proprietary Nikon
 documentation is in this repository or needed to build it. Protocol facts come
-from the public PTP and PTP-IP standards, libgphoto2 and behavior observed on
-cameras we test ([`docs/nikon-sdk.md`](https://github.com/erik-sutton95/OpenZCine/blob/main/docs/nikon-sdk.md)).
+from the public PTP and PTP-IP standards, the Nikon MTP specifications (used as
+a reference and cited as `Nikon MTP spec (<body>)`; see OpenCine
+[`docs/nikon/README.md`](https://github.com/erik-sutton95/OpenCine/blob/main/docs/nikon/README.md#nikon-reference-material)), libgphoto2 and behavior observed on cameras
+we test ([`docs/nikon-sdk.md`](https://github.com/erik-sutton95/OpenZCine/blob/main/docs/nikon-sdk.md)).
 
 :::caution[Do not publish captures]
 Packet captures (`*.pcap`, `*.pcapng`) are gitignored and never committed.

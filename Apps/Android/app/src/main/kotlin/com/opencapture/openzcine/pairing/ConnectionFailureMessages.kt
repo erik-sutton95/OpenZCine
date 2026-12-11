@@ -32,6 +32,8 @@ internal fun friendlyCameraConnectionFailure(failure: CameraConnectionFailure?, 
             "Couldn't find the camera's address on its network. Rejoin the camera's Wi‑Fi and try again."
         // The body wake asked the network and nothing answered: the shared copy iOS shows.
         CameraConnectionFailure.CAMERA_SILENT -> NikonBodyWake.silentMessage("")
+        // The body refuses a session while it records (#429): the take is safe, not a failure.
+        CameraConnectionFailure.CAMERA_RECORDING -> "The camera is recording. It reconnects when the take ends."
         // Never surface socket errors or PTP-IP packet dumps to the operator.
         CameraConnectionFailure.UNREACHABLE -> UNREACHABLE_COPY
         CameraConnectionFailure.BUSY, CameraConnectionFailure.OTHER, null ->
