@@ -54,6 +54,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.setValue
 import com.opencapture.opencine.appkit.*
 import com.opencapture.opencine.media.MediaCatalog
+import com.opencapture.opencine.media.MonitorMediaCaptureStamp
+import com.opencapture.opencine.media.MonitorMediaRatingThreshold
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -226,6 +228,8 @@ internal fun MediaBrowseScreen(
     tetherReview: MediaTetherReview? = null,
     /** One element per object the camera announces (ObjectAdded): an open camera gallery relists. */
     cameraCaptures: kotlinx.coroutines.flow.Flow<Unit>? = null,
+    /** Keeps each camera's filters while the app runs, so leaving Media does not reset them. */
+    filterMemory: MediaFilterMemory? = null,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -312,7 +316,9 @@ internal fun MediaBrowseScreen(
     var deliveryPopup by remember { mutableStateOf<NikonDeliverySelection?>(null) }
     val deliveryState by mediaDelivery.coordinator.lifetime.state.collectAsState()
     val shareInProgress = deliveryState.running
-    var filters by remember(cameraID) { mutableStateOf(MediaLibraryFilters()) }
+    var filters by remember(cameraID, filterMemory) {
+        filterMemory?.state(cameraID) ?: mutableStateOf(MediaLibraryFilters())
+    }
     var browseStorageSlots by
         remember(cameraID) { mutableStateOf<List<CameraStorageSlotStatus>?>(null) }
 
@@ -438,17 +444,23 @@ internal fun MediaBrowseScreen(
     val favorites = remember(libraryState.records) {
         libraryState.records.filter { it.favorite }.mapTo(linkedSetOf()) { it.payload.clip.libraryKey(it.payload.bucket) }
     }
+    // Star ratings read or written here (#461); the records change whenever a rating mirrors.
+    val ratings = remember(libraryState.records, librarySource, offlineCameraIDs, cameraID) {
+        val buckets = if (librarySource == MediaLibrarySource.LOCAL)
+            offlineCameraIDs.takeIf { it.isNotEmpty() } ?: listOf(cameraID) else listOf(cameraID)
+        buckets.fold(emptyMap<String, Int>()) { all, bucket -> all + libraryIndex.ratings(bucket) }
+    }
     // A captured neutral pass supplies options, sorted survivors and grid representatives together.
     val sessionBucket = cameraID.takeIf { librarySource == MediaLibrarySource.CAMERA }
     val capturedSince = sessionBucket?.let { tetherReview?.capturedSince(it) }
     val projection = remember(loadedClips, libraryState.category, favorites, cameraID,
-        libraryState.sort, filters, offlineClipOwners, libraryState.records, capturedSince) {
+        libraryState.sort, filters, offlineClipOwners, libraryState.records, capturedSince, ratings) {
         val actualIDs = libraryState.records.associate {
             it.payload.clip.libraryKey(it.payload.bucket) to it.asset.id
         }
         NikonAppGalleryProjection(loadedClips, actualIDs, MediaLibraryCategory.valueOf(libraryState.category.name), favorites,
             cameraID, libraryState.sort, filters, libraryKey = ::clipKey, ownerOf = ::ownerCameraID,
-            capturedSince = capturedSince)
+            capturedSince = capturedSince, ratings = ratings, orientation = MediaExifOrientation::learned)
     }
     val displayedClips = projection.displayedClips
     val filterOptions = projection.filterOptions
@@ -827,15 +839,22 @@ internal fun MediaBrowseScreen(
 
 /** The Nikon filter facts as the shared form's values; storage chips are the inserted card slots. */
 internal fun nikonGalleryFilters(filters: MediaLibraryFilters, options: MediaFilterOptions,
-    storage: List<MonitorMediaFilterChoice>): MonitorMediaGalleryFilters = MonitorMediaGalleryFilters(
+    storage: List<MonitorMediaFilterChoice>,
+    currentYear: Int = java.time.LocalDate.now().year): MonitorMediaGalleryFilters = MonitorMediaGalleryFilters(
     formats = options.formats.map { it.title }, resolutions = options.resolutions.map { it.title },
     photoSizes = options.photoSizes.map { MonitorMediaFilterChoice(it.name, it.title) },
-    dateWindows = options.dateWindows.map { MonitorMediaFilterChoice(it.name, it.title) },
+    dateWindows = options.captureDays.map {
+        MonitorMediaFilterChoice(it, MonitorMediaCaptureStamp.dayLabel(it, currentYear))
+    },
     storage = storage,
     formatSelection = filters.formats.mapTo(linkedSetOf()) { it.title },
     resolutionSelection = filters.resolutions.mapTo(linkedSetOf()) { it.title },
     photoSizeSelection = filters.photoSizes.mapTo(linkedSetOf()) { it.name },
-    dateWindow = filters.dateWindow?.name, storageID = filters.storageId?.toString(), dialog = true,
+    dateWindow = filters.captureDay, storageID = filters.storageId?.toString(), dialog = true,
+    shapes = options.shapes.map { MonitorMediaFilterChoice(it.id, it.id) },
+    shapeSelection = filters.shapes.mapTo(linkedSetOf()) { it.id },
+    ratings = options.ratings.map { MonitorMediaFilterChoice(it.toString(), MonitorMediaRatingThreshold.label(it)) },
+    minimumRating = filters.minimumRating?.toString(),
 )
 
 /** One shared filter form action applied to the Nikon filter facts. */
@@ -848,8 +867,13 @@ internal fun MediaLibraryFilters.applying(action: MonitorMediaGalleryFilterActio
             ?.let { copy(resolutions = resolutions.toggled(it)) }
         is MonitorMediaGalleryFilterAction.PhotoSize -> options.photoSizes.firstOrNull { it.name == action.id }
             ?.let { copy(photoSizes = photoSizes.toggled(it)) }
-        is MonitorMediaGalleryFilterAction.DateWindow -> options.dateWindows.firstOrNull { it.name == action.id }
-            ?.let { copy(dateWindow = it.takeUnless { it == dateWindow }) }
+        is MonitorMediaGalleryFilterAction.DateWindow -> action.id.takeIf { it == captureDay || it in options.captureDays }
+            ?.let { copy(captureDay = it.takeUnless { it == captureDay }) }
+        is MonitorMediaGalleryFilterAction.Shape -> options.shapes.firstOrNull { it.id == action.id }
+            ?.let { copy(shapes = shapes.toggled(it)) }
+        is MonitorMediaGalleryFilterAction.Rating -> action.id.toIntOrNull()
+            ?.takeIf { it == minimumRating || it in options.ratings }
+            ?.let { copy(minimumRating = it.takeUnless { it == minimumRating }) }
         is MonitorMediaGalleryFilterAction.Storage -> action.id.toLongOrNull()?.let(::togglingStorageSlot)
         MonitorMediaGalleryFilterAction.Reset -> MediaLibraryFilters()
         // The SESSION row belongs to the tether review, not these filters.

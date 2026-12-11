@@ -70,25 +70,18 @@ internal enum class MediaPhotoSizeFilter(val title: String) {
     SMALL("S"),
 }
 
-/** Relative capture-date windows — the Kotlin mirror of the core's `MediaDateWindow`. */
-internal enum class MediaDateWindowFilter(val title: String, val dayCount: Long) {
-    TODAY("TODAY", 1),
-    LAST_7_DAYS("7 DAYS", 7),
-    LAST_30_DAYS("30 DAYS", 30),
-    ;
-
-    fun contains(captureDate: String, today: LocalDate): Boolean =
-        com.opencapture.opencine.nikon.NikonAndroidGalleryProjectionPolicy.windowContains(captureDate, dayCount, today)
-}
-
 /** Camera-scoped filters composed with AND semantics across filter groups. */
 internal data class MediaLibraryFilters(
     val formats: Set<MediaFormatFilter> = emptySet(),
     val resolutions: Set<MediaResolutionFilter> = emptySet(),
     val photoSizes: Set<MediaPhotoSizeFilter> = emptySet(),
-    /** Single window: the ranges nest, so they are mutually exclusive rather than a set. */
-    val dateWindow: MediaDateWindowFilter? = null,
+    /** One camera capture day (`YYYYMMDD`) at a time (#461). */
+    val captureDay: String? = null,
     val storageId: Long? = null,
+    /** Upright frame shapes to keep (#461). */
+    val shapes: Set<com.opencapture.opencine.media.MonitorMediaShape> = emptySet(),
+    /** Keep shots rated at least this many stars (#461). */
+    val minimumRating: Int? = null,
 ) {
     /** Number displayed in the filter badge; category tabs are intentionally excluded. */
     val activeCount: Int
@@ -96,8 +89,10 @@ internal data class MediaLibraryFilters(
             formats.size +
                 resolutions.size +
                 photoSizes.size +
-                (if (dateWindow != null) 1 else 0) +
-                (if (storageId != null) 1 else 0)
+                (if (captureDay != null) 1 else 0) +
+                (if (storageId != null) 1 else 0) +
+                shapes.size +
+                (if (minimumRating != null) 1 else 0)
 
     /**
      * Drops every chip the current listing no longer offers (iOS
@@ -111,7 +106,9 @@ internal data class MediaLibraryFilters(
             formats = formats intersect options.formats.toSet(),
             resolutions = resolutions intersect options.resolutions.toSet(),
             photoSizes = photoSizes intersect options.photoSizes.toSet(),
-            dateWindow = dateWindow?.takeIf { it in options.dateWindows },
+            captureDay = captureDay?.takeIf { it in options.captureDays },
+            shapes = shapes intersect options.shapes.toSet(),
+            minimumRating = minimumRating?.takeIf { it in options.ratings },
         )
 
     /** Drops a stale card selection whenever the source or connected camera changes. */
@@ -426,6 +423,27 @@ internal class MediaLibraryIndex(private val preferences: MediaLibraryPreference
 
     private fun favoritesKey(cameraID: String): String = "favorites.${digest(cameraID)}"
 
+    /**
+     * Camera star ratings (0 to 5) the app has read or written for one camera bucket, by library
+     * identity (#461). The RATING filter reads these; a shot never opened or rated here is unknown.
+     */
+    fun ratings(cameraID: String): Map<String, Int> =
+        preferences.getString(ratingsKey(cameraID)).orEmpty().lineSequence().mapNotNull { line ->
+            val split = line.lastIndexOf('\t')
+            if (split <= 0) null else line.substring(split + 1).toIntOrNull()?.let { line.substring(0, split) to it }
+        }.toMap()
+
+    /** Records one camera star rating, mirrored from a rating read or write. */
+    fun setRating(cameraID: String, clip: NikonMediaClipRecord, stars: Int) {
+        val identity = clip.libraryKey(cameraID)
+        val current = ratings(cameraID)
+        if (current[identity] == stars) return
+        val updated = current + (identity to stars.coerceIn(0, 5))
+        preferences.putString(ratingsKey(cameraID), updated.entries.joinToString("\n") { "${it.key}\t${it.value}" })
+    }
+
+    private fun ratingsKey(cameraID: String): String = "ratings.${digest(cameraID)}"
+
     private fun rememberIndexedCameraLocked(cameraID: String) {
         val ids = indexedCameraIDsLocked()
         if (cameraID in ids) return
@@ -558,9 +576,13 @@ internal data class MediaFilterOptions(
     val formats: List<MediaFormatFilter> = emptyList(),
     val resolutions: List<MediaResolutionFilter> = emptyList(),
     val photoSizes: List<MediaPhotoSizeFilter> = emptyList(),
-    val dateWindows: List<MediaDateWindowFilter> = emptyList(),
+    /** One camera capture day (`YYYYMMDD`) each, newest first. */
+    val captureDays: List<String> = emptyList(),
+    val shapes: List<com.opencapture.opencine.media.MonitorMediaShape> = emptyList(),
+    val ratings: List<Int> = emptyList(),
 ) {
-    val isEmpty get() = formats.isEmpty() && resolutions.isEmpty() && photoSizes.isEmpty() && dateWindows.isEmpty()
+    val isEmpty get() = formats.isEmpty() && resolutions.isEmpty() && photoSizes.isEmpty() &&
+        captureDays.isEmpty() && shapes.isEmpty() && ratings.isEmpty()
 }
 
 /** Stable private favorite/index identity — never a filename-only key. */

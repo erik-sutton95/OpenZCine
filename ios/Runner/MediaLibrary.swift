@@ -371,11 +371,11 @@ enum MediaBrowserFilterMetrics {
         formatFilters: Set<MediaFormatChip>,
         resolutionFilters: Set<NikonMediaResolutionBucket>,
         photoSizeFilters: Set<NikonMediaPhotoSizeClass>,
-        dateWindow: NikonMediaDateWindow?,
+        captureDay: String?,
         storageSlotFilter: UInt32?
     ) -> Int {
         formatFilters.count + resolutionFilters.count + photoSizeFilters.count
-            + (dateWindow != nil ? 1 : 0) + (storageSlotFilter != nil ? 1 : 0)
+            + (captureDay != nil ? 1 : 0) + (storageSlotFilter != nil ? 1 : 0)
     }
 }
 

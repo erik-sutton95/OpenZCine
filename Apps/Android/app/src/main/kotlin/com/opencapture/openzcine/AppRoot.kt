@@ -109,6 +109,8 @@ internal class AppRoot(
     val mediaLibraryIndex = MediaLibraryIndex(SharedPreferencesMediaLibraryPreferences(app))
     /** Tether session scope and Follow Latest (#439): kept while the process runs, never stored. */
     val mediaTetherReview = com.opencapture.openzcine.media.MediaTetherReview()
+    /** Media filters per camera (#461): kept while the process runs, never stored. */
+    val mediaFilterMemory = com.opencapture.openzcine.media.MediaFilterMemory()
     val frameioController = frameioDeliveryController(app)
 
     // The root releases the delivery owners before their supplied scope.
