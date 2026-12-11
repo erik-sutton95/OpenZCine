@@ -25,6 +25,15 @@ struct BackgroundLifecycleTests {
         model.enterBackground()
         #expect(!runtime.hasBackgroundPumps, "backgrounding leaves no keepalive or event reader")
     }
+
+    /// #429: EndLiveView mid-take can freeze the body's own monitor (field report), so leaving
+    /// the app while the camera reports recording keeps the body's live view as it is.
+    @Test("Backgrounding ends the body's live view only when the camera is not recording")
+    func backgroundKeepsTheBodysLiveViewMidTake() {
+        #expect(!NativeAppModel.backgroundEndsBodyLiveView(reportedRecording: true))
+        #expect(NativeAppModel.backgroundEndsBodyLiveView(reportedRecording: false))
+        #expect(NativeAppModel.backgroundEndsBodyLiveView(reportedRecording: nil))
+    }
 }
 
 /// A link whose pushed-event read parks until the runtime cancels it, so the drain is observably
