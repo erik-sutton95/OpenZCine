@@ -4397,6 +4397,25 @@ struct NikonExposureProvenanceTests {
         #expect(later.advertisedProperty(.stillFocus, index: 1) == .stillFocusMeteringMode)
     }
 
+    @Test("A lens swap retires the f-number choices even when both lenses share a marking")
+    func lensIDSwapRetiresApertureChoices() throws {
+        // #457: two designs can both read 24-70mm f/2.8 and still stop down differently.
+        let model = try movieModel()
+        for (property, bytes) in [
+            (PTPPropertyCode.lensFocalMin, ByteCoding.uint32LE(2_400)),
+            (.lensFocalMax, ByteCoding.uint32LE(7_000)),
+            (.lensApertureMin, ByteCoding.uint16LE(280)),
+            (.lensID, ByteCoding.uint16LE(0x00A3)),
+        ] {
+            model.applyBootstrapObservation(.property(property, Data(bytes)))
+        }
+        model.applyBootstrapObservation(.apertures(["f/2.8", "f/22"]))
+        model.applyBootstrapObservation(.property(.lensID, Data(ByteCoding.uint16LE(0x00A3))))
+        #expect(model.nikonControlFacts.apertureLabels == ["f/2.8", "f/22"])
+        model.applyBootstrapObservation(.property(.lensID, Data(ByteCoding.uint16LE(0x00B8))))
+        #expect(model.nikonControlFacts.apertureLabels.isEmpty)
+    }
+
     @Test("The camera mode read at connect declares DISP 3, not only a later photo/video flip")
     func connectSelectorDeclaresDisplayModes() {
         // ZIA-004: baseline computed the DISP cycle from the mode; a connect in video offered
