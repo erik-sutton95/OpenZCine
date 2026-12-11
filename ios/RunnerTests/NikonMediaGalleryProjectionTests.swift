@@ -50,6 +50,51 @@ import XCTest
         XCTAssertTrue(paired.allSatisfy { $0.hasSuffix(".JPG") })
         XCTAssertEqual(model.rawSibling(of: clips[0])?.filename, "DSC_0000.NEF")
     }
+    private func localDate(_ hour: Int, _ minute: Int, _ second: Int) -> Date {
+        Calendar.current.date(
+            from: DateComponents(
+                year: 2026, month: 12, day: 11, hour: hour, minute: minute, second: second))!
+    }
+    /// #439: the session row scopes the gallery to the captures made since the camera's session
+    /// began, counts as a filter, and Clear returns to all media.
+    func testSessionScopeKeepsCapturesSinceTheSessionStartedAndClearRestoresAllMedia() {
+        let model = model([
+            clip("MORNING.JPG", handle: 1, date: "20261211T090000"),
+            clip("TETHER.JPG", handle: 2, date: "20261211T143300"),
+        ])
+        model.mediaCategoryTab = .photos
+        model.mediaTetherReview.begin(bucket: model.mediaBucketID, at: localDate(14, 32, 10))
+        let session = model.mediaGalleryPresentation(model.mediaGalleryProjection).filters.session
+        XCTAssertEqual(session?.choices.map(\.label), ["SESSION 11 DEC 14:32", "ALL MEDIA"])
+        XCTAssertEqual(session?.scope, "all")
+        model.applyMediaGalleryFilter(.sessionScope("session"))
+        XCTAssertEqual(model.filteredMediaClips.map(\.filename), ["TETHER.JPG"])
+        XCTAssertEqual(model.mediaActiveFilterCount, 1)
+        // A reconnect keeps the session; only Start new session moves it.
+        model.mediaTetherReview.begin(bucket: model.mediaBucketID, at: localDate(15, 0, 0))
+        XCTAssertEqual(model.filteredMediaClips.map(\.filename), ["TETHER.JPG"])
+        model.applyMediaGalleryFilter(.reset)
+        XCTAssertEqual(model.filteredMediaClips.count, 2)
+        XCTAssertEqual(model.mediaActiveFilterCount, 0)
+    }
+    /// #439: Follow Latest opens the capture a completed listing adds, never one the card already
+    /// held when it was switched on.
+    func testFollowLatestOpensOnlyTheCaptureAListingAdds() {
+        let model = model([clip("A.JPG", handle: 1, date: "20261211T120000")])
+        model.mediaCategoryTab = .photos
+        model.mediaTetherReview.begin(bucket: model.mediaBucketID, at: localDate(11, 0, 0))
+        XCTAssertNil(model.takeFollowLatestArrival())
+        model.applyMediaGalleryFilter(.followLatest)
+        XCTAssertNil(model.takeFollowLatestArrival())
+        model.mediaClips.append(clip("B.NEF", handle: 3, date: "20261211T120500"))
+        model.mediaClips.append(clip("B.JPG", handle: 2, date: "20261211T120500"))
+        // The RAW+JPEG pair shows its JPEG, so that is what opens.
+        XCTAssertEqual(model.takeFollowLatestArrival()?.filename, "B.JPG")
+        XCTAssertNil(model.takeFollowLatestArrival())
+        XCTAssertTrue(
+            model.mediaGalleryPresentation(model.mediaGalleryProjection).status.hasPrefix(
+                "Following latest"))
+    }
     func testActualPhotoRankUsesWholeCategoryBeforeFormatAndKeepsUnknownFourWidthDomain() {
         let model = model([
             clip("L.JPG", width: 6048), clip("M.NEF", width: 4032), clip("S.TIF", width: 3024),

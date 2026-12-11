@@ -60,11 +60,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.opencapture.opencine.nikon.CameraSession
+import com.opencapture.opencine.nikon.CameraSessionEvent
 import com.opencapture.opencine.nikon.CameraSessionState
 import com.opencapture.openzcine.bridge.SwiftCore
 import com.opencapture.opencine.gyro.GyroCaptureCoordinator
@@ -950,6 +953,11 @@ class MainActivity : ComponentActivity() {
                             identity.serialNumber.ifBlank { "${identity.model}:${identity.name}" }
                         } ?: activeSavedCamera?.host ?: "camera"
                     }
+                    // A camera's tether session begins at its first connect in this run (#439).
+                    val monitorConnected = monitorState is CameraSessionState.Connected
+                    LaunchedEffect(monitorCameraID, monitorConnected) {
+                        if (monitorConnected) root.mediaTetherReview.begin(monitorCameraID)
+                    }
                     fun disconnectToSavedCameraHome(active: CameraSession): (Boolean) -> Unit = disconnect@{ reconnect ->
                             val exitingSession = active
                             // A Multiview member lent to Live View goes back to its tile: the
@@ -1366,6 +1374,12 @@ class MainActivity : ComponentActivity() {
                                         mediaDelivery = mediaDelivery,
                                         autoPlayFirstProxy = DemoHarness.autoPlaysMedia(intent),
                                         onRatingDiagnostic = diagnostics::record,
+                                        tetherReview = root.mediaTetherReview,
+                                        cameraCaptures = remember(active) {
+                                            active.events
+                                                .filter { it is CameraSessionEvent.StillCaptureCompleted }
+                                                .map { }
+                                        },
                                         onClose = { shell.dismissCover() },
                                     )
                             }

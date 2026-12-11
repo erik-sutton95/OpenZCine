@@ -20,6 +20,7 @@ struct NikonAppGalleryProjection {
         photoSizes: Set<NikonMediaPhotoSizeClass>, dateWindow: NikonMediaDateWindow?,
         storage: UInt32?,
         requireLocal: Bool, downloaded: (MediaClip) -> Bool,
+        capturedSince: String? = nil,
         now: Date = Date(), calendar: Calendar = .current
     ) {
         MediaPerformanceProbe.count(.projectionPass)
@@ -38,10 +39,23 @@ struct NikonAppGalleryProjection {
             formats: Set(formats.map(\.rawValue)),
             resolutions: Set(resolutions.map(\.rawValue)),
             photoSizes: Set(photoSizes.map(\.rawValue)), dateWindow: dateWindow?.rawValue,
-            storage: storage.map(String.init), requireLocal: requireLocal)
+            storage: storage.map(String.init), requireLocal: requireLocal,
+            capturedSince: capturedSince)
         result = MonitorMediaProjection.project(ids, request: request, policy: policy)
     }
     var gridClips: [MediaClip] { result.gridIDs.compactMap { rowsByID[$0] } }
+    /// The whole listing as Follow Latest reads it, in this pass's identities.
+    var followListing: [MonitorMediaFollowLatest.Entry] {
+        ids.map { id in
+            .init(
+                id: id,
+                captureStamp: rowsByID[id].flatMap {
+                    MonitorMediaCaptureStamp.normalized($0.captureDate)
+                })
+        }
+    }
+    /// The listed clip behind one of this pass's identities.
+    func clip(_ id: MediaAssetID) -> MediaClip? { rowsByID[id] }
     private var categoryCounts: [MediaCategoryTab: Int] = [:]
     /// Projects every category once, so the navigation counts read stored values.
     mutating func precomputeCategoryCounts() {
@@ -58,7 +72,7 @@ struct NikonAppGalleryProjection {
             category: category, sort: request.sort, formats: request.formats,
             resolutions: request.resolutions, photoSizes: request.photoSizes,
             dateWindow: request.dateWindow, storage: request.storage,
-            requireLocal: request.requireLocal)
+            requireLocal: request.requireLocal, capturedSince: request.capturedSince)
         return MonitorMediaProjection.project(ids, request: other, policy: policy).gridIDs.count
     }
     var filterOptions: NikonMediaFilterOptions {
@@ -185,7 +199,30 @@ extension NativeAppModel {
             sort: mediaSortOrder, formats: mediaFormatFilters, resolutions: mediaResolutionFilters,
             photoSizes: mediaPhotoSizeFilters, dateWindow: mediaDateWindow,
             storage: mediaStorageSlotFilter,
-            requireLocal: !isConnected, downloaded: isClipDownloaded)
+            requireLocal: !isConnected, downloaded: isClipDownloaded,
+            capturedSince: mediaSessionCapturedSince)
+    }
+
+    /// The tether session of the camera this browser lists, when it has one (#439).
+    var mediaTetherSession: MonitorMediaTetherSession? {
+        mediaBrowserSource == .camera ? mediaTetherReview.session(for: mediaBucketID) : nil
+    }
+
+    /// The session scope's lower bound while the operator scopes the gallery to it.
+    var mediaSessionCapturedSince: String? {
+        mediaTetherReview.scopesToSession ? mediaTetherSession?.capturedSince : nil
+    }
+
+    /// Follow Latest (#439): the capture a completed camera listing just added, to open. Learns
+    /// every completed listing, so a later switch-on never reopens what the card already held.
+    func takeFollowLatestArrival() -> MediaClip? {
+        guard mediaBrowserSource == .camera, isConnected, !mediaFetchInProgress else { return nil }
+        let pass = mediaGalleryProjection
+        guard
+            let id = mediaTetherReview.observe(
+                bucket: mediaBucketID, listing: pass.followListing, in: pass.result)
+        else { return nil }
+        return pass.clip(id)
     }
 
     /// Supplies current source metadata to the shared gallery and its typed filter form.
@@ -194,6 +231,7 @@ extension NativeAppModel {
     {
         let options = pass.filterOptions
         let slots = mediaBrowserSource == .camera ? mediaStorageSlots : []
+        let session = mediaTetherSession
         return .init(
             projection: pass.result,
             categories: MediaCategoryTab.allCases.map {
@@ -201,11 +239,12 @@ extension NativeAppModel {
             },
             category: mediaCategoryTab.id, layout: mediaBrowserLayout,
             thumbnailSize: mediaThumbnailSize, sortTitle: mediaSortOrder.rawValue.capitalized,
-            status: mediaFetchInProgress
-                ? (mediaFetchListedCount == 0
-                    ? "Scanning…" : "Listing… \(mediaFetchListedCount) found")
-                : (isConnected && mediaBrowserSource == .camera
-                    ? "Camera + local cache" : "Available on this phone"),
+            status: (session != nil && mediaTetherReview.follow.isOn ? "Following latest · " : "")
+                + (mediaFetchInProgress
+                    ? (mediaFetchListedCount == 0
+                        ? "Scanning…" : "Listing… \(mediaFetchListedCount) found")
+                    : (isConnected && mediaBrowserSource == .camera
+                        ? "Camera + local cache" : "Available on this phone")),
             activeFilterCount: mediaActiveFilterCount,
             filters: .init(
                 formats: options.formats.map(\.rawValue),
@@ -219,7 +258,15 @@ extension NativeAppModel {
                 resolutionSelection: Set(mediaResolutionFilters.map(\.rawValue)),
                 photoSizeSelection: Set(mediaPhotoSizeFilters.map(\.rawValue)),
                 dateWindow: mediaDateWindow?.rawValue,
-                storageID: mediaStorageSlotFilter.map(String.init)),
+                storageID: mediaStorageSlotFilter.map(String.init),
+                session: session.map { session in
+                    .init(
+                        choices: session.scopeChoices.map { .init(id: $0.id, label: $0.label) },
+                        scope: mediaTetherReview.scopesToSession
+                            ? MonitorMediaTetherSession.sessionScopeID
+                            : MonitorMediaTetherSession.allScopeID,
+                        followsLatest: mediaTetherReview.follow.isOn)
+                }),
             storage: slots.map {
                 .init(
                     id: String($0.storageID), title: "Slot \($0.slotNumber)",
@@ -248,6 +295,50 @@ extension NativeAppModel {
             else { return }
             mediaStorageSlotFilter = mediaStorageSlotFilter == value ? nil : value
         case .reset: clearMediaFilters()
+        case .sessionScope(let id):
+            mediaTetherReview.scopesToSession = id == MonitorMediaTetherSession.sessionScopeID
+        case .followLatest: mediaTetherReview.follow.isOn.toggle()
+        case .newSession:
+            guard mediaBrowserSource == .camera else { return }
+            mediaTetherReview.restart(bucket: mediaBucketID, at: Date())
+            mediaTetherReview.scopesToSession = true
         }
+    }
+}
+
+/// Tethered review state the media browser keeps for one app run (#439): one session per camera,
+/// begun when the app first connects to it and kept across reconnects, the operator's scope and
+/// Follow Latest. Nothing is stored; membership is each capture's card date.
+struct MediaTetherReview {
+    private var sessions: [String: MonitorMediaTetherSession] = [:]
+    /// Whether the gallery shows only the current session's captures.
+    var scopesToSession = false
+    var follow = MonitorMediaFollowLatest()
+    private var followBucket: String?
+
+    /// The session of camera bucket `bucket`, if the app connected to it in this run.
+    func session(for bucket: String) -> MonitorMediaTetherSession? { sessions[bucket] }
+
+    /// Begins `bucket`'s session at `date` unless this run already has one (a reconnect keeps it).
+    mutating func begin(bucket: String, at date: Date) {
+        if sessions[bucket] == nil { sessions[bucket] = .init(started: date) }
+    }
+
+    /// Starts a new session for `bucket` at `date`.
+    mutating func restart(bucket: String, at date: Date) {
+        sessions[bucket] = .init(started: date)
+    }
+
+    /// Learns a completed listing of `bucket` and returns the arrival to open, if any. Another
+    /// camera's listing starts over, so switching cameras never opens its whole card.
+    mutating func observe(
+        bucket: String, listing: [MonitorMediaFollowLatest.Entry],
+        in result: MonitorMediaProjectionResult
+    ) -> MediaAssetID? {
+        if followBucket != bucket {
+            followBucket = bucket
+            follow = MonitorMediaFollowLatest(isOn: follow.isOn)
+        }
+        return follow.observe(listing: listing, in: result)
     }
 }

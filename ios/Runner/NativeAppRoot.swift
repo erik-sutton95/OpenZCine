@@ -1008,7 +1008,14 @@ final class NativeAppModel {
     /// Last dialled / connected host. Empty until a real address is known — never a guessed IP.
     var cameraHost = ""
     var connectionMessage = "Join your camera's Wi‑Fi network, then come back here to connect."
-    var connectedIdentity: NativeCameraIdentity?
+    var connectedIdentity: NativeCameraIdentity? {
+        // A camera's tether session begins at its first connect in this run (#439).
+        didSet {
+            if connectedIdentity != nil {
+                mediaTetherReview.begin(bucket: mediaBucketID, at: Date())
+            }
+        }
+    }
     var discoveredCameras: [DiscoveredCamera] = []
     var savedCameras: [PTPIPSavedCameraRecord] = []
     /// Multiview: up to four bodies on OpenCine's shared Multiview, beside the single-camera
@@ -2945,6 +2952,8 @@ final class NativeAppModel {
     /// Single relative capture-date window; the windows nest, so they are mutually exclusive.
     var mediaDateWindow: NikonMediaDateWindow?
     var mediaStorageSlotFilter: UInt32?
+    /// Tether session scope and Follow Latest (#439); kept while the app runs, never stored.
+    var mediaTetherReview = MediaTetherReview()
     var mediaSortOrder: MediaSortOrder = PreferencesStore.loadMediaSortOrder() {
         didSet { PreferencesStore.saveMediaSortOrder(mediaSortOrder) }
     }
@@ -15081,7 +15090,7 @@ extension NativeAppModel {
             category: mediaCategoryTab, sort: mediaSortOrder, formats: mediaFormatFilters,
             resolutions: mediaResolutionFilters, photoSizes: mediaPhotoSizeFilters,
             dateWindow: mediaDateWindow, storage: mediaStorageSlotFilter,
-            requireLocal: requireLocal,
+            capturedSince: mediaSessionCapturedSince, requireLocal: requireLocal,
             cacheRevision: requireLocal ? mediaLibrary?.cacheRevision : nil,
             day: Calendar.current.startOfDay(for: Date()))
         if let memo = mediaProjectionMemo, memo.key == key { return memo.pass }
@@ -15124,7 +15133,7 @@ extension NativeAppModel {
             photoSizeFilters: mediaPhotoSizeFilters,
             dateWindow: mediaDateWindow,
             storageSlotFilter: mediaStorageSlotFilter
-        )
+        ) + (mediaSessionCapturedSince != nil ? 1 : 0)
     }
 
     /// Clears popup filter state; category tab and sort are unchanged.
@@ -15134,6 +15143,7 @@ extension NativeAppModel {
         mediaPhotoSizeFilters = []
         mediaDateWindow = nil
         mediaStorageSlotFilter = nil
+        mediaTetherReview.scopesToSession = false
     }
 
     /// Drops any active chip the current tab no longer offers.
@@ -15832,6 +15842,7 @@ struct MediaProjectionMemo {
         let photoSizes: Set<NikonMediaPhotoSizeClass>
         let dateWindow: NikonMediaDateWindow?
         let storage: UInt32?
+        let capturedSince: String?
         let requireLocal: Bool
         let cacheRevision: UInt64?
         let day: Date

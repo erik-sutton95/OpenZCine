@@ -107,6 +107,8 @@ internal class AppRoot(
     val lutLibrary = AndroidLutLibrary(app)
     val mediaCacheStore = MediaCacheStore(app.noBackupFilesDir.resolve("media-cache").toPath())
     val mediaLibraryIndex = MediaLibraryIndex(SharedPreferencesMediaLibraryPreferences(app))
+    /** Tether session scope and Follow Latest (#439): kept while the process runs, never stored. */
+    val mediaTetherReview = com.opencapture.openzcine.media.MediaTetherReview()
     val frameioController = frameioDeliveryController(app)
 
     // The root releases the delivery owners before their supplied scope.
