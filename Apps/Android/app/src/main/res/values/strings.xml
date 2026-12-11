@@ -151,6 +151,12 @@
     <string name="conn_pairing_title">Pairing…</string>
     <string name="conn_pairing_detail">Confirm the pairing request on %1$s.</string>
     <string name="conn_confirm_title">Confirm on camera</string>
+    <!-- #445: Connect by IP when venue Wi-Fi hides the camera from the search. -->
+    <string name="pairing_enter_camera_address">Enter camera address</string>
+    <string name="pairing_camera_address_label">Camera address</string>
+    <string name="pairing_camera_address_hint">The IP address on the camera\'s network screen, for example 192.168.1.246.</string>
+    <string name="pairing_camera_address_invalid">That isn\'t an IP address. Enter the four numbers shown on the camera\'s network screen.</string>
+    <string name="pairing_connect_to_address">Connect to this address</string>
     <string name="conn_confirm_detail">Tap “Confirm” on %1$s. It will restart its Wi‑Fi, and we\'ll reconnect automatically.</string>
     <string name="conn_reconnecting_detail">Waiting for %1$s to come back online.</string>
     <string name="conn_connected_title">Connected</string>

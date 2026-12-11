@@ -39,6 +39,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -708,6 +709,11 @@ public fun PairingExperience(
     var hdmiCaptureReady by remember { mutableStateOf(false) }
     /** Why the last Wi‑Fi search pass found nothing, when it found nothing. */
     var wifiSearchMiss by remember { mutableStateOf<InfrastructureMissReason?>(null) }
+    // "Enter camera address" (#445): closed until the operator opens it; the draft and its
+    // refusal live with the step.
+    var addressEntryOpen by remember { mutableStateOf(false) }
+    var addressDraft by remember { mutableStateOf("") }
+    var addressRefused by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val work = remember { mutableStateOf<Job?>(null) }
     val handedOff = remember { mutableStateOf(false) }
@@ -1311,9 +1317,35 @@ public fun PairingExperience(
                             },
                         )
                         PairingStep.PREPARE -> NumberedCards(PairingCopy.prepareSteps(flow.path).map { stringResource(it) })
-                        // The shared page draws these from the presentation: the permission check,
-                        // the network cards and the discovered devices.
-                        PairingStep.PERMISSIONS, PairingStep.NETWORK, PairingStep.DISCOVER -> Unit
+                        // Venue Wi-Fi with client isolation or mDNS filtering hides the camera
+                        // from every search: the address on its network screen still reaches it.
+                        PairingStep.DISCOVER ->
+                            if (offersCameraAddressEntry(flow.path, wifiSearchMiss)) {
+                                CameraAddressEntry(
+                                    open = addressEntryOpen,
+                                    draft = addressDraft,
+                                    refused = addressRefused,
+                                    onOpen = { addressEntryOpen = true },
+                                    onDraft = {
+                                        addressDraft = it
+                                        addressRefused = false
+                                    },
+                                    onConnect = {
+                                        val host = cameraAddressOrNull(addressDraft)
+                                        if (host == null) {
+                                            addressRefused = true
+                                        } else {
+                                            onDiagnosticPhase("discover.manual-address")
+                                            addressEntryOpen = false
+                                            addressDraft = ""
+                                            connect(host)
+                                        }
+                                    },
+                                )
+                            }
+                        // The shared page draws these from the presentation: the permission check
+                        // and the network cards.
+                        PairingStep.PERMISSIONS, PairingStep.NETWORK -> Unit
                     }
                 },
             ),
@@ -1405,6 +1437,73 @@ private fun ScannedField(label: String, value: String, onValueChange: (String) -
             textStyle = LocalTextStyle.current.copy(color = MonitorPalette.text, fontSize = 16.sp, fontFamily = FontFamily.Monospace),
             cursorBrush = SolidColor(MonitorPalette.text),
             modifier = Modifier.fillMaxWidth().paneCard().padding(horizontal = 13.dp, vertical = 12.dp),
+        )
+    }
+}
+
+/**
+ * Whether the discover step offers "Enter camera address" (#445): on the set's Wi-Fi path from the
+ * first pass, not after a run of empty ones. Hidden when the phone is on the camera's own access
+ * point (the address there is fixed) and while local network access is denied (a typed address is
+ * blocked just the same). iOS `NativeAppModel.showsManualCameraHostEntry`.
+ */
+internal fun offersCameraAddressEntry(path: PairingPath, miss: InfrastructureMissReason?): Boolean =
+    path == PairingPath.WIFI_NETWORK &&
+        miss != InfrastructureMissReason.OnCameraAccessPoint &&
+        miss != InfrastructureMissReason.LocalNetworkDenied
+
+/**
+ * The address the operator typed from the camera's network screen, as a dialable IPv4 host, or
+ * null when it is not one (four dot-separated numbers from 0 to 255).
+ */
+internal fun cameraAddressOrNull(raw: String): String? {
+    val parts = raw.trim().split('.')
+    if (parts.size != 4) return null
+    val octets = parts.map { part -> part.takeIf { it.isNotEmpty() && it.length <= 3 && it.all(Char::isDigit) }?.toInt() }
+    if (octets.any { it == null || it > 255 }) return null
+    return octets.joinToString(".")
+}
+
+/** "Enter camera address": a quiet link that opens a field for the IP on the camera's network screen. */
+@Composable
+private fun CameraAddressEntry(
+    open: Boolean,
+    draft: String,
+    refused: Boolean,
+    onOpen: () -> Unit,
+    onDraft: (String) -> Unit,
+    onConnect: () -> Unit,
+) {
+    if (!open) {
+        Text(
+            stringResource(R.string.pairing_enter_camera_address),
+            color = MonitorPalette.accent,
+            style = MonitorTypography.text(12.5f, FontWeight.SemiBold),
+            modifier =
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(role = Role.Button, onClick = onOpen)
+                    .padding(vertical = 6.dp),
+        )
+        return
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ScannedField(stringResource(R.string.pairing_camera_address_label), draft, onDraft)
+        Text(
+            stringResource(if (refused) R.string.pairing_camera_address_invalid else R.string.pairing_camera_address_hint),
+            color = if (refused) MonitorPalette.secondary else MonitorPalette.muted,
+            style = MonitorTypography.text(12f).copy(lineHeight = 16.sp),
+        )
+        Text(
+            stringResource(R.string.pairing_connect_to_address),
+            color = if (draft.isBlank()) MonitorPalette.faint else MonitorPalette.text,
+            style = MonitorTypography.text(13f, FontWeight.SemiBold),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .paneCard()
+                    .clickable(enabled = draft.isNotBlank(), role = Role.Button, onClick = onConnect)
+                    .padding(horizontal = 13.dp, vertical = 12.dp),
         )
     }
 }
