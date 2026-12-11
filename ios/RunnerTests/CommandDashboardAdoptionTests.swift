@@ -240,6 +240,45 @@ import Testing
         #expect(tiles.first { $0.kind == .resolutionFramerate }?.title == "Resolution Framerate")
     }
 
+    @Test func aDialBodyKeepsItsDialValuesUntilRemoteModeHolds() {
+        for property in [
+            PTPPropertyCode.exposureProgramMode, .movieExposureIndex, .movieShutterSpeed,
+        ] {
+            #expect(
+                NativeAppModel.isSetOnCameraDial(property, cameraName: "Z f", remoteModeHeld: false)
+            )
+            #expect(
+                !NativeAppModel.isSetOnCameraDial(property, cameraName: "Z f", remoteModeHeld: true)
+            )
+            #expect(
+                !NativeAppModel.isSetOnCameraDial(property, cameraName: "ZR", remoteModeHeld: false)
+            )
+        }
+        #expect(
+            NativeAppModel.isSetOnCameraDial(
+                .exposureProgramMode, cameraName: "Z6_3", remoteModeHeld: false))
+        #expect(
+            !NativeAppModel.isSetOnCameraDial(
+                .movieExposureIndex, cameraName: "Z6_3", remoteModeHeld: false))
+    }
+
+    @Test func onlyADialReasonOffersRemoteMode() throws {
+        let model = NativeAppModel()
+        model.explainCommandTile("ISO: Set on the camera dial.")
+        let offer = try #require(model.remoteModeOffer)
+        #expect(offer.setting == "ISO" && offer.title == "ISO: Set on the camera dial.")
+        model.remoteModeOffer = nil
+        model.explainCommandTile("ISO: Locked while recording.")
+        #expect(model.remoteModeOffer == nil)
+    }
+
+    @Test func aRatingRefusalNamesAccessDeniedAndAMissingCardApart() {
+        let denied = NativeAppModel.ratingRefusalMessage(.accessDenied, rawCode: 0x200F)
+        #expect(denied.contains("Access Denied") && denied.contains("0x200F"))
+        let noCard = NativeAppModel.ratingRefusalMessage(.storeNotAvailable, rawCode: 0x2013)
+        #expect(noCard.contains("card not available") && !noCard.contains("Access Denied"))
+    }
+
     @Test func theSideColumnKeepsItsSectionsCellsAndTabs() {
         let model = NativeAppModel()
         let sections = model.commandDashboardSections
