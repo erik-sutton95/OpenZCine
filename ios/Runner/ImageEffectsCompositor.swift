@@ -120,6 +120,12 @@ enum ImageEffectsCompositor {
                 } ?? source
         }
 
+        // Mono background greys the graded picture and leaves the limits paint in colour, as the
+        // shared `MonitorImageCompositor` does.
+        if effects.peaking?.monoBackground == true {
+            output = MonitorImageCompositor.monochrome(output)
+        }
+
         if let dimension = effects.limitsCubeDimension,
             let paintData = effects.limitsPaintCubeData,
             let weightData = effects.limitsWeightCubeData
@@ -249,9 +255,7 @@ enum ImageEffectsCompositor {
         return MonitorImageCompositor.applyPeaking(
             over: base, source: source, extent: extent,
             color: MonitorRGB(settings.color.rgb),
-            sense: MonitorPeakingSensitivity(
-                ratioThreshold: settings.sensitivity.ratioThreshold,
-                noiseGate: settings.sensitivity.noiseGate),
+            sense: settings.detectorSensitivity,
             gateScale: settings.gateScale, fusedWindowPolicy: .admittedKernel)
     }
 
@@ -261,9 +265,7 @@ enum ImageEffectsCompositor {
         MonitorImageCompositor.applyPeakingFilterChain(
             over: base, source: source, extent: extent,
             color: MonitorRGB(settings.color.rgb),
-            sense: MonitorPeakingSensitivity(
-                ratioThreshold: settings.sensitivity.ratioThreshold,
-                noiseGate: settings.sensitivity.noiseGate),
+            sense: settings.detectorSensitivity,
             gateScale: settings.gateScale)
     }
 

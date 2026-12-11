@@ -107,7 +107,7 @@ class MFDriveControllerTest {
     fun `an access-denied refusal requeues and drives once the state clears`() = runTest {
         // Erik's exact scenario: right after switching to MF, the stepping-motor lens is
         // still initializing / autofocus is settling, so the first drive is refused with a
-        // non-busy code (access-denied 0x2013). It must NOT be treated as an undrivable lens —
+        // non-busy code (Access_Denied 0x200F). It must NOT be treated as an undrivable lens:
         // the pulses requeue and the drive lands once the state clears.
         val session = FakeSession()
         val controller =
@@ -118,8 +118,8 @@ class MFDriveControllerTest {
             )
         val messages = mutableListOf<String>()
         controller.onRefusalExhausted = { messages += it }
-        session.outcomes.add(MFDriveOutcome.Refused(rawResponseCode = 0x2013))
-        session.outcomes.add(MFDriveOutcome.Refused(rawResponseCode = 0x2013))
+        session.outcomes.add(MFDriveOutcome.Refused(rawResponseCode = 0x200F))
+        session.outcomes.add(MFDriveOutcome.Refused(rawResponseCode = 0x200F))
         session.outcomes.add(MFDriveOutcome.Complete)
 
         controller.drive(this, 200)
@@ -198,7 +198,7 @@ class MFDriveControllerTest {
             val messages = mutableListOf<String>()
             controller.onRefusalExhausted = { messages += it }
             repeat(50) {
-                session.outcomes.add(MFDriveOutcome.Refused(rawResponseCode = 0x2013))
+                session.outcomes.add(MFDriveOutcome.Refused(rawResponseCode = 0x200F))
             }
 
             controller.drive(this, 200)
@@ -208,7 +208,7 @@ class MFDriveControllerTest {
             assertEquals(4, session.drives.size)
             assertTrue(testScheduler.currentTime <= MFDriveController.REFUSAL_RETRY_BUDGET_MILLIS)
             assertEquals(1, messages.size)
-            assertTrue(messages.single().contains("0x2013"))
+            assertTrue(messages.single().contains("0x200F"))
 
             // The budget reset: a later gesture retries from scratch and lands.
             session.outcomes.clear()

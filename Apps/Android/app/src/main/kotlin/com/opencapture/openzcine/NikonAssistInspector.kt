@@ -83,7 +83,8 @@ internal fun NikonLutOptions(
     var feedback by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableStateOf(RedOutputSpaceFilter.ALL) }
     val selected = assists.lut
-    val builtIn = FeedLut.entries.map { LutPickerEntry(it.name, it.label) }
+    val builtIn = listOf(LutPickerEntry(LUT_AUTO_ID, LUT_AUTO_TITLE)) +
+        FeedLut.entries.map { LutPickerEntry(it.name, it.label) }
     fun storedEntry(entry: com.opencapture.openzcine.lut.StoredLutEntry) = LutPickerEntry(
         entry.selection.fileName,
         if (entry.selection.category == StoredLutCategory.RED) shortRedPresetName(entry.selection.fileName)
@@ -107,7 +108,8 @@ internal fun NikonLutOptions(
         val preferred = if (category == StoredLutCategory.RED) defaultRedLutEntry(all) else all.firstOrNull()
         val entries = if (preferred != null && preferred in filtered)
             listOf(preferred) + filtered.filterNot { it == preferred } else filtered
-        val active = (selected as? FeedLutSelection.Stored)?.value?.takeIf { it.category == category }
+        val active = (selected as? FeedLutSelection.Stored)?.value
+            ?.takeIf { it.category == category && !assists.followsRecording }
         return LutPickerLibrary(
             title = if (category == StoredLutCategory.RED) "RED" else "Custom",
             entries = entries.map(::storedEntry), isCurrent = active != null,
@@ -137,10 +139,13 @@ internal fun NikonLutOptions(
                 val owner = lutLibrary
                 if (entry != null && owner != null) scope.launch {
                     if (owner.delete(entry.selection)) {
-                        if (assists.lut == FeedLutSelection.Stored(entry.selection))
-                            assists.selectLut(reconciledLutSelectionAfterDeletion(
+                        if (assists.lut == FeedLutSelection.Stored(entry.selection)) {
+                            val next = reconciledLutSelectionAfterDeletion(
                                 assists.lut, entry.selection, owner.firstPreparedReplacement(entry.selection),
-                            ))
+                            )
+                            if (next == null || assists.followsRecording) assists.followRecording()
+                            else assists.selectLut(next)
+                        }
                         feedback = "${entry.displayName} deleted."
                     } else feedback = "This LUT could not be deleted."
                 }
@@ -148,40 +153,57 @@ internal fun NikonLutOptions(
             onImport = if (category == StoredLutCategory.CUSTOM) onRequestLutImport else null,
         )
     }
-    val active = (selected as? FeedLutSelection.BuiltIn)?.value
+    val following = assists.followsRecording
+    val active = (selected as? FeedLutSelection.BuiltIn)?.value?.takeIf { !following }
     LUTPicker(
         libraries = listOf(
-            LutPickerLibrary("Built-in", builtIn, active != null, active?.name,
+            LutPickerLibrary("Built-in", builtIn, following || active != null,
+                if (following) LUT_AUTO_ID else active?.name,
                 onSelect = { entry ->
-                    assists.selectLut(FeedLutSelection.BuiltIn(FeedLut.valueOf(entry.id)))
+                    if (entry.id == LUT_AUTO_ID) assists.followRecording()
+                    else assists.selectLut(FeedLutSelection.BuiltIn(FeedLut.valueOf(entry.id)))
                     feedback = null
-                }, representative = builtIn.firstOrNull(), caption = active?.credit.orEmpty()),
+                }, representative = builtIn.firstOrNull(),
+                caption = if (following) lutAutoCaption(assists.effectiveLut) { lutLibrary?.displayName(it) }
+                else active?.credit.orEmpty()),
             library(StoredLutCategory.RED), library(StoredLutCategory.CUSTOM),
         ), embedded = !includesComparison, message = feedback,
         footer = if (includesComparison) ({
             LUTSplitComparisonBar(shared.splitComparison, shared.splitVertical,
-                lutExposureStops = null,
+                lutExposureStops = shared.lutExposureStops,
                 onToggleSplit = { shared.setSplitComparison(!shared.splitComparison) },
-                onSplitVertical = { shared.setSplitComparison(true, it) })
+                onSplitVertical = { shared.setSplitComparison(true, it) },
+                onExposure = shared::updateLutExposure)
         }) else null,
     )
 }
 
-/** iOS `LUTLibraryIndex.defaultRedLUT` preference order (file-name heuristics). */
-private fun defaultRedLutEntry(
+/** iOS `LUTLibraryIndex.defaultRedLUT`: the same order through [RecordingLut.defaultRedFileName]. */
+internal fun defaultRedLutEntry(
     entries: List<com.opencapture.openzcine.lut.StoredLutEntry>,
-): com.opencapture.openzcine.lut.StoredLutEntry? {
-    if (entries.isEmpty()) return null
-    fun score(fileName: String): Int {
-        val upper = fileName.uppercase()
-        var s = 0
-        if (upper.contains("REC709") || upper.contains("REC_709")) s += 4
-        if (upper.contains("MEDIUM")) s += 2
-        if (upper.contains("SOFT") || upper.contains("ROLLOFF")) s += 1
-        if (upper.contains("CONTRAST")) s += 1
-        return s
+): com.opencapture.openzcine.lut.StoredLutEntry? =
+    RecordingLut.defaultRedFileName(entries.map { it.selection.fileName })
+        ?.let { name -> entries.firstOrNull { it.selection.fileName == name } }
+
+/** The built-in library's first row: LUT follows the recording (#426; iOS `LUTPickerAuto`). */
+internal const val LUT_AUTO_ID = "Auto"
+internal const val LUT_AUTO_TITLE = "Auto"
+internal const val LUT_NO_CONVERSION = "No LUT (SDR/HLG)"
+
+/** What Auto resolves to for the active recording (iOS `LUTPickerAuto.caption`). */
+internal fun lutAutoCaption(
+    selection: FeedLutSelection?,
+    storedName: (com.opencapture.openzcine.lut.StoredLutSelection) -> String?,
+): String {
+    val look = when (selection) {
+        null -> LUT_NO_CONVERSION
+        is FeedLutSelection.BuiltIn -> selection.value.label
+        is FeedLutSelection.Stored ->
+            if (selection.value.category == StoredLutCategory.RED) "RED ${shortRedPresetName(selection.value.fileName)}"
+            else storedName(selection.value) ?: selection.value.fileName.removeSuffix(".cube")
+        is FeedLutSelection.SharedByHost -> selection.name
     }
-    return entries.maxByOrNull { score(it.selection.fileName) }
+    return "Follows the recording: $look"
 }
 
 /** iOS `RedPresetName.short`: strip N-Log/IPP2 noise for the drum. */

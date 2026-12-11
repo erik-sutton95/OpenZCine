@@ -30,6 +30,8 @@ struct ZCineMultiviewEnvironment {
     /// The pause after each frame for a tile (the program tile, or one of the others).
     var framePace: @MainActor (_ isProgram: Bool) -> Duration = { _ in .milliseconds(41) }
     var lutFileStore = CustomLUTStore()
+    /// The operator's false color scale (Live View's), for the stage's FALSE tool.
+    var falseColorScale: @MainActor () -> FalseColorScale = { .stops }
     /// Where the stage's layout, selection and Fit/Fill live (ZCine's existing key).
     var presentationStore: MultiviewStagePreferencesStore? = MultiviewStagePreferencesStore(
         storage: .standard, key: "multiview.presentation")
@@ -66,10 +68,17 @@ final class ZCineMultiview {
     /// Each tile's camera model as GetDeviceInfo reported it on its current link (kept while it
     /// reconnects).
     private var models: [Int: String] = [:]
+    /// Each tile's live audio levels from its LiveViewObject header; nil while the body reports
+    /// none (Gen-1 headers) or before its first frame.
+    private(set) var levels: [AudioLevels?] = Array(repeating: nil, count: ZCineMultiview.tileCount)
+    @ObservationIgnored private let falseColorScale: @MainActor () -> FalseColorScale
     /// The open editor's last command note (a refusal or error), as Pocket's popup shows it.
     private(set) var editorNote: String?
     @ObservationIgnored private var liveExit: (() -> Void)?
     @ObservationIgnored private let clock: HostClock
+    @ObservationIgnored private let isCameraRefusal: @Sendable (any Error) -> Bool
+    /// The Timecode Jam panel the TC tool opens (#454).
+    @ObservationIgnored private var jam: MultiviewTimecodeJam?
 
     /// The operator's record confirmation preference.
     @ObservationIgnored var recordConfirmation: @MainActor () -> Bool = { true }
@@ -87,6 +96,8 @@ final class ZCineMultiview {
 
     init(environment: ZCineMultiviewEnvironment) {
         clock = environment.clock
+        falseColorScale = environment.falseColorScale
+        isCameraRefusal = environment.isCameraRefusal
         let opener = NikonMemberOpener<ZCineMemberTransport>(
             now: environment.clock.now, sleep: environment.clock.sleep,
             currentHolder: environment.currentHolder, connect: environment.connect,
@@ -127,6 +138,9 @@ final class ZCineMultiview {
             links[slot].onFrame = { [weak self] frame in self?.show(frame, slot: slot) }
         }
         coordinator.host = self
+        jam = MultiviewTimecodeJam(clock: environment.clock) { [weak self] in
+            self?.timecodeJamTargets() ?? []
+        }
     }
 
     /// The look for a recording tone: N-Log and Log3G10 need theirs, SDR and HLG none.
@@ -142,6 +156,24 @@ final class ZCineMultiview {
         look($0)?.rawValue
     }
 
+    /// The exposure curve false color reads a tone's picture with, as Live View's mapping does.
+    nonisolated static func curve(_ tone: NikonMovieTone) -> ExposureToneCurve {
+        switch tone {
+        case .nLog: .nikonNLog
+        case .log3G10: .redLog3G10
+        case .sdr: .srgb
+        case .hlg: .hlg
+        }
+    }
+
+    /// The header's sound indicator on Live View's dBFS meter scale.
+    nonisolated static func levels(_ sound: PTPLiveViewSoundIndicator) -> AudioLevels {
+        let meter = MonitorAudioMeterLevels(cameraIndicator: sound)
+        return AudioLevels(
+            left: .init(level: meter.left.levelDB, peak: meter.left.peakDB),
+            right: .init(level: meter.right.levelDB, peak: meter.right.peakDB))
+    }
+
     /// Hosts members hold: the Add list never dials or lists them.
     var memberHosts: Set<String> {
         Set(coordinator.members.filter { $0.camera != nil }.map(\.address).filter { !$0.isEmpty })
@@ -149,18 +181,27 @@ final class ZCineMultiview {
 
     private func show(_ frame: PTPLiveViewFrame, slot: Int) {
         applyLUT(slot)
+        let sound = frame.sound.map(Self.levels)
+        if levels[slot] != sound { levels[slot] = sound }
         pictures[slot].accept(UIImage(data: frame.jpeg))
         if let model = links[slot].transport?.model, !model.isEmpty, models[slot] != model {
             models[slot] = model
         }
     }
 
-    /// The tile's Auto LUT: on while the member's choice is on and its tone needs a look.
+    /// The tile's Auto LUT: on while the member's choice is on and its tone needs a look. The
+    /// stage's false color reads the picture with the curve of the member's recording tone; a
+    /// tile whose tone is not read yet shows none rather than a guess.
     func applyLUT(_ slot: Int) {
         let picture = pictures[slot]
-        let look = links[slot].recordingTone.flatMap(Self.look)
+        let tone = links[slot].recordingTone
+        let look = tone.flatMap(Self.look)
         if let look { picture.setLUT(selection: .builtIn(look)) }
         picture.setLUT(enabled: coordinator.members[slot].lutEnabled && look != nil)
+        picture.setFalseColor(
+            coordinator.presentation.falseColor
+                ? tone.map { FalseColorSettings(scale: falseColorScale(), curve: Self.curve($0)) }
+                : nil)
     }
 
     // MARK: Live View
@@ -258,6 +299,7 @@ extension ZCineMultiview: MultiviewHost {
         if change != .control {
             pictures[slot].reset()
             models[slot] = nil
+            levels[slot] = nil
         }
     }
 
@@ -291,7 +333,8 @@ extension ZCineMultiview: MultiviewHost {
             storage: snapshot.storage.storageReadout?.free ?? MultiviewTally.unavailable,
             timecode: timecode, readouts: Self.readouts(properties), recordingSeconds: nil,
             power: snapshot.power, hasPicture: hasPicture,
-            accessibilityValue: hasPicture ? "Live" : "Waiting")
+            accessibilityValue: hasPicture ? "Live" : "Waiting",
+            tone: link.recordingTone?.label, audio: levels[slot])
     }
 
     /// ISO, shutter, white balance and focus as read back from the camera; unknown stays unknown.
@@ -315,8 +358,19 @@ extension ZCineMultiview: MultiviewHost {
 
     var editsCameraSettings: Bool { true }
     var appliesAutoLUT: Bool { true }
+    var timecodeJam: MultiviewTimecodeJam? { jam }
 
     func lutChanged(slot: Int) { applyLUT(slot) }
+
+    var rendersFalseColor: Bool { true }
+
+    func falseColorChanged() {
+        for slot in pictures.indices { applyLUT(slot) }
+    }
+
+    /// The LiveViewObject header carries L/R levels on bodies with a long header; a tile shows a
+    /// meter once its body reports them.
+    var reportsAudioLevels: Bool { true }
 
     func openCameraSettings(slot: Int) {
         retireEditor()
@@ -433,5 +487,105 @@ extension ZCineMultiview: MultiviewScreenHost {
         StationNetworkServices(
             savedNetworks: { [] }, currentSSID: { nil }, hotspotActive: { false },
             acceptsJoin: { _, _ in false })
+    }
+}
+
+// MARK: Timecode jam (#454)
+
+extension ZCineMultiview {
+    /// Every tile with a camera, as the Timecode Jam panel lists and writes it.
+    func timecodeJamTargets() -> [any TimecodeJamTarget] {
+        coordinator.members.indices.compactMap { slot -> (any TimecodeJamTarget)? in
+            guard let name = coordinator.cameraName(slot: slot) else { return nil }
+            return ZCineTimecodeJamTarget(
+                slot: slot, name: "\(MultiviewTile.letter(slot)) · \(name)", link: links[slot],
+                lent: lentSlot == slot, isCameraRefusal: isCameraRefusal)
+        }
+    }
+}
+
+/// One tile's Z body as the jam writes it: the count-up method (0xD1FC), then the origin
+/// (TimeCodeOrigin 0xD1FD, a manual HH:MM:SS:FF; 00:00:00:00 is the body's reset). The body
+/// refuses both during a take and while Rec TC is off, so those tiles are skipped; the running
+/// count comes back in the picture header, the stored origin from 0xD1FD. Nikon MTP spec (ZR, Z9,
+/// Z8).
+@MainActor
+final class ZCineTimecodeJamTarget: TimecodeJamTarget {
+    let slot: Int
+    let name: String
+    private let link: ZCineMultiview.Link
+    private let lent: Bool
+    private let isCameraRefusal: @Sendable (any Error) -> Bool
+
+    init(
+        slot: Int, name: String, link: ZCineMultiview.Link, lent: Bool,
+        isCameraRefusal: @escaping @Sendable (any Error) -> Bool
+    ) {
+        self.slot = slot
+        self.name = name
+        self.link = link
+        self.lent = lent
+        self.isCameraRefusal = isCameraRefusal
+    }
+
+    /// The nominal rate the body counts at (24, 25 or 30), from its movie frame rate.
+    private var framesPerSecond: Int? {
+        NikonTimecodeOrigin.maxFrame(frameRate: link.reported.fps.map(Double.init)).map { $0 + 1 }
+    }
+
+    private var transport: ZCineMemberTransport? { lent || link.lent ? nil : link.transport }
+
+    func prepare() async -> TimecodeJamCamera {
+        let readiness: TimecodeJamReadiness
+        if let transport {
+            if link.control?.nikonControlFacts.recording == true {
+                readiness = .recording
+            } else if let data = try? await transport.readCameraProperty(.recordTimeCodes),
+                PTPCameraPropertySnapshot().applying(property: .recordTimeCodes, data: data)
+                    .timecode.isRecordingTimecodeOff
+            {
+                readiness = .timecodeOff
+            } else {
+                // Unknown is not off: the body stays the authority and refuses what it cannot take.
+                readiness = .ready
+            }
+        } else {
+            readiness = .unavailable
+        }
+        return TimecodeJamCamera(
+            slot: slot, name: name, readiness: readiness, framesPerSecond: framesPerSecond)
+    }
+
+    func write(mode: TimecodeJamMode, origin: CameraTimecode) async throws {
+        guard let transport else { throw TimecodeJamRefusal(TimecodeJamRefusal.generic) }
+        let writes = [
+            PTPCameraPropertyWrite.request(control: .timecodeCountUp, label: mode.label),
+            PTPCameraPropertyWrite.request(
+                control: .timecodeOrigin, label: TimecodeJam.label(origin)),
+        ]
+        for write in writes {
+            guard let write else { throw TimecodeJamRefusal(TimecodeJamRefusal.generic) }
+            do {
+                try await transport.writeCameraProperty(write)
+            } catch {
+                throw TimecodeJamRefusal(
+                    isCameraRefusal(error)
+                        ? NikonTimecodeSettings.refusedMessage : TimecodeJamRefusal.generic)
+            }
+        }
+    }
+
+    func readBack(origin: CameraTimecode) async -> TimecodeJamReadBack {
+        let running = link.timecode.flatMap { code -> CameraTimecode? in
+            guard code.on else { return nil }
+            return CameraTimecode(
+                hours: code.hour, minutes: code.minute, seconds: code.second, frames: code.frame)
+        }
+        var stored: Bool?
+        if let transport, let data = try? await transport.readCameraProperty(.timeCodeOrigin) {
+            let read = PTPCameraPropertySnapshot().applying(property: .timeCodeOrigin, data: data)
+            stored = read.timecode.origin?.label == TimecodeJam.label(origin)
+        }
+        return TimecodeJamReadBack(running: running, stored: stored)
     }
 }

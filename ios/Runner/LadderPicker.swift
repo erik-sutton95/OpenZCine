@@ -27,7 +27,7 @@ struct LadderPickerPanel: View {
                     amberBlueCell: $0.amberBlue ?? 0, greenMagentaCell: $0.greenMagenta)
             },
             tintHelp: picker == .whiteBalance
-                ? "Steps of 0.5 (A-B) and 0.25 (G-M), like the camera body. Double-tap the pad to reset."
+                ? "Six steps each way, of 0.5 (A-B) and 0.25 (G-M), like the camera body."
                 : nil,
             formats: picker == .resolution
                 ? nikonLadderFormats(
@@ -123,7 +123,8 @@ extension NativeAppModel {
         let listed = pickerModes(for: picker)
         let defaultOptions =
             picker == .resolution
-            ? recordingFormatPresentations.map(\.token) : picker.options
+            ? recordingFormatPresentations.map(\.token)
+            : picker == .ev || picker == .stillEV ? evLadder(picker) : picker.options
         let modes =
             listed.isEmpty
             ? [PickerMode(title: picker.valueLabel, options: defaultOptions)] : listed
@@ -145,11 +146,13 @@ extension NativeAppModel {
             modes: entries.map { index, mode in
                 NikonLadderMode(
                     index: index, title: mode.title, detail: mode.detail,
-                    options: mode.options.isEmpty ? defaultOptions : mode.options, base: mode.base,
+                    options: pictureNamed(
+                        picker, mode.options.isEmpty ? defaultOptions : mode.options),
+                    base: mode.base,
                     current: pickerModeValue(picker, mode: index),
                     disabled: pickerModeDisabled(picker, mode: index),
                     advertised: advertisedProperty(picker, index: index).flatMap {
-                        cameraControlOptions[$0]
+                        cameraControlOptions[$0].map { pictureNamed(picker, $0) }
                     })
             })
         state.cameraValue = cameraValue(for: picker)
@@ -162,6 +165,7 @@ extension NativeAppModel {
             default: nil
             }
         state.codec = cameraState.codec
+        state.cameraName = connectedModelName
         state.photography = isPhotographyMode
         state.whiteBalanceMode = cameraPropertySnapshot.wbMode
         state.liveISO = cameraPropertySnapshot.iso.flatMap { $0 > 0 ? Int($0) : nil }
@@ -183,12 +187,27 @@ extension NativeAppModel {
         return state
     }
 
+    /// PROFILE lists custom Picture Controls by their stored names (#455); other drums as-is.
+    private func pictureNamed(_ picker: CameraPicker, _ options: [String]) -> [String] {
+        picker == .stillPicture ? pictureControlNames.display(options) : options
+    }
+
     /// The camera enum behind a tab; the photography white balance popup reads the stills
     /// presets, and the drive tab reads the release modes.
     func advertisedProperty(_ picker: CameraPicker, index: Int) -> PTPPropertyCode? {
         if picker == .stillDrive, index == 0 { return .stillCaptureMode }
+        // Movie ISO: the property that lists the active codec's values (OpenCine #433).
+        if picker == .iso {
+            return ISOPickerPolicy.descriptorProperty(codec: cameraPropertySnapshot.fileType ?? "")
+        }
         let property = picker.optionProperty(forMode: index)
         if property == .movieWhiteBalance, isPhotographyMode { return .whiteBalance }
+        // A first-generation body lists its stills AF areas on 0x501C, not 0xD05D (#452).
+        if property == .stillFocusMeteringMode,
+            cameraPropertySnapshot.stillFocusAreaProperty == .focusMeteringMode
+        {
+            return .focusMeteringMode
+        }
         return property
     }
 }

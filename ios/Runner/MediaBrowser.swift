@@ -253,8 +253,13 @@ struct MediaBrowserView: View {
                     share: true, delete: model.canDeleteMedia([record.payload]))
             }, deletionMessage: { model.deletionConfirmMessage(for: $0.map(\.payload)) },
             openNotice: { record in
-                MediaClipFilename.isR3D(record.payload.filename)
-                    ? "R3D master - no playable proxy was found for this clip." : nil
+                let name = record.payload.filename
+                let kind =
+                    MediaClipFilename.isNRAW(name)
+                    ? "N-RAW" : MediaClipFilename.isR3D(name) ? "R3D" : nil
+                return kind.map {
+                    "\($0) master. This phone cannot play it; record with proxies on to play the take here."
+                }
             })
     }
     private func navigate(_ action: MonitorMediaGalleryNavigation) {
@@ -864,8 +869,9 @@ struct MediaPhotoViewer: View {
     }
     private func burstDeletionMessage(_ targets: [MediaClip]) -> String {
         let plan = model.deletionPlan(for: targets)
+        let files = plan.fileCount > targets.count ? " (\(plan.fileCount) files)" : ""
         var message =
-            "Delete this burst of \(targets.count) frames? This removes every frame in the series from the card."
+            "Delete this burst of \(targets.count) frames\(files)? This removes every frame in the series from the card."
         if plan.pairCount > 0 {
             message += " Both the RAW and JPEG files of each pair are removed."
         }
