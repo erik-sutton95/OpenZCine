@@ -21,6 +21,8 @@ internal class FeedEffectsRenderPlan(
     val baseCube: MonitorLUTCube?,
     val limitsPaintCube: MonitorLUTCube?,
     val limitsWeightCube: MonitorLUTCube?,
+    /** Greys the picture under the peaking marks (`FeedEffectsConfiguration.peakingMonoBackground`). */
+    val peakingMonoBackground: Boolean = false,
 ) {
     internal val nativePlan: com.opencapture.opencine.media.FeedEffectsRenderPlan by lazy {
         com.opencapture.opencine.media.FeedEffectsRenderPlan(
@@ -28,6 +30,7 @@ internal class FeedEffectsRenderPlan(
             peaking = effects.peaking, peakingColor = configuration.peakingColor,
             peakingRatioThreshold = configuration.peakingRatioThreshold,
             peakingNoiseGate = configuration.peakingNoiseGate,
+            peakingMonoBackground = effects.peaking && peakingMonoBackground,
             zebraHighlightOn = effects.zebra && configuration.highlightEnabled,
             zebraHighlightCode = configuration.highlightCode,
             zebraHighlightColor = configuration.highlightColor,
@@ -154,6 +157,7 @@ internal class FeedEffectsRenderPlans(
                 baseCube = baseCube,
                 limitsPaintCube = limitsPaint,
                 limitsWeightCube = limitsWeight,
+                peakingMonoBackground = configuration.peakingMonoBackground,
             )
         if (BuildConfig.DEBUG) {
             Log.d(
@@ -176,7 +180,7 @@ internal class FeedEffectsRenderPlans(
                 cameraInput.isoWireValue,
                 cameraInput.baseIso,
                 cameraInput.stillsToneMode,
-                configuration.peakingSensitivity.ordinal,
+                configuration.peakingSensitivityPercent,
                 configuration.peakingColor.ordinal,
                 configuration.zebraHighlightEnabled,
                 configuration.zebraHighlightIre,

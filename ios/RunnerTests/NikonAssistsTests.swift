@@ -207,6 +207,36 @@ final class NikonAssistsTests: XCTestCase {
         XCTAssertEqual(reloaded.crushClipCompensation, .threeQuarter)
     }
 
+    /// OpenCine #438: the percent, Yellow and the mono background survive a relaunch, reach the
+    /// live feed effects, and reset to 85%, Red and off. SIMULATED: no camera session.
+    func testPeakingPercentYellowAndMonoBackgroundReachTheFeedAndReset() throws {
+        let state = relaunch()
+        state.peakingSensitivityPercent = 62
+        state.peakingColor = .yellow
+        state.peakingMonoBackground = true
+        state.persist()
+
+        let reloaded = relaunch()
+        XCTAssertEqual(reloaded.peakingSensitivityPercent, 62)
+        XCTAssertEqual(reloaded.peakingColor, .yellow)
+        XCTAssertTrue(reloaded.peakingMonoBackground)
+
+        let model = NativeAppModel(assist: reloaded)
+        model.assist.set(.peaking, visible: true, context: .liveView)
+        let peaking = try XCTUnwrap(model.liveImageEffects.peaking)
+        XCTAssertEqual(peaking.sensitivityPercent, 62)
+        XCTAssertEqual(peaking.color, .yellow)
+        XCTAssertTrue(peaking.monoBackground)
+        XCTAssertEqual(
+            peaking.detectorSensitivity.ratioThreshold,
+            MonitorPeakingSensitivityScale.ratioThreshold(percent: 62))
+
+        reloaded.resetOptions(.peaking)
+        XCTAssertEqual(reloaded.peakingSensitivityPercent, 85)
+        XCTAssertEqual(reloaded.peakingColor, .red)
+        XCTAssertFalse(reloaded.peakingMonoBackground)
+    }
+
     /// Reset lands on the Nikon values, and a migrated operator who never moved them keeps them.
     func testResetsAndUntouchedMigrationsKeepTheNikonZebraAndCompensation() throws {
         let state = relaunch()

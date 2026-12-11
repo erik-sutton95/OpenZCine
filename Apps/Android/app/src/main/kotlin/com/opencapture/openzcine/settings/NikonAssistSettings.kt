@@ -77,10 +77,13 @@ internal fun nikonAssistSection(
         MonitorAssistTool.FALSE -> if (nikonImageProcessingAvailable) falseColor(state, cameraInput, onInteraction) else null
         MonitorAssistTool.ZEBRA -> if (nikonImageProcessingAvailable) zebra(state, cameraInput, onInteraction) else null
         MonitorAssistTool.PEAK -> if (!nikonImageProcessingAvailable) null else MonitorAssistSettingsSection.Peaking(
-            state.peakingSensitivity, state.peakingColor, SettingsPalette.peaking,
+            state.peakingSensitivityPercent, state.peakingColor, state.peakingMonoBackground, SettingsPalette.peaking,
             "Higher sensitivity catches finer edges but can get noisy on detailed scenes.",
             "Choose the edge color that stays readable over your typical scene.",
-            onSensitivity = { state.setPeaking(sense = it); onInteraction() }, onColor = { state.setPeaking(color = it); onInteraction() },
+            "Shows the picture in black and white while peaking is on, so the edges stand out. Your LUT stays selected.",
+            onSensitivityPercent = { state.updatePeakingSensitivity(it); onInteraction() },
+            onColor = { state.setPeaking(color = it); onInteraction() },
+            onMonoBackground = { state.updatePeakingMonoBackground(it); onInteraction() },
             reset = { state.resetSettings(tool); onInteraction() })
         MonitorAssistTool.WAVE -> MonitorAssistSettingsSection.Trace.waveform(
             MonitorWaveformMode.entries, state.waveMode, { state.setWaveform(mode = it); onInteraction() }, { it.label },

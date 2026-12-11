@@ -191,8 +191,9 @@ internal val MonitorAssistState.feedEffectsConfiguration: FeedEffectsConfigurati
     get() =
         FeedEffectsConfiguration(
             falseColorReferenceEnabled = falseColorReference,
-            peakingSensitivity = peakingSensitivity,
+            peakingSensitivityPercent = peakingSensitivityPercent,
             peakingColor = peakingColor,
+            peakingMonoBackground = peakingMonoBackground,
             zebraUnit = zebraUnit,
             zebraHighlightEnabled = zebraHighlight,
             zebraHighlightIre = zebraHighlightIRE.toFloat(),

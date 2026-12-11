@@ -154,7 +154,8 @@
     @_cdecl("Java_com_opencapture_openzcine_bridge_SwiftCore_feedEffectsConfiguration")
     public func swiftCoreFeedEffectsConfiguration(
         env: UnsafeMutablePointer<JNIEnv?>, this _: jobject?, codec: jstring?, iso: jlong,
-        baseISO: jstring?, stillsToneMode: jstring?, peakingSensitivity: jint, peakingColor: jint,
+        baseISO: jstring?, stillsToneMode: jstring?, peakingSensitivityPercent: jint,
+        peakingColor: jint,
         highlightEnabled: jboolean, highlightIRE: jfloat, highlightColor: jint,
         midtoneEnabled: jboolean, midtoneIRE: jfloat, midtoneColor: jint
     ) -> jfloatArray? {
@@ -162,7 +163,7 @@
             let values = FeedEffectsWire.renderConfiguration(
                 codec: swiftString(env, codec), iso: Int64(iso), baseISO: swiftString(env, baseISO),
                 stillsToneMode: swiftString(env, stillsToneMode),
-                peakingSensitivityOrdinal: Int(peakingSensitivity),
+                peakingSensitivityPercent: Int(peakingSensitivityPercent),
                 peakingColorOrdinal: Int(peakingColor),
                 highlightEnabled: highlightEnabled != 0, highlightIRE: Double(highlightIRE),
                 highlightColorOrdinal: Int(highlightColor), midtoneEnabled: midtoneEnabled != 0,

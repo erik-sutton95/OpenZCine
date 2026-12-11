@@ -13,6 +13,7 @@
 import OpenZCineCore
 
 import struct OpenCineMedia.MonitorFalseColorReferencePlan
+import enum OpenCineMedia.MonitorPeakingSensitivityScale
 import enum OpenCineMedia.MonitorZebraPaint
 
 /// Bakes monitor looks, false-colour cubes, and assist thresholds into flat
@@ -390,14 +391,15 @@ public enum FeedEffectsWire {
     /// record layout and the Vulkan uniform block stay put.
     ///
     /// `peakingNoiseGate` arrives already scaled for the feed's own encoding, so the shaders
-    /// compare it directly and hold no mode policy of their own.
+    /// compare it directly and hold no mode policy of their own. `peakingSensitivityPercent` is
+    /// the operator's 0 to 100% (`MonitorPeakingSensitivityScale`); a value outside it is refused.
     public static func renderConfiguration(
         codec: String?, iso: Int64, baseISO: String?, stillsToneMode: String? = nil,
-        peakingSensitivityOrdinal: Int, peakingColorOrdinal: Int, highlightEnabled: Bool,
+        peakingSensitivityPercent: Int, peakingColorOrdinal: Int, highlightEnabled: Bool,
         highlightIRE: Double, highlightColorOrdinal: Int, midtoneEnabled: Bool,
         midtoneIRE: Double, midtoneColorOrdinal: Int
     ) -> [Float]? {
-        guard let sensitivity = peakingSensitivity(peakingSensitivityOrdinal),
+        guard MonitorPeakingSensitivityScale.range.contains(peakingSensitivityPercent),
             let peakingColor = peakingColor(peakingColorOrdinal),
             let highlightColor = zebraColor(highlightColorOrdinal),
             let midtoneColor = zebraColor(midtoneColorOrdinal)
@@ -430,8 +432,13 @@ public enum FeedEffectsWire {
         let gateScale =
             stillsToneMode == nil
             ? 1 : Peaking.gateScale(gradientScale: Peaking.displayReferredGradientScale)
-        record.append(Float(sensitivity.ratioThreshold))
-        record.append(Float(sensitivity.noiseGate * gateScale))
+        record.append(
+            Float(MonitorPeakingSensitivityScale.ratioThreshold(percent: peakingSensitivityPercent))
+        )
+        record.append(
+            Float(
+                MonitorPeakingSensitivityScale.noiseGate(percent: peakingSensitivityPercent)
+                    * gateScale))
         record += [Float(peak.0), Float(peak.1), Float(peak.2)]
         record.append(highlightEnabled ? 1 : 0)
         record.append(Float(highlightCode))
@@ -474,23 +481,13 @@ public enum FeedEffectsWire {
         return (ordinal % 4, ordinal >= 4)
     }
 
-    /// The operator-facing step; the detector constants behind it live in shared core
-    /// (`Peaking.Sensitivity`) so both shells resolve the same numbers.
-    private static func peakingSensitivity(_ ordinal: Int) -> Peaking.Sensitivity? {
-        switch ordinal {
-        case 0: .low
-        case 1: .medium
-        case 2: .high
-        default: nil
-        }
-    }
-
     private static func peakingColor(_ ordinal: Int) -> Peaking.Color? {
         switch ordinal {
         case 0: .white
         case 1: .blue
         case 2: .red
         case 3: .green
+        case 4: .yellow
         default: nil
         }
     }

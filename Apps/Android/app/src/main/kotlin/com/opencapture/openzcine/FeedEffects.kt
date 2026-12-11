@@ -3,7 +3,7 @@ package com.opencapture.openzcine
 import androidx.compose.runtime.Immutable
 import com.opencapture.monitorui.MonitorZebraUnit
 import com.opencapture.opencine.media.MonitorPeakingColor
-import com.opencapture.opencine.media.MonitorPeakingSense
+import com.opencapture.opencine.media.MonitorPeakingSensitivityScale
 import com.opencapture.opencine.media.MonitorZebraPaint
 import com.opencapture.openzcine.lut.StoredLutSelection
 
@@ -133,8 +133,11 @@ enum class FeedSplitOrientation(val label: String) {
 @Immutable
 data class FeedEffectsConfiguration(
     val falseColorReferenceEnabled: Boolean = true,
-    val peakingSensitivity: MonitorPeakingSense = MonitorPeakingSense.MED,
+    /** The operator's 0 to 100% (`MonitorPeakingSensitivityScale`); the Swift wire resolves it. */
+    val peakingSensitivityPercent: Int = MonitorPeakingSensitivityScale.DEFAULT_PERCENT,
     val peakingColor: MonitorPeakingColor = MonitorPeakingColor.RED,
+    /** Greys the picture under the marks while peaking is on. */
+    val peakingMonoBackground: Boolean = false,
     val zebraUnit: MonitorZebraUnit = MonitorZebraUnit.IRE,
     val zebraHighlightEnabled: Boolean = true,
     val zebraHighlightIre: Float = 99f,
@@ -146,6 +149,7 @@ data class FeedEffectsConfiguration(
     /** Keeps corruption or a stale preference from producing an invalid core request. */
     fun normalized(): FeedEffectsConfiguration =
         copy(
+            peakingSensitivityPercent = MonitorPeakingSensitivityScale.clamp(peakingSensitivityPercent),
             // A highlight may sit above the camera's white, up to code 255 (#393).
             zebraHighlightIre =
                 zebraHighlightIre.takeIf(Float::isFinite)?.coerceIn(0f, zebraPercentCeiling(highlight = true))

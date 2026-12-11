@@ -151,6 +151,23 @@ class NikonAssistsTest {
         assertTrue(state.live.zebra)
     }
 
+    /** OpenCine #438: the percent, Yellow and the mono background reach the renderer and persist. */
+    @Test
+    fun `peaking percent colour and mono background reach the renderer and persist`() {
+        val state = restore()
+        state.shared.updatePeakingSensitivity(62)
+        state.shared.setPeaking(color = MonitorPeakingColor.YELLOW)
+        state.shared.updatePeakingMonoBackground(true)
+        val configuration = state.shared.feedEffectsConfiguration
+        assertEquals(62, configuration.peakingSensitivityPercent)
+        assertEquals(MonitorPeakingColor.YELLOW, configuration.peakingColor)
+        assertTrue(configuration.peakingMonoBackground)
+        val restored = restore().shared
+        assertEquals(62, restored.peakingSensitivityPercent)
+        assertEquals(MonitorPeakingColor.YELLOW, restored.peakingColor)
+        assertTrue(restored.peakingMonoBackground)
+    }
+
     @Test
     fun `audio meter toggle persists independently of image assists and scopes`() {
         val state = restore()

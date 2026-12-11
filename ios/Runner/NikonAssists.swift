@@ -191,7 +191,8 @@ extension MonitorAssistState where Looks == NikonMonitorLooks {
             crushClipCompensation = defaults.crushClipCompensation
         case .peaking:
             peakingColor = .red
-            peakingSensitivity = .medium
+            peakingSensitivityPercent = MonitorPeakingSensitivityScale.defaultPercent
+            peakingMonoBackground = false
         default:
             return
         }
