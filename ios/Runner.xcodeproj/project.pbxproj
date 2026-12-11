@@ -104,6 +104,7 @@
 		TEST00000000000000000120 /* BackgroundLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000121 /* BackgroundLifecycleTests.swift */; };
 		TEST00000000000000000104 /* ShellAdoptionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000105 /* ShellAdoptionTests.swift */; };
 		TEST00000000000000000092 /* RelayRecordControlTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000093 /* RelayRecordControlTests.swift */; };
+		L01431000000000000000002 /* MonitorRecordNoticeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = L01431000000000000000001 /* MonitorRecordNoticeTests.swift */; };
 		TEST00000000000000000094 /* LiveFeedNoiseFilterWindowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000095 /* LiveFeedNoiseFilterWindowTests.swift */; };
 		RLNK00000000000000000002 /* MonitorRelayLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = RLNK00000000000000000001 /* MonitorRelayLink.swift */; };
 		RVID00000000000000000002 /* MonitorRelayVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVID00000000000000000001 /* MonitorRelayVideo.swift */; };
@@ -304,6 +305,7 @@
 		TEST00000000000000000121 /* BackgroundLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundLifecycleTests.swift; sourceTree = "<group>"; };
 		TEST00000000000000000105 /* ShellAdoptionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellAdoptionTests.swift; sourceTree = "<group>"; };
 		TEST00000000000000000093 /* RelayRecordControlTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayRecordControlTests.swift; sourceTree = "<group>"; };
+		L01431000000000000000001 /* MonitorRecordNoticeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorRecordNoticeTests.swift; sourceTree = "<group>"; };
 		TEST00000000000000000095 /* LiveFeedNoiseFilterWindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveFeedNoiseFilterWindowTests.swift; sourceTree = "<group>"; };
 		RLNK00000000000000000001 /* MonitorRelayLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorRelayLink.swift; sourceTree = "<group>"; };
 		RVID00000000000000000001 /* MonitorRelayVideo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorRelayVideo.swift; sourceTree = "<group>"; };
@@ -439,6 +441,7 @@
 				TEST00000000000000000121 /* BackgroundLifecycleTests.swift */,
 				TEST00000000000000000105 /* ShellAdoptionTests.swift */,
 				TEST00000000000000000093 /* RelayRecordControlTests.swift */,
+				L01431000000000000000001 /* MonitorRecordNoticeTests.swift */,
 				GYR000000000000000000006 /* GyroAdoptionTests.swift */,
 				TEST00000000000000000095 /* LiveFeedNoiseFilterWindowTests.swift */,
 				2BD15F764C285E190D23ADBF /* MediaDeliveryCompositionTests.swift */,
@@ -840,6 +843,7 @@
 				TEST00000000000000000120 /* BackgroundLifecycleTests.swift in Sources */,
 				TEST00000000000000000104 /* ShellAdoptionTests.swift in Sources */,
 				TEST00000000000000000092 /* RelayRecordControlTests.swift in Sources */,
+				L01431000000000000000002 /* MonitorRecordNoticeTests.swift in Sources */,
 				GYR000000000000000000005 /* GyroAdoptionTests.swift in Sources */,
 				TEST00000000000000000094 /* LiveFeedNoiseFilterWindowTests.swift in Sources */,
 				2C14A5F3090DBBC27051DCBC /* MediaDeliveryCompositionTests.swift in Sources */,
