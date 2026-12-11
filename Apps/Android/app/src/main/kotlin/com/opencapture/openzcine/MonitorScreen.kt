@@ -1364,8 +1364,11 @@ internal fun MonitorScreen(
         // timecode hardware pin it to zero forever, and that is exactly the signal that hides the readout
         // instead of parking a frozen 00:00:00:00 on set. The same collector latches it, only on a change.
         var cameraReportsTimecode by remember { mutableStateOf(false) }
+        // The tray's TURN chip (shared rotation override) holds a turn over the body's report and
+        // Auto-Rotate Feed; the feed, its gestures and the AF boxes all turn with it.
         val displayedFeedRotation =
-            liveFeedRotation.displayed(autoRotateEnabled = operatorSettings.autoRotateFeedEnabled.value)
+            liveFeedRotation.displayed(autoRotateEnabled = operatorSettings.autoRotateFeedEnabled.value,
+                override = operatorSession.feedRotation)
         val isVerticalFeed = displayedFeedRotation.isVertical
         // Fit or fill is a cinema choice: a stills body lays out its whole image area (a centre crop of a
         // still makes no sense) and the dashboard has no picture to fill. Offering no choice there also
@@ -2579,7 +2582,8 @@ internal fun MonitorScreen(
                                 if (referenceCapture != null && monitorFrameSource != null && isMonitorFront) {
                                     if (!referenceSourceReady) referenceSourceReady = true
                                     referenceCapture.offer(frame.timestampNanos) {
-                                        val rotation = frame.rotation.displayed(operatorSettings.autoRotateFeedEnabled.value)
+                                        val rotation = frame.rotation.displayed(operatorSettings.autoRotateFeedEnabled.value,
+                                            operatorSession.feedRotation)
                                         val aspect = bitmap.width.toFloat() / bitmap.height *
                                             localFraming.horizontalPresentationScale / localFraming.verticalPresentationScale
                                         bitmap.copy(Bitmap.Config.ARGB_8888, false)?.let {
