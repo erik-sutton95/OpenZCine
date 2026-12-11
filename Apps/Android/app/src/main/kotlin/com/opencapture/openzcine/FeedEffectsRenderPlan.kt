@@ -5,6 +5,7 @@ import com.opencapture.openzcine.bridge.SwiftCore
 import com.opencapture.openzcine.lut.AndroidLutLibrary
 import com.opencapture.opencine.media.MonitorLUTCubeCache
 import com.opencapture.opencine.media.MonitorLUTCube
+import com.opencapture.opencine.media.MonitorZebraMidtoneTarget
 
 private const val TAG = "ZCFeedEffects"
 private const val BUILT_IN_LUT_SIZE = 33
@@ -169,8 +170,16 @@ internal class FeedEffectsRenderPlans(
     private fun renderConfiguration(
         configuration: FeedEffectsConfiguration,
         cameraInput: ExposureAssistCameraInput,
-    ): FeedEffectsRenderConfiguration =
-        requireNotNull(
+    ): FeedEffectsRenderConfiguration {
+        // A mid-grey midtone zebra reads this camera's curve (#470); a level needs no lookup.
+        val midtoneIre =
+            if (configuration.zebraMidtoneTarget == MonitorZebraMidtoneTarget.LEVEL) {
+                configuration.zebraMidtoneIre
+            } else {
+                resolveExposureAssistMapping(cameraInput)?.let { configuration.midtoneMonitorIre(it.transfer) }
+                    ?: configuration.zebraMidtoneIre
+            }
+        return requireNotNull(
             SwiftCore.feedEffectsConfiguration(
                 cameraInput.codec,
                 cameraInput.isoWireValue,
@@ -182,11 +191,12 @@ internal class FeedEffectsRenderPlans(
                 configuration.zebraHighlightIre,
                 configuration.zebraHighlightColor.ordinal,
                 configuration.zebraMidtoneEnabled,
-                configuration.zebraMidtoneIre,
+                midtoneIre,
                 configuration.zebraMidtoneColor.ordinal,
             ),
         ) { "core rejected the effect configuration" }
             .let(FeedEffectsRenderConfiguration::parse)
+    }
 
     private fun baseCube(
         effects: FeedEffects,

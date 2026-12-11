@@ -105,7 +105,9 @@ internal fun nikonAssistSection(
         MonitorAssistTool.LIGHTS -> MonitorAssistSettingsSection.TrafficLights(
             state.crushClipCompensation, { state.setCompensation(it); onInteraction() },
             "Stops of crush/clip tolerance before a channel indicator glows. Shared with histogram traffic lights.",
-            reset = { state.resetSettings(tool); onInteraction() })
+            reset = { state.resetSettings(tool); onInteraction() },
+            display = state.trafficLightsDisplay,
+            onDisplay = { state.updateTrafficLightsDisplay(it); onInteraction() })
         else -> null
     }
 }
@@ -155,7 +157,9 @@ private fun zebra(state: MonitorAssistState, cameraInput: ExposureAssistCameraIn
         midtoneHelp = "Midtone zebra marks the chosen monitoring level after curve compensation.",
         highlight = zebraZone(state, cameraInput, highlight = true, onInteraction),
         midtone = zebraZone(state, cameraInput, highlight = false, onInteraction),
-        reset = { state.resetSettings(MonitorAssistTool.ZEBRA); onInteraction() })
+        reset = { state.resetSettings(MonitorAssistTool.ZEBRA); onInteraction() },
+        midtoneTarget = state.zebraMidtoneTarget,
+        onMidtoneTarget = { state.updateZebraMidtoneTarget(it); onInteraction() })
 
 /** Direct entry in this camera's codes: the Swift core converts against its curve and ISO. */
 @Composable

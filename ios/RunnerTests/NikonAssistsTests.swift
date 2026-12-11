@@ -131,8 +131,9 @@ final class NikonAssistsTests: XCTestCase {
             XCTAssertFalse(model.isDemoSession)
             XCTAssertEqual(model.exposureSignalMapping.curve, .srgb)
             XCTAssertEqual(model.playbackExposureSignalMapping.curve, .redLog3G10)
-            model.assist.set(.falseColor, visible: true, context: .playback)
-            model.assist.set(.zebra, visible: true, context: .playback)
+            // A saved pair from before #470: a fresh turn-on makes false colour and zebra take
+            // turns, but a restored pair still draws both, so both mappings are checked at once.
+            model.assist.playbackVisibleTools.formUnion([.falseColor, .zebra])
             model.assist.set(.peaking, visible: true, context: .playback)
             model.assist.set(.peaking, visible: true, context: .liveView)
             XCTAssertEqual(
@@ -259,7 +260,9 @@ final class NikonAssistsTests: XCTestCase {
         }
         let stock = NikonAssistState.cleanViewDefaultPinnedTools
         for tool in MonitorAssistTool.activeCases {
-            XCTAssertTrue(state.isVisible(tool.selection), "\(tool) must show in live")
+            // #470: zebra came on after false colour, so false colour took its turn off.
+            XCTAssertEqual(
+                state.isVisible(tool.selection), tool != .falseColor, "\(tool) in live")
         }
         state.clean = true
         for tool in MonitorAssistTool.activeCases {
@@ -408,6 +411,45 @@ final class NikonAssistsTests: XCTestCase {
         XCTAssertEqual(model.preferences.portraitFeedAspect, .fill)
         model.applyDemoProperty(.liveViewSelector, data: Data([1]))
         XCTAssertEqual(model.livePortraitAspect, .fill)
+    }
+
+    /// #470: a mid-grey midtone zebra stripes the recording curve's 18% grey on the live and
+    /// playback pictures, and the operator's level waits for a switch back.
+    func testMidGreyZebraStripesTheCurvesGrey() throws {
+        let model = NativeAppModel(assist: relaunch())
+        model.assist.set(.zebra, visible: true, context: .liveView)
+        model.assist.set(.zebra, visible: true, context: .playback)
+        model.assist.zebraMidtoneIRE = 70
+        XCTAssertEqual(try XCTUnwrap(model.liveImageEffects.zebra).midtoneIRE, 70)
+
+        model.assist.setZebraMidtoneTarget(.middleGray)
+        func grey(_ mapping: ExposureSignalMapping) -> Double {
+            MonitorZebraMidtoneTarget.middleGrayIRE(
+                transfer: mapping.curve.monitorTransfer, clipByte: mapping.clipByte)
+        }
+        let live = try XCTUnwrap(model.liveImageEffects.zebra).midtoneIRE
+        XCTAssertEqual(live, grey(model.exposureSignalMapping), accuracy: 1e-9)
+        XCTAssertNotEqual(live, 70, accuracy: 0.5)
+        XCTAssertEqual(
+            try XCTUnwrap(model.playbackImageEffects.zebra).midtoneIRE,
+            grey(model.playbackExposureSignalMapping), accuracy: 1e-9)
+
+        let restored = relaunch()
+        XCTAssertEqual(restored.zebraMidtoneTarget, .middleGray)
+        XCTAssertEqual(restored.zebraMidtoneIRE, 70)
+    }
+
+    /// #470: false colour and zebra both repaint the picture, so turning one on turns the other
+    /// off, live and in playback.
+    func testFalseColourAndZebraTakeTurns() {
+        let state = relaunch()
+        state.set(.falseColor, visible: true, context: .liveView)
+        state.set(.zebra, visible: true, context: .liveView)
+        XCTAssertFalse(state.liveTools.contains(.falseColor))
+        XCTAssertTrue(state.liveTools.contains(.zebra))
+        state.set(.zebra, visible: true, context: .playback)
+        state.set(.falseColor, visible: true, context: .playback)
+        XCTAssertEqual(state.playbackTools.intersection([.falseColor, .zebra]), [.falseColor])
     }
 
     /// ZT-01: a LUT left on in video never grades the display-referred stills feed, and the

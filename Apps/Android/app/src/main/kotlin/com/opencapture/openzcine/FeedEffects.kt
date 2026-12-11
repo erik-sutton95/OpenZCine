@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import com.opencapture.monitorui.MonitorZebraUnit
 import com.opencapture.opencine.media.MonitorPeakingColor
 import com.opencapture.opencine.media.MonitorPeakingSense
+import com.opencapture.opencine.media.MonitorTransfer
+import com.opencapture.opencine.media.MonitorZebraMidtoneTarget
 import com.opencapture.opencine.media.MonitorZebraPaint
 import com.opencapture.openzcine.lut.StoredLutSelection
 
@@ -142,7 +144,15 @@ data class FeedEffectsConfiguration(
     val zebraMidtoneEnabled: Boolean = true,
     val zebraMidtoneIre: Float = 55f,
     val zebraMidtoneColor: MonitorZebraPaint = MonitorZebraPaint.AMBER,
+    /** What the midtone zebra stripes: [zebraMidtoneIre], or the source curve's 18% grey (#470). */
+    val zebraMidtoneTarget: MonitorZebraMidtoneTarget = MonitorZebraMidtoneTarget.LEVEL,
 ) {
+    /** The midtone zebra's monitor IRE on [transfer] (Swift `MonitorZebraMidtoneTarget.monitorIRE`). */
+    fun midtoneMonitorIre(transfer: MonitorTransfer): Float =
+        zebraMidtoneTarget.monitorIRE(
+            zebraMidtoneIre.toDouble(), MonitorZebraMidtoneTarget.middleGrayIRE(transfer),
+        ).toFloat()
+
     /** Keeps corruption or a stale preference from producing an invalid core request. */
     fun normalized(): FeedEffectsConfiguration =
         copy(

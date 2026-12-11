@@ -255,7 +255,11 @@ extension NativeAppModel {
                     highlightIRE: assist.zebraHighlightIRE,
                     highlightColor: assist.zebraHighlightColor,
                     midtoneEnabled: assist.zebraMidtone,
-                    midtoneIRE: assist.zebraMidtoneIRE,
+                    // A mid-grey target stripes this curve's 18% grey, not the level (#470).
+                    midtoneIRE: assist.zebraMidtoneTarget.monitorIRE(
+                        level: assist.zebraMidtoneIRE,
+                        middleGrayIRE: MonitorZebraMidtoneTarget.middleGrayIRE(
+                            transfer: mapping.curve.monitorTransfer, clipByte: mapping.clipByte)),
                     midtoneColor: assist.zebraMidtoneColor,
                     curve: mapping.curve,
                     clipNative: mapping.clipNative) : nil,

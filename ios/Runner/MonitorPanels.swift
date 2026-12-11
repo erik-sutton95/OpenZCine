@@ -610,6 +610,9 @@ struct DrumSideAdjustButton: View {
             midtoneHelp:
                 "Midtone zebra marks the chosen monitoring level after curve compensation.",
             highlight: zebraZone(highlight: true), midtone: zebraZone(highlight: false),
+            midtoneTarget: Binding(
+                get: { model.assist.zebraMidtoneTarget },
+                set: { model.assist.setZebraMidtoneTarget($0) }),
             compact: compact, selectionFeedback: selectionFeedback,
             toggleFeedback: selectionFeedback)
     }
@@ -721,7 +724,15 @@ struct DrumSideAdjustButton: View {
             compensation: compensation,
             help:
                 "Stops of crush/clip tolerance before a channel indicator glows. Shared with histogram traffic lights.",
-            compact: compact, showTopDivider: false)
+            compact: compact, showTopDivider: false,
+            display: Binding(
+                get: { model.scopePanels.trafficLights.display },
+                set: { display in
+                    guard display != model.scopePanels.trafficLights.display else { return }
+                    selectionFeedback()
+                    model.scopePanels.trafficLights.display = display
+                    model.scopePanels.trafficLights.persist()
+                }))
     }
 
     var peaking: MonitorPeakingMenu {
