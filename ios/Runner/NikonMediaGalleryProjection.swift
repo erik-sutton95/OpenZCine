@@ -251,12 +251,14 @@ extension NativeAppModel {
             },
             category: mediaCategoryTab.id, layout: mediaBrowserLayout,
             thumbnailSize: mediaThumbnailSize, sortTitle: mediaSortOrder.rawValue.capitalized,
-            status: (session != nil && mediaTetherReview.follow.isOn ? "Following latest · " : "")
+            status: (session != nil && mediaTetherReview.follow.isOn
+                ? localized("Following latest · ") : "")
                 + (mediaFetchInProgress
                     ? (mediaFetchListedCount == 0
-                        ? "Scanning…" : "Listing… \(mediaFetchListedCount) found")
+                        ? localized("Scanning…")
+                        : localized("Listing… \(String(mediaFetchListedCount)) found"))
                     : (isConnected && mediaBrowserSource == .camera
-                        ? "Camera + local cache" : "Available on this phone")),
+                        ? localized("Camera + local cache") : localized("Available on this phone"))),
             activeFilterCount: mediaActiveFilterCount,
             filters: .init(
                 formats: options.formats.map(\.rawValue),
@@ -266,7 +268,8 @@ extension NativeAppModel {
                     .init(id: $0, label: MonitorMediaCaptureStamp.dayLabel($0, currentYear: year))
                 },
                 storage: slots.map {
-                    .init(id: String($0.storageID), label: "SLOT \($0.slotNumber)")
+                    .init(
+                        id: String($0.storageID), label: localized("SLOT \(String($0.slotNumber))"))
                 },
                 formatSelection: Set(mediaFormatFilters.map(\.rawValue)),
                 resolutionSelection: Set(mediaResolutionFilters.map(\.rawValue)),
@@ -289,7 +292,7 @@ extension NativeAppModel {
                 minimumRating: mediaMinimumRating.map(String.init)),
             storage: slots.map {
                 .init(
-                    id: String($0.storageID), title: "Slot \($0.slotNumber)",
+                    id: String($0.storageID), title: localized("Slot \(String($0.slotNumber))"),
                     summary: $0.summaryLine, selected: mediaStorageSlotFilter == $0.storageID)
             })
     }

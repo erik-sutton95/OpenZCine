@@ -35,6 +35,8 @@ struct PhotographyShutterButton: View {
         .animation(.easeInOut(duration: 0.2), value: countdown)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            countdown != nil ? "Timer running" : isCapturing ? "Capturing" : "Shutter")
+            countdown != nil
+                ? localized("Timer running")
+                : isCapturing ? localized("Capturing") : localized("Shutter"))
     }
 }

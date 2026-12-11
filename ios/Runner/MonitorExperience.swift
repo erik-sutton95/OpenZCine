@@ -609,7 +609,7 @@ struct ExposureClockBadge: View {
                 showProgress: model.intervalShowsProgress)
         }
         guard let since = model.stillOpenShutterSince else { return nil }
-        return "Open \(NikonClockText.elapsed(date.timeIntervalSince(since)))"
+        return localized("Open \(NikonClockText.elapsed(date.timeIntervalSince(since)))")
     }
 }
 

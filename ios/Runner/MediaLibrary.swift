@@ -356,9 +356,9 @@ struct MediaStorageSlotDisplay: Identifiable, Equatable, Sendable {
     /// Mockup style: free space first, total capacity second (`242GB / 954GB free`).
     var summaryLine: String {
         if totalGigabytes > 0 {
-            return "\(freeGigabytes)GB / \(totalGigabytes)GB free"
+            return localized("\(String(freeGigabytes))GB / \(String(totalGigabytes))GB free")
         }
-        return "\(freeGigabytes)GB free"
+        return localized("\(String(freeGigabytes))GB free")
     }
 }
 
@@ -404,8 +404,8 @@ struct MediaClipCacheClearError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         remainingFiles.count == 1
-            ? "1 cached file could not be removed."
-            : "\(remainingFiles.count) cached files could not be removed."
+            ? localized("1 cached file could not be removed.")
+            : localized("\(String(remainingFiles.count)) cached files could not be removed.")
     }
 }
 
