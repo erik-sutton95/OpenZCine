@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added: monitor presets in Settings > Display
+
+- iOS and Android: Save New Preset keeps the whole monitor setup under a name: view assists and
+  their settings, the LUT, guides, scopes and peaking, the DISP layouts, the tool bar order and the
+  panels' sizes and places. Tap a preset to put it back; long-press it to save over it, rename it
+  or delete it. A preset never holds the recording format and applying one never writes to the
+  camera (OpenCine #472).
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of
