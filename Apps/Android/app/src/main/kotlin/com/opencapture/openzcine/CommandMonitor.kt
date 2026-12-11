@@ -992,6 +992,7 @@ internal fun cameraPropertyConfirmsSelection(
         CameraControl.FOCUS_MODE -> snapshot.focusMode == label
         CameraControl.FOCUS_AREA -> snapshot.focusArea == label
         CameraControl.FOCUS_SUBJECT -> snapshot.focusSubject == label
+        CameraControl.FOCUS_PUNCH -> snapshot.focusPunch == label
         CameraControl.EXPOSURE_MODE -> snapshot.exposureMode == label
         CameraControl.AUDIO_SENSITIVITY -> snapshot.audioSensitivity == label
         CameraControl.AUDIO_INPUT -> snapshot.audioInput == label
@@ -1031,6 +1032,7 @@ internal fun cameraPropertyConfirmsSelection(
                 )
         CameraControl.VIBRATION_REDUCTION -> snapshot.vibrationReduction == label
         CameraControl.ELECTRONIC_VR -> snapshot.electronicVr == label
+        CameraControl.HI_RES_ZOOM -> snapshot.hiResZoom == label
         // Photo mode: the stills poll writes these properties into the same
         // snapshot readouts the photo strip renders.
         CameraControl.STILL_ISO -> snapshot.iso?.toString() == label
@@ -1050,6 +1052,9 @@ internal fun cameraPropertyConfirmsSelection(
         CameraControl.STILL_USER_MODE_PROGRAM -> snapshot.userModeProgram == label
         CameraControl.STILL_PICTURE_CONTROL -> snapshot.pictureControl == label
         CameraControl.MOVIE_TONE -> snapshot.movieTone == label
+        CameraControl.MOVIE_AF_SPEED -> snapshot.movieAfSpeed == label
+        CameraControl.MOVIE_AF_SPEED_APPLY -> snapshot.movieAfSpeedApply == label
+        CameraControl.MOVIE_AF_TRACKING_SENSITIVITY -> snapshot.movieAfTrackingSensitivity == label
     }
 
 /* Every label below is accepted by `PTPCameraPropertyWrite` in the shared Swift core. */
