@@ -507,8 +507,9 @@ import OpenCineMedia
             let format = try? await track.load(.formatDescriptions).first
         else { return nil }
         let code = CMFormatDescriptionGetMediaSubType(format)
-        let fourCC = String(
-            bytes: [24, 16, 8, 0].map { UInt8((code >> $0) & 0xFF) }, encoding: .ascii) ?? ""
+        let fourCC =
+            String(
+                bytes: [24, 16, 8, 0].map { UInt8((code >> $0) & 0xFF) }, encoding: .ascii) ?? ""
         return MonitorVideoCodec.label(fourCC: fourCC, bitsPerComponent: bitDepth(format, fourCC))
     }
 

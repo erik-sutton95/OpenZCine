@@ -925,7 +925,9 @@ struct MediaPhotoViewer: View {
 
     /// The shot's shooting data, read from the file once its header is on the phone. A shot still
     /// streaming from the card is read again as more of it lands.
-    static func shootingData(_ request: MonitorMediaPictureRequest<MediaClip>, model: NativeAppModel)
+    static func shootingData(
+        _ request: MonitorMediaPictureRequest<MediaClip>, model: NativeAppModel
+    )
         async -> MonitorStillExif?
     {
         let clip = request.record.payload
