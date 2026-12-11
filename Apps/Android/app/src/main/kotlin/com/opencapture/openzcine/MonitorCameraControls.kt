@@ -81,6 +81,9 @@ internal enum class MonitorPickerKind {
     RESOLUTION,
     CODEC,
 
+    /** Exposure compensation, video and photo alike (OpenCine #434). */
+    EV,
+
     // Photography-only pickers (iOS `CameraPicker.isStillPicker` set; the
     // shared kinds above are reused by the stills strip with stills writes).
     MODE,
@@ -382,7 +385,7 @@ internal fun monitorCaptureSettings(
         } else {
             null
         }
-    // iOS CameraDisplayState.preview order: (MODE ·) ISO · SHUTTER · IRIS · WB · FOCUS.
+    // iOS CameraDisplayState.preview order: (MODE ·) ISO · SHUTTER · IRIS · (EV ·) WB · FOCUS.
     return listOfNotNull(
         modeSetting,
         MonitorCaptureSettingPresentation(
@@ -425,6 +428,18 @@ internal fun monitorCaptureSettings(
                 widestValue = "f/2.8",
                 picker = presentation,
                 unavailableReason = if (presentation == null) irisTile?.unavailableReason else null,
+            )
+        },
+        // EV follows IRIS once the body reports video exposure compensation, in every codec
+        // (OpenCine #434; iOS `videoStripValues`). Greyed in M with manual ISO.
+        exposure.getOrNull(4)?.let { evTile ->
+            single(
+                MonitorPickerKind.EV,
+                strings.resolve(R.string.camera_label_ev),
+                widestValue = "+3.0",
+                subtitle = strings.resolve(R.string.camera_subtitle_ev),
+                tile = evTile,
+                dimmed = evTile.request == null,
             )
         },
         run {

@@ -265,6 +265,59 @@ import Testing
                 == CameraDisplayState.unavailableValue)
     }
 
+    /// OpenCine #434: EV follows IRIS once the body reports it, in every codec.
+    @Test func theVideoStripShowsEVAfterIrisOnceTheBodyReportsIt() {
+        let values = ["ISO", "SHUTTER", "IRIS", "WB", "FOCUS"].map {
+            CameraValue(label: $0, value: "x")
+        }
+        let r3d = NativeAppModel.videoStripValues(
+            values, codec: "R3D NE", exposureMode: "M", exposureCompensation: "+0.3")
+        #expect(r3d.map(\.label) == ["ISO", "SHUTTER", "IRIS", "EV", "WB", "FOCUS"])
+        #expect(r3d.first { $0.label == "EV" }?.value == "+0.3")
+        #expect(
+            NativeAppModel.videoStripValues(
+                values, codec: "H.265", exposureMode: "A", exposureCompensation: "0.0"
+            ).map(\.label) == ["MODE", "ISO", "SHUTTER", "IRIS", "EV", "WB", "FOCUS"])
+        #expect(
+            !NativeAppModel.videoStripValues(values, codec: "H.265", exposureMode: "A")
+                .contains { $0.label == "EV" })
+    }
+
+    /// The EV chip opens its own picker on each side and writes that side's property.
+    @Test func theEVChipOpensEachSidesPicker() {
+        #expect(CameraPicker.forValueLabel("EV") == .ev)
+        #expect(CameraPicker.forValueLabel("EV", photography: true) == .stillEV)
+        #expect(CameraPicker.ev.nikonControlSetting == .exposureCompensation)
+        #expect(CameraPicker(.exposureCompensation) == .ev)
+        #expect(CameraPicker.ev.cameraControl == .exposureCompensation)
+        #expect(CameraPicker.stillEV.cameraControl == .stillExposureCompensation)
+        #expect(CameraPicker.ev.optionProperty(forMode: 0) == .movieExposureBiasCompensation)
+        #expect(CameraPicker.stillEV.optionProperty(forMode: 0) == .exposureBiasCompensation)
+        let photo = PTPCameraPropertySnapshot(exposureBias: "\u{2212}0.7")
+            .photographyCaptureValues.map(\.label)
+        #expect(photo.firstIndex(of: "EV") == photo.firstIndex(of: "IRIS").map { $0 + 1 })
+    }
+
+    /// EV greys only in M with manual ISO, where it changes nothing; with Auto ISO the body
+    /// applies it in M too.
+    @Test func evGreysOnlyInMWithManualISO() {
+        #expect(
+            NativeAppModel.evUnavailableReason(
+                mode: "M", userModeProgram: nil, isoAutoActive: false)
+                == "EV: No effect in the camera's current mode.")
+        #expect(
+            NativeAppModel.evUnavailableReason(mode: "M", userModeProgram: nil, isoAutoActive: true)
+                == nil)
+        #expect(
+            NativeAppModel.evUnavailableReason(
+                mode: "A", userModeProgram: nil, isoAutoActive: false)
+                == nil)
+        #expect(
+            NativeAppModel.evUnavailableReason(
+                mode: "U1", userModeProgram: "M", isoAutoActive: false)
+                != nil)
+    }
+
     @Test func videoTilesFollowTheVisibleOrderAndOpenTheirPickers() throws {
         let model = NativeAppModel()
         let tiles = model.commandDashboardTiles

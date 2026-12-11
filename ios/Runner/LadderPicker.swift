@@ -123,7 +123,8 @@ extension NativeAppModel {
         let listed = pickerModes(for: picker)
         let defaultOptions =
             picker == .resolution
-            ? recordingFormatPresentations.map(\.token) : picker.options
+            ? recordingFormatPresentations.map(\.token)
+            : picker == .ev || picker == .stillEV ? evLadder(picker) : picker.options
         let modes =
             listed.isEmpty
             ? [PickerMode(title: picker.valueLabel, options: defaultOptions)] : listed
