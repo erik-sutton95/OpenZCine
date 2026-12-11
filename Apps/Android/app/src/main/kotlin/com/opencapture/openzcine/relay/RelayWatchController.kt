@@ -66,6 +66,14 @@ class RelayWatchController(
 ) {
     private val mutableUi = MutableStateFlow(RelayWatchUiState())
     val ui: StateFlow<RelayWatchUiState> = mutableUi.asStateFlow()
+    private val mutableHostLook = MutableStateFlow(RelayHostLook.UNKNOWN)
+
+    /**
+     * The broadcaster's look for Follow Host: its hello revision and the last look it shared.
+     * The look survives a rejoin of this broadcast, so a reconnect does not flash the picture
+     * back to this device's own LUT.
+     */
+    val hostLook: StateFlow<RelayHostLook> = mutableHostLook.asStateFlow()
     val frameSource = RelayLiveFrameSource()
     val session: RelayCameraSession = RelayCameraSession(this)
     internal val focusCoordinateSpace: Pair<Int, Int>? get() = owner.focusCoordinates?.let { it.width to it.height }
@@ -101,10 +109,21 @@ class RelayWatchController(
             stalledReason = "The stream stalled. Reconnecting. Make sure OpenZCine is " +
                 "open on the broadcasting device."),
         onSourceBegan = { session.beginSource(it) },
-        onConnected = { source, hello -> session.adopt(source, hello.cameraName ?: hello.hostName) },
+        onConnected = { source, hello ->
+            session.adopt(source, hello.cameraName ?: hello.hostName)
+            mutableHostLook.value = mutableHostLook.value.withRevision(hello.revision ?: 0)
+        },
         onState = { source, state -> session.applyState(source, state) },
         onJpegOnlyLatched = { onJpegOnlyLatched?.invoke() },
         log = log,
+        onExtension = { _, kind, payload ->
+            if (kind == MonitorRelayWire.Kind.LOOK) {
+                // A malformed look keeps the last good one rather than dropping the stream.
+                runCatching { MonitorRelayWire.Look.decode(payload) }.getOrNull()?.let { look ->
+                    mutableHostLook.value = mutableHostLook.value.withLook(look)
+                }
+            }
+        },
     )
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
