@@ -46,6 +46,22 @@ already in Multiview, or in use on another phone or tablet, is not listed; a bod
 the other device releases appears on the next pass. Adding a camera never takes a
 body from another device.
 
+The search keeps running while Multiview is open and a tile is empty, a pass
+every few seconds. A body no pass has seen for about 20 seconds (switched off,
+or gone from the network) leaves the list, so a row is not a camera that is no
+longer there. Saved setups stay listed. The search stops while every tile holds
+a camera.
+
+### Reconnect last cameras
+
+Multiview opens empty, as in OpenPocketCine. When the bodies of the last
+Multiview are seen on the network again, the **Add camera** tile also shows
+**Reconnect last cameras**. One tap opens each of them through the same add as
+the list, into the tile it had (or the next free one), with its Auto LUT choice:
+its serial number must match the body that was there last time, and a body
+another device holds is not listed, so it is never taken. A body not seen yet
+can be reconnected later with the same button, or added from the list.
+
 When a camera cannot be added the tile says why: **In use on** the other device,
 **not paired with this phone** (pair it in **Your cameras**), **Another camera
 answered at this address**, or that the camera could not be found on the network.
@@ -132,7 +148,8 @@ recording, and they are not moved back anywhere. Use a tile's recording action
 first if you want to stop a take.
 
 The stage's layout, selection and Fit/Fill are kept from the previous Multiview.
-Cameras are not reconnected when Multiview opens again.
+Cameras are not reconnected when Multiview opens again until you tap
+**Reconnect last cameras** (see [Add a camera](#add-a-camera)).
 
 ## What is different for Nikon
 

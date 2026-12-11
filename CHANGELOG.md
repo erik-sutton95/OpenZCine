@@ -121,6 +121,15 @@ All notable changes to this project are documented here. The format is based on
   details carry them, as in OpenPocketCine (OpenCine #480).
 - Untested on hardware: the scan's run time and reads on a real body, and live view during it.
 
+### Added: Multiview keeps searching and reconnects the last cameras
+
+- iOS and Android: the Multiview camera list keeps searching while a tile is empty, and a body no
+  pass has seen for about 20 seconds leaves the list; saved setups stay listed. When the bodies of
+  the last Multiview are seen again, the Add camera tile offers Reconnect last cameras, which
+  opens each into its old tile through the normal add, with the same serial number check, and
+  never takes a body another device holds. Multiview still opens empty (OpenCine #447).
+  Untested on hardware.
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of
