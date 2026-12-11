@@ -2205,7 +2205,19 @@ internal fun MonitorScreen(
                             if (MonitorDisplaySection.TIMECODE in available) it else it.copy(timecode = null)
                         }
                         CommandDashboard(commandPresentation, isPortrait, commandControlsEnabled && accepts,
-                            pendingCommandControl, openCommandControl, moveCommandTileTo,
+                            pendingCommandControl, { request ->
+                                // A card slot cell names its one target: write it straight away,
+                                // no picker (iOS `switchMovieRecordSlot`). The readback moves the
+                                // amber mark.
+                                val slot = (request as? CommandControlRequest)
+                                    ?.takeIf { it.control == CameraControl.MOVIE_RECORD_SLOT }
+                                val target = slot?.options?.singleOrNull()
+                                if (slot != null && target != null) {
+                                    applyCameraControl(slot, target)
+                                } else {
+                                    openCommandControl(request)
+                                }
+                            }, moveCommandTileTo,
                             link.label, link.bars, hero)
                     },
                     focusDrive = if (

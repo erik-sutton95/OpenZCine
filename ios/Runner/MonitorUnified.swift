@@ -813,7 +813,13 @@ private struct NikonCommandDashboard: View {
             health: model.commandDashboardHealth, hero: model.commandHeroPresentation,
             portrait: layout.portrait,
             controlsEnabled: !model.interfaceLocked,
-            onOpenControl: { model.showPicker($0.picker, mode: $0.mode) },
+            onOpenControl: { request in
+                if let slot = request.recordSlot {
+                    model.switchMovieRecordSlot(to: slot)
+                } else {
+                    model.showPicker(request.picker, mode: request.mode)
+                }
+            },
             onMoveTile: { model.moveCommandTile($0, to: $1) },
             healthTrailing: {
                 MonitorOperatorLinkGauge<LiveDesign>(

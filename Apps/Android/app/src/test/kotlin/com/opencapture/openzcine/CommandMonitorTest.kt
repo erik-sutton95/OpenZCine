@@ -9,7 +9,9 @@ import com.opencapture.opencine.nikon.CameraPropertyRefreshStatus
 import com.opencapture.opencine.nikon.CameraPropertySnapshot
 import com.opencapture.opencine.nikon.CameraSessionState
 import com.opencapture.opencine.nikon.CameraShutterMode
+import com.opencapture.opencine.nikon.CameraStorageSlotStatus
 import com.opencapture.opencine.nikon.CameraStorageStatus
+import com.opencapture.opencine.nikon.NikonCardSlots
 import com.opencapture.opencine.nikon.CameraTemperatureStatus
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -20,6 +22,74 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CommandMonitorTest {
+    @Test
+    fun `the monitor section shows each card and switches the video slot`() {
+        val connected =
+            CameraSessionState.Connected(
+                CameraIdentity(name = "ZR", model = "ZR", serialNumber = "ZR-01"),
+            )
+        val cards =
+            listOf(
+                CameraStorageSlotStatus(0x0001_0001, 1, 128_000_000_000, 64_000_000_000),
+                CameraStorageSlotStatus(0x0002_0001, 2, 512_000_000_000, 111_000_000_000),
+            )
+        fun monitor(
+            slot: String? = "Slot 1",
+            slots: List<CameraStorageSlotStatus> = cards,
+            selector: String = "video",
+            recording: Boolean = false,
+            settable: List<String> = listOf("Slot 1", "Slot 2"),
+        ) =
+            commandDashboardPresentation(
+                    snapshot =
+                        CameraPropertySnapshot(
+                            captureSelector = selector,
+                            movieRecordSlot = slot,
+                            storageSlots = slots,
+                            controlCapabilities =
+                                CameraControlCapabilities(movieRecordSlots = settable),
+                        ),
+                    refreshStatus = CameraPropertyRefreshStatus.Ready,
+                    sessionState = connected,
+                    tileOrder = CommandTileKind.entries.toList(),
+                    recording = recording,
+                )
+                .sideSections
+                .single { it.kind == CommandSideSectionKind.MONITOR }
+                .cells
+
+        val cells = monitor()
+        assertEquals(listOf("Grid", "Slot 1", "Slot 2"), cells.map { it.title })
+        val free = NikonCardSlots(cards.map { NikonCardSlots.Card(it.slotNumber, it.freeSpaceBytes) }, 1)
+        assertEquals(free.entries.map { it.free }, cells.drop(1).map { it.value })
+        assertTrue(cells[1].amber)
+        assertNull(cells[1].request)
+        assertEquals("The camera records video to this card.", cells[1].unavailableReason)
+        assertFalse(cells[2].amber)
+        assertEquals(
+            CommandControlRequest("Slot 2", CameraControl.MOVIE_RECORD_SLOT, "Slot 1", listOf("Slot 2")),
+            cells[2].request,
+        )
+        assertTrue(cameraPropertyConfirmsSelection(
+            CameraPropertySnapshot(movieRecordSlot = "Slot 2"), CameraControl.MOVIE_RECORD_SLOT, "Slot 2"))
+
+        // The body has not said which card it records to: both cards show, neither switches.
+        assertTrue(monitor(slot = null).drop(1).all { it.request == null && !it.amber })
+        // While rolling the body refuses the slot, so no cell offers it.
+        val rolling = monitor(recording = true)
+        assertTrue(rolling.drop(1).all { it.request == null })
+        assertEquals(
+            "Switch card slots while the camera is not recording.",
+            rolling[2].unavailableReason,
+        )
+        // No descriptor (Z fc has no MovieRecordDestination): read-only.
+        assertNull(monitor(settable = emptyList())[2].request)
+        // One card: nothing to switch to. Photo: the slot cells leave.
+        assertEquals(listOf("Grid", "Slot 1"), monitor(slots = cards.take(1)).map { it.title })
+        assertNull(monitor(slots = cards.take(1))[1].request)
+        assertEquals(listOf("Grid"), monitor(selector = "photo").map { it.title })
+    }
+
     @Test
     fun `dashboard preserves raw frame size image area labels`() {
         val presentation =

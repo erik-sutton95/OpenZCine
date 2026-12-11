@@ -3,6 +3,7 @@ import MonitorPresentation
 import Observation
 import OpenCineAppKit
 import OpenCineCameraControls
+import OpenCineMedia
 import OpenCineNikon
 import OpenZCineCore
 import Testing
@@ -257,6 +258,44 @@ import Testing
         #expect(sections[0].cells.allSatisfy { $0.request == nil })
         #expect(sections[0].cells[1].muted)
         #expect(sections[3].cells[0].request == nil)
+    }
+
+    @Test func theMonitorSectionShowsEachCardAndSwitchesTheVideoSlot() {
+        let model = NativeAppModel()
+        model.applyBootstrapObservation(.property(.liveViewSelector, Data([1])))
+        model.cameraSlotCards = [
+            NikonCardSlots.Card(slot: 1, freeBytes: 64_000_000_000),
+            NikonCardSlots.Card(slot: 2, freeBytes: 111_000_000_000),
+        ]
+        func monitor() -> [NikonCommandTile] { model.commandDashboardSections[3].cells }
+
+        // The body has not said which card it records to: both cards show, neither switches.
+        #expect(monitor().map(\.title) == ["Grid", "Slot 1", "Slot 2"])
+        #expect(monitor().dropFirst().allSatisfy { $0.request == nil && !$0.amber })
+
+        model.applyBootstrapObservation(.property(.movieRecordDestination, Data([1])))
+        let cells = monitor()
+        #expect(cells[1].value == StorageReadoutCycle.freeSpace(bytes: 64_000_000_000))
+        #expect(cells[2].value == StorageReadoutCycle.freeSpace(bytes: 111_000_000_000))
+        #expect(cells[1].amber && cells[1].request == nil)
+        #expect(cells[1].unavailableReason == "The camera records video to this card.")
+        #expect(!cells[2].amber)
+        #expect(cells[2].request == NikonCommandRequest(picker: .resolution, recordSlot: 2))
+
+        // While rolling the body refuses the slot, so no cell offers it.
+        model.isRecording = true
+        #expect(monitor().dropFirst().allSatisfy { $0.request == nil })
+        #expect(
+            monitor()[2].unavailableReason
+                == "Switch card slots while the camera is not recording.")
+        model.isRecording = false
+
+        // One card: nothing to switch to. Photo: the slot cells leave (stills use their own slot).
+        model.cameraSlotCards = [NikonCardSlots.Card(slot: 1, freeBytes: 64_000_000_000)]
+        #expect(monitor().map(\.title) == ["Grid", "Slot 1"])
+        #expect(monitor()[1].request == nil)
+        model.applyBootstrapObservation(.property(.liveViewSelector, Data([0])))
+        #expect(monitor().map(\.title) == ["Grid"])
     }
 
     @Test func theHealthStripReadsTheCameraState() {

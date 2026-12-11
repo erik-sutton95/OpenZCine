@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import com.opencapture.opencine.vocabulary.LadderSheetPresentation
 import com.opencapture.opencine.vocabulary.LadderTab
 import com.opencapture.opencine.nikon.CameraControl
+import com.opencapture.opencine.nikon.NikonCardSlots
 import com.opencapture.opencine.nikon.MonitorTextFormat
 import com.opencapture.opencine.vocabulary.CaptureLadder
 import com.opencapture.opencine.vocabulary.CaptureTint
@@ -748,7 +749,7 @@ internal fun commandDashboardPresentation(
                                 value = snapshot.cameraGrid,
                                 reason = strings.resolve(R.string.command_reason_grid_read_only),
                             ),
-                        ),
+                        ) + cardSlotCells(snapshot, recording, strings),
                 ),
             ),
         captureExposureCells = captureExposureCells,
@@ -763,6 +764,57 @@ internal fun commandDashboardPresentation(
         frameRate = monitorFrameRateLabel(frameRate),
         refreshSummary = commandRefreshSummary(refreshStatus, strings),
     )
+}
+
+/**
+ * One cell per inserted card in video (iOS `commandCardSlotTiles`): "Slot 1" with its free space,
+ * the card the body records video to (`MovieRecordDestination`) in amber. The other card carries
+ * a one-option request that writes that slot when the body allows a switch: not while recording,
+ * both slots present, the descriptor advertised. Otherwise the cell says why it is read-only.
+ */
+internal fun cardSlotCells(
+    snapshot: CameraPropertySnapshot,
+    recording: Boolean,
+    strings: PhoneStringResolver,
+): List<CommandTilePresentation> {
+    if (snapshot.captureSelector == "photo") return emptyList()
+    val control = CameraControl.MOVIE_RECORD_SLOT
+    val slots =
+        NikonCardSlots(
+            cards =
+                snapshot.storageSlots.map { NikonCardSlots.Card(it.slotNumber, it.freeSpaceBytes) },
+            activeSlot = snapshot.movieRecordSlot?.let { NikonCardSlots.movieRecordSlot(it) },
+        )
+    val target =
+        slots.switchTarget(
+            recording = recording,
+            settable = snapshot.controlCapabilities.options(control).isNotEmpty(),
+        )
+    return slots.entries.map { entry ->
+        val title = NikonCardSlots.label(entry.slot)
+        if (entry.slot == target) {
+            val current = snapshot.movieRecordSlot ?: title
+            CommandTilePresentation(
+                title = title,
+                value = entry.free,
+                request = CommandControlRequest(title, control, current, listOf(title)),
+            )
+        } else {
+            CommandTilePresentation(
+                title = title,
+                value = entry.free,
+                unavailableReason =
+                    strings.resolve(
+                        when {
+                            entry.isActive -> R.string.command_reason_slot_active
+                            recording -> R.string.command_reason_slot_recording
+                            else -> R.string.command_reason_slot_unknown
+                        },
+                    ),
+                amber = entry.isActive,
+            )
+        }
+    }
 }
 
 private fun commandPropertyUnavailableReason(
@@ -941,6 +993,7 @@ internal fun cameraPropertyConfirmsSelection(
         CameraControl.WIND_FILTER -> snapshot.windFilter == label
         CameraControl.ATTENUATOR -> snapshot.inputAttenuator == label
         CameraControl.AUDIO_32_BIT_FLOAT -> snapshot.audio32BitFloat == label
+        CameraControl.MOVIE_RECORD_SLOT -> snapshot.movieRecordSlot == label
         CameraControl.BASE_ISO -> snapshot.baseIso == label
         CameraControl.SHUTTER_MODE ->
             when (snapshot.shutterMode) {

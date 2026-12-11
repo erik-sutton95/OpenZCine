@@ -5622,6 +5622,9 @@ final class NativeAppModel {
         .gridDisplay,
     ]
     private var lastKnownStorage: PTPStorageInfo?
+    /// Every card from the last storage read, by physical slot, for the dashboard's slot cells.
+    /// Settable for tests; the storage refresh owns it.
+    var cameraSlotCards: [NikonCardSlots.Card] = []
     /// Last card-slot diagnostic logged, so an unchanged assignment is not logged every refresh.
     private var lastCardSlotDiagnostic: String?
     private var pendingCameraWrites: [PendingCameraWrite] = []
@@ -9492,6 +9495,7 @@ final class NativeAppModel {
         let sourceGeneration = connectionGeneration
         guard cameraSession === session else { return true }
         let isShutterModeWrite = pending.write.property == .movieShutterMode
+        let isRecordSlotWrite = pending.write.property == .movieRecordDestination
         let isBaseISOWrite = pending.write.property == .movieBaseISO
         let isISOAutoWrite =
             pending.write.property == .movieISOAutoControl
@@ -9573,7 +9577,7 @@ final class NativeAppModel {
             syncFocusFromSnapshot()
             syncShutterLockFromSnapshot()
             // The camera accepted the change, so this control isn't locked (any more).
-            if !isShutterLockWrite {
+            if !isShutterLockWrite && !isRecordSlotWrite {
                 lockedControls.remove(pending.picker)
             }
             if let gyroRestore = pending.gyroRestore {
@@ -9599,6 +9603,12 @@ final class NativeAppModel {
                 connectionMessage = focusModeWriteMessage(
                     requested: pending.value,
                     reported: cameraPropertySnapshot.focusMode)
+            } else if isRecordSlotWrite {
+                // The body's readback names the slot; it may keep the other one.
+                let landed = cameraPropertySnapshot.movieRecordSlot.map(NikonCardSlots.label(slot:))
+                connectionMessage = "Video records to \(landed ?? pending.value)."
+                // The readout follows the video card: read the cards again on the next pass.
+                lastStorageRefreshAt = nil
             } else {
                 connectionMessage = "\(pending.picker.title) set to \(pending.value)."
             }
@@ -9687,6 +9697,16 @@ final class NativeAppModel {
                     isShutterModeWrite
                         ? "Shutter angle/speed mode change was rejected by the camera."
                         : "ISO base circuit change was rejected by the camera.")
+            } else if isRecordSlotWrite {
+                // Not a control lock: the body keeps its slot (for example while it records).
+                if let actual = try? await session.readCameraProperty(pending.write.property) {
+                    guard cameraSession === session, connectionGeneration == sourceGeneration else {
+                        return true
+                    }
+                    applyCameraRead(pending.write.property, actual)
+                    publishCameraDisplayState()
+                }
+                showMonitorNotice("The camera kept its video card slot.")
             } else {
                 lockedControls.insert(pending.picker)
                 if let actual = try? await session.readCameraProperty(pending.write.property) {
@@ -10391,7 +10411,13 @@ final class NativeAppModel {
         if photo, await session.alignActiveSlotToStillsCard(readout) {
             connectionLogger.info("active slot pointed at stills slot")
         }
-        lastKnownStorage = (photo ? readout.stillsCard?.info : nil) ?? first.info
+        // The readout follows the card in use: the stills card in photo, the video card
+        // (`MovieRecordDestination`) in video; else the first usable card.
+        lastKnownStorage =
+            readout.readoutCard(
+                photo: photo, movieRecordSlot: cameraPropertySnapshot.movieRecordSlot)?.info
+            ?? first.info
+        cameraSlotCards = readout.slotCards
         cameraPropertySnapshot = cameraPropertySnapshot.applyingCardSlots(readout)
         reportedPropertySnapshot = reportedPropertySnapshot.applyingCardSlots(readout)
         publishCameraDisplayState()
@@ -12862,6 +12888,25 @@ final class NativeAppModel {
             isMonitorPresented
             ? "Queued FOCUS \(value) for the next live-view safe point."
             : "Queued FOCUS \(value)."
+        drainPendingWritesIfIdle()
+    }
+
+    /// The dashboard's card slots: each card's free space and the slot the body records video to.
+    var commandCardSlots: NikonCardSlots {
+        NikonCardSlots(cards: cameraSlotCards, activeSlot: cameraPropertySnapshot.movieRecordSlot)
+    }
+
+    /// Writes the video card slot (`MovieRecordDestination`) from the dashboard. Never while
+    /// recording (the body refuses it) and with no optimistic update: the readback moves the cell.
+    func switchMovieRecordSlot(to slot: Int) {
+        guard !isDemoSession, !isRecording,
+            commandCardSlots.switchTarget(recording: isRecording, settable: true) == slot
+        else { return }
+        let label = NikonCardSlots.label(slot: slot)
+        guard let write = PTPCameraPropertyWrite.request(control: .movieRecordSlot, label: label)
+        else { return }
+        // The slot is part of where the recording format lands; the queue keys writes by property.
+        enqueueCameraWrite(PendingCameraWrite(picker: .resolution, value: label, write: write))
         drainPendingWritesIfIdle()
     }
 
