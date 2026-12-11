@@ -105,6 +105,22 @@ All notable changes to this project are documented here. The format is based on
   so the picture does not hitch every few frames; over a cable it runs more often (OpenCine #479).
 - Untested on hardware: the Fine grade over USB-C and the Z50 fallback.
 
+### Added: failed-connect reports, a camera capability scan and the Multiview log
+
+- With Automatic error reports on (off by default), a connect attempt that fails now sends a short
+  report: only its failure class (timeout, camera busy, camera silent and so on), never the error
+  text or the connect trace, and at most one per class every 10 minutes. Like every automatic
+  report it waits until the phone has left the camera Wi-Fi (OpenCine #480).
+- Share Diagnostics adds a read-only capability scan of the connected camera: model, firmware, the
+  operations and settings it lists, and each setting's type, range or choices and current value.
+  It never changes a setting, never runs while the camera records, and never reads the serial
+  number or any text setting (owner, copyright, network names). Over Wi-Fi it can take a few
+  seconds (OpenCine #480).
+- Multiview's own log lines (a member that could not be added, a stage that could not be saved)
+  now go into the diagnostics journal, so Share Diagnostics and a Report a Problem with technical
+  details carry them, as in OpenPocketCine (OpenCine #480).
+- Untested on hardware: the scan's run time and reads on a real body, and live view during it.
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of

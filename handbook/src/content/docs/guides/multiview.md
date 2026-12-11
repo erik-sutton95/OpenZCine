@@ -59,6 +59,11 @@ waits until every body's session has closed and 1.2 seconds have passed.
 Bodies that another OpenZCine device holds are left alone: connecting to a Z body
 from a second device ends the first device's session.
 
+Multiview writes its own log lines (a member that could not be added, a stage
+that could not be saved, the screen going inactive) to the diagnostics journal.
+**Share Diagnostics** and a **Report a Problem** with technical details carry
+them, so a Multiview problem report needs no separate log.
+
 ## Tiles, layout and tools
 
 Layout (**Grid** or **Center stage**), **FIT/FILL**, the collapsible toolbar,
