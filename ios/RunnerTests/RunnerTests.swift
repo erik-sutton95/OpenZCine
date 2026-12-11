@@ -3684,6 +3684,57 @@ extension RunnerTests {
         XCTAssertEqual(model.cameraPropertySnapshot.timecode.recording, "On")
     }
 
+    /// The Drive picker's Stack tab (#458): the drum is the frame count, the footer walks the step
+    /// ladder and sets the direction, and a demo stack runs frame, step, frame to its count.
+    @MainActor
+    func testFocusStackTabSetsTheStackAndRunsItToTheFrameCount() async throws {
+        let model = NativeAppModel()
+        XCTAssertNotNil(model.focusStackBlockedReason, "no camera, no photo mode: blocked")
+        model.isDemoSession = true
+        let modes = model.pickerModes(for: .stillDrive)
+        XCTAssertEqual(modes.map(\.title), ["Drive", "Built-in Timer", "App-timer", "Stack"])
+        XCTAssertEqual(modes[3].options.first, "2")
+        XCTAssertEqual(modes[3].options.last, "100")
+        XCTAssertEqual(model.pickerModeValue(.stillDrive, mode: 3), "5")
+        XCTAssertFalse(model.pickerModeDisabled(.stillDrive, mode: 3))
+
+        model.applyPicker(.stillDrive, mode: 3, value: "3")
+        XCTAssertEqual(model.pickerModeValue(.stillDrive, mode: 3), "3")
+        model.adjustFocusStackStep(by: 1)
+        XCTAssertEqual(model.focusStackSettings.step, 8)
+        model.adjustFocusStackStep(by: -1)
+        model.adjustFocusStackStep(by: -1)
+        XCTAssertEqual(model.focusStackSettings.step, 2)
+        model.setFocusStack(direction: .near)
+        XCTAssertEqual(model.focusStackSettings.direction, .near)
+
+        model.startFocusStack()
+        XCTAssertTrue(model.isFocusStackRunning)
+        // Settings hold still while a stack runs.
+        model.applyPicker(.stillDrive, mode: 3, value: "9")
+        XCTAssertEqual(model.focusStackSettings.frames, 3)
+        for _ in 0..<100 where model.isFocusStackRunning {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertFalse(model.isFocusStackRunning)
+        XCTAssertEqual(model.focusStackRun?.outcome, .completed(frames: 3))
+        XCTAssertFalse(model.isStillCapturing)
+    }
+
+    /// A shutter press during a stack ends it after the frame in flight, keeping that frame.
+    @MainActor
+    func testShutterPressCancelsARunningStack() async throws {
+        let model = NativeAppModel()
+        model.isDemoSession = true
+        model.applyPicker(.stillDrive, mode: 3, value: "10")
+        model.startFocusStack()
+        model.shutterButtonPressed()
+        for _ in 0..<100 where model.isFocusStackRunning {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(model.focusStackRun?.outcome, .cancelled(frames: 1))
+    }
+
     // MARK: - Controls that must be able to act
 
     /// The photography strip's WB tile reads the STILLS white balance. `WhiteBalance` (0x5005) and

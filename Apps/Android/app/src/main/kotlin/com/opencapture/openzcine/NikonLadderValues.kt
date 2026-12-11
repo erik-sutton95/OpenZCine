@@ -43,6 +43,12 @@ internal fun ladderShowsTimerShots(
     tab: LadderTab<NikonLadderControl>,
 ): Boolean = (tab.key as? NikonLadderControl.Value)?.let { picker.modes.getOrNull(it.index)?.showsTimerShots } == true
 
+/** The focus stack footer rides on the Drive picker's Stack tab (#458). */
+internal fun ladderShowsFocusStack(
+    picker: MonitorPickerPresentation,
+    tab: LadderTab<NikonLadderControl>,
+): Boolean = (tab.key as? NikonLadderControl.Value)?.let { picker.modes.getOrNull(it.index)?.showsFocusStack } == true
+
 /**
  * The shared popup state for [picker]. Builders that know the body's circuits (ISO, shutter,
  * white balance) attach their facts as [MonitorPickerPresentation.popup]; every other picker is

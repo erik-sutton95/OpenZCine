@@ -88,6 +88,87 @@ struct NikonLadderFooter: View {
             ) { model.adjustPhotoTimerShots(by: $0 - model.photoTimerShotCount) }
             .disabled(disabled).opacity(disabled ? 0.35 : 1)
         }
+        if picker == .stillDrive, case .value(3) = tab { NikonFocusStackFooter() }
+    }
+}
+
+/// The Drive picker's Stack tab under its frame drum (#458): step and direction, Start or Cancel
+/// Stack with progress, and, on bodies that have one, the camera's own focus shift.
+struct NikonFocusStackFooter: View {
+    @Environment(NativeAppModel.self) private var model
+
+    var body: some View {
+        let settings = model.focusStackSettings
+        let running = model.isFocusStackRunning
+        MonitorCaptureStepper(
+            "Step", help: "How far the lens moves between frames (1, 2, 4, 8, 16 or 32).",
+            value: settings.step, range: 1...32
+        ) { model.adjustFocusStackStep(by: $0 > settings.step ? 1 : -1) }
+        .disabled(running).opacity(running ? 0.35 : 1)
+        row(title: "Direction", help: "Which way the lens walks from where it is focused now.") {
+            MonitorCaptureTabs(
+                options: NikonFocusStackDirection.allCases, selection: settings.direction,
+                title: \.label, identifier: { "focusStack.direction.\($0.rawValue)" }
+            ) { model.setFocusStack(direction: $0) }
+            .frame(width: 168)
+            .disabled(running)
+        }
+        let blocked = model.focusStackBlockedReason
+        row(
+            title: running ? "Stacking \(model.focusStackRun?.progressLabel ?? "")" : "Focus stack",
+            help: running
+                ? "Cancel keeps the frames taken so far."
+                : blocked
+                    ?? "Takes \(settings.frames) frames, moving the lens \(settings.step) between"
+                    + " them. Stops early at the focus limit."
+        ) {
+            Button(running ? "Cancel Stack" : "Start Stack") {
+                running ? model.cancelFocusStack() : model.startFocusStack()
+            }
+            .font(MonitorTheme.font(11.5, weight: .semibold))
+            .buttonStyle(.bordered)
+            .tint(running ? .red : nil)
+            .accessibilityIdentifier(running ? "focusStack.cancel" : "focusStack.start")
+            .disabled(!running && (blocked != nil || model.isStillCapturing))
+        }
+        if let info = model.cameraFocusShiftInfo {
+            let shifting = model.cameraFocusShiftRunning
+            row(
+                title: "Camera focus shift",
+                help: shifting
+                    ? "Running on the camera. Stop keeps the frames taken so far."
+                    : "Runs the camera's own focus shift with its menu settings"
+                        + (info.shots > 0 ? ": \(info.shots) shots." : ".")
+            ) {
+                Button(shifting ? "Stop" : "Start") {
+                    shifting ? model.stopCameraFocusShift() : model.startCameraFocusShift()
+                }
+                .font(MonitorTheme.font(11.5, weight: .semibold))
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier(shifting ? "focusShift.stop" : "focusShift.start")
+                .disabled(!shifting && running)
+            }
+        }
+        Color.clear.frame(height: 0)
+            .task { await model.refreshCameraFocusShift() }
+    }
+
+    private func row<Control: View>(
+        title: String, help: String, @ViewBuilder control: () -> Control
+    ) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(MonitorTheme.font(11.5, weight: .semibold))
+                    .foregroundStyle(MonitorTheme.text)
+                Text(help).font(MonitorTheme.font(9.5)).lineSpacing(2)
+                    .foregroundStyle(MonitorTheme.faint)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            control()
+        }
+        .padding(.top, 9)
+        .overlay(alignment: .top) { Color.white.opacity(0.08).frame(height: 1) }
     }
 }
 
