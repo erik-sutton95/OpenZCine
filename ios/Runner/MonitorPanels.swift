@@ -6,6 +6,7 @@ import OpenCineApple
 import OpenCineCameraControls
 import OpenCineMedia
 import OpenCineNikon
+import OpenCineRelay
 import OpenZCineCore
 import PhotosUI
 import SwiftUI
@@ -1451,6 +1452,24 @@ struct OperatorSettingsPanel: View {
                     value: .reported(
                         model.relayHoldsControl
                             ? "This device" : model.relayControlHolderName ?? "The broadcaster")))
+            source.append(
+                choice(
+                    id: "picture.relayLook", title: "Look",
+                    help:
+                        "What this device grades the shared picture with. Follow Host shows the broadcaster's monitoring LUT as it changes, or no LUT when the broadcaster has it off. Off shows the ungraded picture. This Device uses this device's own LUT tool and look. A broadcaster on an older OpenZCine cannot share its look, so Follow Host falls back to this device's own LUT there.",
+                    options: RelayViewerLookChoice.allCases.map(\.operatorLabel),
+                    value: model.relayViewerLook.operatorLabel
+                ) { label in
+                    if let choice = RelayViewerLookChoice(operatorLabel: label) {
+                        model.relayViewerLook = choice
+                    }
+                })
+            source.append(
+                .init(
+                    id: "picture.hostLook", title: "Broadcaster's Look",
+                    help:
+                        "The monitoring look the broadcasting device has on right now, as it shares it.",
+                    value: .reported(relayHostLookStatus)))
         }
         if !source.isEmpty {
             groups.append(.init(id: "picture.source", title: "Picture Source", properties: source))
@@ -1700,11 +1719,21 @@ struct OperatorSettingsPanel: View {
                 "Removes the feed incident and session reports stored on this phone.",
             legal: .z)
     }
+    /// The watched host's look as the Link tab reports it.
+    private var relayHostLookStatus: String {
+        if let revision = model.relayHostRevision, revision < MonitorRelayProtocol.lookRevision {
+            return "Not shared (older OpenZCine)"
+        }
+        guard let look = model.relayHostLook else { return "Waiting" }
+        guard let name = look.name else { return "Off" }
+        return MonitorRelayLookSharing.isUsable(look) ? name : "\(name) (can't show here)"
+    }
     private var lookLabel: String {
         switch model.effectiveLUTSelection {
         case nil: return LUTPickerAuto.noConversion
         case .builtIn(let look): return look.rawValue
         case .stored(_, let name): return (name as NSString).deletingPathExtension
+        case .sharedByHost(let name, _): return name
         }
     }
     static let reliabilityUnavailableHelp =
@@ -1999,6 +2028,7 @@ enum LUTPickerAuto {
             look =
                 category == .red
                 ? "RED \(RedPresetName.short(name))" : (name as NSString).deletingPathExtension
+        case .sharedByHost(let name, _): look = name
         }
         return "Follows the recording: \(look)"
     }
