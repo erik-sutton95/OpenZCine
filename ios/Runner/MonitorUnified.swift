@@ -868,7 +868,9 @@ private struct NikonCommandDashboard: View {
             portrait: layout.portrait,
             controlsEnabled: !model.interfaceLocked,
             onOpenControl: { request in
-                if let value = request.toggle {
+                if let slot = request.recordSlot {
+                    model.switchMovieRecordSlot(to: slot)
+                } else if let value = request.toggle {
                     model.applyPicker(request.picker, mode: request.mode, value: value)
                 } else {
                     model.showPicker(request.picker, mode: request.mode)

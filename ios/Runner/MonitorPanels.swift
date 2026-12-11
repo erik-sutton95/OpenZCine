@@ -28,6 +28,8 @@ struct NikonCommandRequest: Hashable {
     /// The value a tap writes straight away on a two-value tile (wind filter, attenuator); nil
     /// opens the picker. The camera's readback decides what the tile then shows.
     var toggle: String? = nil
+    /// A card slot cell: writes this video slot straight away instead of opening `picker`.
+    var recordSlot: Int? = nil
 }
 
 typealias NikonCommandTile = MonitorCommandTile<CommandTileKind, NikonCommandRequest>
@@ -182,8 +184,11 @@ extension NativeAppModel {
                 ]),
             // Grid reads the camera's framing-grid setting (GridDisplay 0xD16C), not the app's
             // overlay toggle. Assist, DISP and Guides have no camera connection point, so none.
+            // Then one cell per card: its free space, the video card marked.
             MonitorCommandSection(
-                title: "Monitor", cells: [NikonCommandTile(title: "Grid", value: commandGridLabel)]),
+                title: "Monitor",
+                cells: [NikonCommandTile(title: "Grid", value: commandGridLabel)]
+                    + commandCardSlotTiles),
         ] + commandTimecodeSections
     }
 
@@ -209,6 +214,31 @@ extension NativeAppModel {
                     tile("Origin", timecode.origin?.label, 3),
                 ])
         ]
+    }
+
+    /// One cell per inserted card in video: "Slot 1" with its free space, the card the body records
+    /// video to in amber. A tap on the other card writes that slot when the body allows a switch;
+    /// otherwise the cell says why it is read-only.
+    var commandCardSlotTiles: [NikonCommandTile] {
+        guard cameraPropertySnapshot.captureSelector != .photo else { return [] }
+        let slots = commandCardSlots
+        let target = slots.switchTarget(recording: isRecording, settable: true)
+        return slots.entries.map { entry in
+            let title = NikonCardSlots.label(slot: entry.slot)
+            if entry.slot == target {
+                return NikonCommandTile(
+                    title: title, value: entry.free,
+                    request: NikonCommandRequest(picker: .resolution, recordSlot: entry.slot))
+            }
+            return NikonCommandTile(
+                title: title, value: entry.free,
+                unavailableReason: entry.isActive
+                    ? "The camera records video to this card."
+                    : isRecording
+                        ? "Switch card slots while the camera is not recording."
+                        : "The camera has not said which card it records to.",
+                amber: entry.isActive)
+        }
     }
 
     var commandDashboardHealth: MonitorCommandHealth {

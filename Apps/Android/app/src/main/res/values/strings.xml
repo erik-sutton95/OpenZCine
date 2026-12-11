@@ -349,6 +349,9 @@
     <string name="command_reason_shutter_lock">This camera did not advertise its shutter lock control.</string>
     <string name="command_reason_wb_tint">Fine tune is unavailable for the active white-balance mode.</string>
     <string name="command_reason_grid_read_only">Camera Grid Display is read-only on Android.</string>
+    <string name="command_reason_slot_active">The camera records video to this card.</string>
+    <string name="command_reason_slot_recording">Switch card slots while the camera is not recording.</string>
+    <string name="command_reason_slot_unknown">The camera has not said which card it records to.</string>
     <string name="command_reason_tone">Tone follows the active recording codec.</string>
     <string name="command_reason_evr">Electronic VR is unavailable for this camera or active codec.</string>
     <string name="command_section_image">Image</string>
