@@ -370,6 +370,23 @@ class CommandMonitorTest {
     }
 
     @Test
+    fun `movie AF writes confirm against their own readback`() {
+        val snapshot =
+            CameraPropertySnapshot(
+                movieAfSpeed = "-2",
+                movieAfSpeedApply = "REC only",
+                movieAfTrackingSensitivity = "6",
+            )
+        assertTrue(cameraPropertyConfirmsSelection(snapshot, CameraControl.MOVIE_AF_SPEED, "-2"))
+        assertFalse(cameraPropertyConfirmsSelection(snapshot, CameraControl.MOVIE_AF_SPEED, "+2"))
+        assertTrue(cameraPropertyConfirmsSelection(snapshot, CameraControl.MOVIE_AF_SPEED_APPLY, "REC only"))
+        assertTrue(cameraPropertyConfirmsSelection(snapshot, CameraControl.MOVIE_AF_TRACKING_SENSITIVITY, "6"))
+        assertFalse(
+            cameraPropertyConfirmsSelection(CameraPropertySnapshot(), CameraControl.MOVIE_AF_SPEED, "0"),
+        )
+    }
+
+    @Test
     fun `white balance mode outranks retained Kelvin readback`() {
         val snapshot =
             CameraPropertySnapshot(

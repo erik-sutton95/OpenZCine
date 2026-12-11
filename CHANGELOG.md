@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added: movie AF speed, tracking and tap focus style
+
+- The FOCUS popup gains AF Speed (-5 slow to +5 fast, with a REC only switch) and Tracking (1 high
+  to 7 low) tabs on iOS and Android. Both gray out during a take, where the camera refuses them.
+- The AF Mode tab adds a Tap focus row: Auto follows the AF mode, Instant focuses at once on every
+  tap, Cinematic lets AF-C and AF-F rack to the point at the camera's AF speed. Not yet tested on
+  camera hardware (OpenCine #436).
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of

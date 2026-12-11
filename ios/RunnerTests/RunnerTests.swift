@@ -3306,6 +3306,47 @@ extension RunnerTests {
         XCTAssertTrue(CameraPicker.stillFocus.modes[1].options.contains("3D tracking"))
     }
 
+    /// The FOCUS popup carries the body's AF speed and tracking (#436): the tabs centre on the
+    /// body's readback, a pick lands in the snapshot at once, and both lock during a take, where
+    /// the body refuses them. AF mode stays writable then.
+    @MainActor
+    func testFocusPopupOffersAFSpeedAndTrackingLockedDuringATake() {
+        let model = NativeAppModel()
+        model.isDemoSession = true
+        XCTAssertEqual(
+            Array(model.pickerModes(for: .focus).map(\.title).suffix(2)), ["AF Speed", "Tracking"])
+        model.applyCameraRead(.movieAFSpeed, Data([0xFE]))
+        XCTAssertEqual(model.pickerModeValue(.focus, mode: 3), "-2")
+        XCTAssertEqual(model.pickerModeValue(.focus, mode: 4), "4", "the body's default until read")
+        XCTAssertFalse(model.pickerModeDisabled(.focus, mode: 3))
+
+        model.applyPicker(.focus, mode: 3, value: "+4")
+        model.applyPicker(.focus, mode: 4, value: "2")
+        XCTAssertEqual(model.cameraPropertySnapshot.movieAutofocus.speed, "+4")
+        XCTAssertEqual(model.cameraPropertySnapshot.movieAutofocus.trackingSensitivity, "2")
+
+        model.isRecording = true
+        XCTAssertTrue(model.pickerModeDisabled(.focus, mode: 3))
+        XCTAssertTrue(model.pickerModeDisabled(.focus, mode: 4))
+        XCTAssertFalse(model.pickerModeDisabled(.focus, mode: 0))
+        model.applyPicker(.focus, mode: 3, value: "-5")
+        model.applyMovieAutofocus(.movieAFSpeedApply, value: "REC only")
+        XCTAssertEqual(model.cameraPropertySnapshot.movieAutofocus.speed, "+4")
+        XCTAssertNil(model.cameraPropertySnapshot.movieAutofocus.applyWhen)
+    }
+
+    /// The touch focus style is an app setting: it persists, and a missing choice is Auto.
+    @MainActor
+    func testTouchFocusStylePersistsAndDefaultsToAuto() {
+        let key = "touchFocusStyle"
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        UserDefaults.standard.removeObject(forKey: key)
+        XCTAssertEqual(NativeAppModel().touchFocusStyle, .auto)
+        NativeAppModel().touchFocusStyle = .cinematic
+        XCTAssertEqual(NativeAppModel().touchFocusStyle, .cinematic)
+    }
+
     // MARK: - Controls that must be able to act
 
     /// The photography strip's WB tile reads the STILLS white balance. `WhiteBalance` (0x5005) and

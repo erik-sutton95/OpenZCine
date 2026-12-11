@@ -495,6 +495,9 @@ internal fun MonitorScreen(
         recordingState == CameraRecordingState.STARTING ||
             recordingState == CameraRecordingState.RECORDING
     val previewPolicyRecording = previewPolicyRecordingActive(recordingState)
+    // The operator's tap focus style rides every changeAfArea the session sends (#436).
+    val touchFocusStyle = operatorSettings.touchFocusStyle
+    LaunchedEffect(session, touchFocusStyle) { session.setTouchFocusStyle(touchFocusStyle) }
     // The Android shell stores operator intent only. Swift resolves that
     // intent against the portable stream/thermal policy, then the active
     // source restarts just its preview pump when the approved request moves.
@@ -658,6 +661,9 @@ internal fun MonitorScreen(
             effectiveShutterLocked,
             cameraProperties.isoAuto,
             cameraProperties.exposureMode,
+            cameraProperties.movieAfSpeed,
+            cameraProperties.movieAfTrackingSensitivity,
+            recording,
             relayedState,
         ) {
             monitorCaptureSettings(
@@ -666,6 +672,12 @@ internal fun MonitorScreen(
                 shutterLockedOnCamera = effectiveShutterLocked,
                 isoAuto = cameraProperties.isoAuto,
                 exposureMode = cameraProperties.exposureMode,
+                movieAutofocus =
+                    MovieAutofocusTabs(
+                        speed = cameraProperties.movieAfSpeed,
+                        trackingSensitivity = cameraProperties.movieAfTrackingSensitivity,
+                        recording = recording,
+                    ),
             ).let { settings ->
                 // A watcher's strip shows the broadcaster's values (iOS `applyRelayState`);
                 // no local session ever fills these cells.
@@ -2488,6 +2500,9 @@ internal fun MonitorScreen(
                                     CameraControl.STILL_RAW_COMPRESSION),
                             mfScrubEnabled = operatorSettings.mfDriveScrubEnabled.value,
                             onToggleMfScrub = { operatorSettings.mfDriveScrubEnabled.toggle() },
+                            afSpeedApply = cameraProperties.movieAfSpeedApply,
+                            touchFocusStyle = operatorSettings.touchFocusStyle,
+                            onTouchFocusStyle = { operatorSettings.touchFocusStyle = it },
                             codecColor = if (isPhotographyMode) null else codecColor,
                         )
                         }

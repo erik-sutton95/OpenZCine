@@ -993,6 +993,9 @@ internal fun cameraPropertyConfirmsSelection(
         CameraControl.STILL_USER_MODE_PROGRAM -> snapshot.userModeProgram == label
         CameraControl.STILL_PICTURE_CONTROL -> snapshot.pictureControl == label
         CameraControl.MOVIE_TONE -> snapshot.movieTone == label
+        CameraControl.MOVIE_AF_SPEED -> snapshot.movieAfSpeed == label
+        CameraControl.MOVIE_AF_SPEED_APPLY -> snapshot.movieAfSpeedApply == label
+        CameraControl.MOVIE_AF_TRACKING_SENSITIVITY -> snapshot.movieAfTrackingSensitivity == label
     }
 
 /* Every label below is accepted by `PTPCameraPropertyWrite` in the shared Swift core. */

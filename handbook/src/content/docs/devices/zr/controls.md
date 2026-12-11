@@ -1,6 +1,6 @@
 ---
 title: ZR focus drive and capture controls
-description: AF area moves, AF and MF drives, the focus dial, tracking release, stabilization and still release on the Nikon ZR.
+description: AF area moves, tap focus styles, movie AF speed, AF and MF drives, the focus dial, tracking release, stabilization and still release on the Nikon ZR.
 ---
 
 Part of the [Nikon ZR reference](../).
@@ -28,6 +28,34 @@ depends on the mode:
 An unknown mode keeps the earlier photo-only behavior. Each chrome reads and
 drives only its own focus mode: a stills-side focus event must not repaint the
 movie FOCUS readout or trigger an AF-S drive against a body in AF-C.
+
+The table is the **Auto** tap focus style, the default. The FOCUS popup's AF
+Mode tab offers two more, stored on the phone and never written to the body:
+
+| Style | After the area move |
+| --- | --- |
+| Auto | The table above |
+| Instant | `AfDrive` once in every AF mode, like a half-press |
+| Cinematic | Video AF-C and AF-F never drive, so the body racks to the point at its movie AF speed; AF-S still drives once |
+
+MF never drives in any style.
+
+## Movie AF speed and tracking
+
+Three custom-setting properties shape how continuous AF moves in video. The
+Nikon MTP spec gives every Z body the same codes, types and ranges, so the app
+offers fixed ladders instead of reading a descriptor:
+
+| Property | Type | Values | App |
+| --- | --- | --- | --- |
+| `MovieAfSpeed` `0xD17C` | INT8 | `-5` slow to `+5` fast, default `0` | FOCUS popup, AF Speed tab |
+| `MovieAfSpeedWhenToApply` `0xD17D` | UINT8 | `0` always, `1` only while recording | REC only switch under AF Speed |
+| `MovieAfTrackingSensitivity` `0xD17E` | UINT8 | `1` high to `7` low, default `4` | FOCUS popup, Tracking tab |
+
+The body refuses all three during video recording, so both tabs gray out for
+the take. It also refuses them in product review mode, which the app does not
+read; a refused write shows a notice and the readback stays. A body that does
+not answer one of them leaves its tab on the spec default.
 
 ## AF and MF drives
 

@@ -418,6 +418,19 @@ enum PreferencesStore {
         UserDefaults.standard.set(enabled, forKey: mfScrubEnabledKey)
     }
 
+    private static let touchFocusStyleKey = "touchFocusStyle"
+
+    /// What a tap on the picture does besides moving the AF point (FOCUS popup, AF Mode tab).
+    /// No stored choice is Auto, the mode-following rule taps used before the setting existed.
+    static func loadTouchFocusStyle() -> NikonTouchFocusStyle {
+        UserDefaults.standard.string(forKey: touchFocusStyleKey)
+            .flatMap(NikonTouchFocusStyle.init(label:)) ?? .auto
+    }
+
+    static func saveTouchFocusStyle(_ style: NikonTouchFocusStyle) {
+        UserDefaults.standard.set(style.label, forKey: touchFocusStyleKey)
+    }
+
     static func loadMediaThumbnailSize() -> MonitorThumbnailSize {
         guard let raw = UserDefaults.standard.string(forKey: mediaThumbnailSizeKey),
             let size = MonitorThumbnailSize(rawValue: raw)
@@ -8918,7 +8931,7 @@ final class NativeAppModel {
                     selector: cameraPropertySnapshot.captureSelector)
                 if StillCapturePolicy.focusPointNeedsAutofocusDrive(
                     focusMode: cameraPropertySnapshot.activeFocusMode(photography: photography),
-                    photography: photography)
+                    photography: photography, style: touchFocusStyle)
                 {
                     if let admission = point.admission {
                         try await session.afDrive(admission: admission)
@@ -9599,6 +9612,13 @@ final class NativeAppModel {
                 connectionMessage = focusModeWriteMessage(
                     requested: pending.value,
                     reported: cameraPropertySnapshot.focusMode)
+            } else if pending.write.property == .movieAFSpeed {
+                connectionMessage = "AF speed set to \(pending.value)."
+            } else if pending.write.property == .movieAFSpeedWhenToApply {
+                let when = pending.value == "Always" ? "always" : "only while recording"
+                connectionMessage = "AF speed applies \(when)."
+            } else if pending.write.property == .movieAFTrackingSensitivity {
+                connectionMessage = "AF tracking sensitivity set to \(pending.value)."
             } else {
                 connectionMessage = "\(pending.picker.title) set to \(pending.value)."
             }
@@ -9687,6 +9707,16 @@ final class NativeAppModel {
                     isShutterModeWrite
                         ? "Shutter angle/speed mode change was rejected by the camera."
                         : "ISO base circuit change was rejected by the camera.")
+            } else if NikonMovieAutofocus.properties.contains(pending.write.property) {
+                // A refused AF speed or tracking write is a camera state (a take, product review
+                // mode), not a control lock: say so and keep the FOCUS picker usable.
+                if let actual = try? await session.readCameraProperty(pending.write.property) {
+                    guard cameraSession === session, connectionGeneration == sourceGeneration else {
+                        return true
+                    }
+                    applyCameraRead(pending.write.property, actual)
+                }
+                showMonitorNotice(NikonMovieAutofocus.refusedMessage)
             } else {
                 lockedControls.insert(pending.picker)
                 if let actual = try? await session.readCameraProperty(pending.write.property) {
@@ -10926,6 +10956,10 @@ final class NativeAppModel {
     /// on the camera itself flows straight into which tabs are live — the camera stays ground
     /// truth.
     func pickerModeDisabled(_ picker: CameraPicker, mode: Int) -> Bool {
+        if picker == .focus, mode >= 3 {
+            // The body refuses AF speed and tracking writes during a take.
+            return !NikonMovieAutofocus.isWritable(isRecording: isRecording)
+        }
         if picker == .stillISO {
             // Mode-aware: the full-auto programs own sensitivity — Manual grays out there.
             return mode == 1 && !stillAllowsManualISO
@@ -11334,6 +11368,12 @@ final class NativeAppModel {
     /// the FOCUS popup, in video and photo mode alike.
     var mfDriveScrubEnabled: Bool = PreferencesStore.loadMFScrubEnabled() {
         didSet { PreferencesStore.saveMFScrubEnabled(mfDriveScrubEnabled) }
+    }
+
+    /// Touch focus style (persisted, default Auto): Instant half-presses on every tap, Cinematic
+    /// lets the body's continuous AF rack to the point at its AF speed. Read at each tap.
+    var touchFocusStyle: NikonTouchFocusStyle = PreferencesStore.loadTouchFocusStyle() {
+        didSet { PreferencesStore.saveTouchFocusStyle(touchFocusStyle) }
     }
 
     /// The live-view focus scrub drives the lens focus-by-wire motor with a remote drive. The
@@ -12689,6 +12729,9 @@ final class NativeAppModel {
             switch mode {
             case 1: return focusArea
             case 2: return focusSubject
+            case 3: return cameraPropertySnapshot.movieAutofocus.speed ?? modes[3].base
+            case 4:
+                return cameraPropertySnapshot.movieAutofocus.trackingSensitivity ?? modes[4].base
             default: return cameraValue(for: picker)
             }
         }
@@ -12833,6 +12876,10 @@ final class NativeAppModel {
         case 2:
             focusSubject = value
             applyFocusControl(.focusSubject, value: value)
+        case 3:
+            applyMovieAutofocus(.movieAFSpeed, value: value)
+        case 4:
+            applyMovieAutofocus(.movieAFTrackingSensitivity, value: value)
         default:
             // AF mode also drives the bar's FOCUS readout.
             if isDemoSession {
@@ -12857,6 +12904,28 @@ final class NativeAppModel {
             publishCameraDisplayState()
             syncFocusFromSnapshot()
         }
+        enqueueCameraWrite(PendingCameraWrite(picker: .focus, value: value, write: write))
+        connectionMessage =
+            isMonitorPresented
+            ? "Queued FOCUS \(value) for the next live-view safe point."
+            : "Queued FOCUS \(value)."
+        drainPendingWritesIfIdle()
+    }
+
+    /// Queues a movie AF speed, when-to-apply or tracking sensitivity write with an optimistic
+    /// snapshot update. Refused during a take, where the body denies all three.
+    func applyMovieAutofocus(_ control: PTPCameraControl, value: String) {
+        guard NikonMovieAutofocus.isWritable(isRecording: isRecording) else {
+            showMonitorNotice(NikonMovieAutofocus.lockedReason(isRecording: true) ?? "")
+            return
+        }
+        guard let write = PTPCameraPropertyWrite.request(control: control, label: value) else {
+            connectionMessage = "FOCUS value \(value) could not be encoded."
+            return
+        }
+        cameraPropertySnapshot = cameraPropertySnapshot.applying(
+            property: write.property, data: write.data)
+        guard !isDemoSession else { return }
         enqueueCameraWrite(PendingCameraWrite(picker: .focus, value: value, write: write))
         connectionMessage =
             isMonitorPresented
@@ -14660,6 +14729,14 @@ enum CameraPicker: String, CaseIterable, Identifiable {
                 PickerMode(
                     title: "Subject", options: FocusPickerPolicy.subjectOptions,
                     base: FocusPickerPolicy.subjectBase),
+                // The body's own AF speed and tracking (custom settings), fixed on every Z body.
+                PickerMode(
+                    title: "AF Speed", detail: "-5 slow · +5 fast",
+                    options: NikonMovieAutofocus.speedOptions, base: NikonMovieAutofocus.speedBase),
+                PickerMode(
+                    title: "Tracking", detail: "1 high · 7 low",
+                    options: NikonMovieAutofocus.trackingSensitivityOptions,
+                    base: NikonMovieAutofocus.trackingSensitivityBase),
             ]
         case .audio:
             // Five independent camera audio settings chosen by tab (ZR video-menu sound settings).
