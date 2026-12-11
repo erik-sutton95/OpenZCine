@@ -4,6 +4,7 @@ New and changed
 - Multiview: watch, set and record up to four Z bodies on one screen. Tap the grid icon in Your cameras. Not yet tested on camera hardware.
 - Camera presets in Settings > Controls save and recall exposure and white balance. GUIDES add Action safe and Title safe, and the monitor lock also holds the screen rotation.
 - False colour and zebra now take turns. The midtone zebra can stripe the recording's 18% grey (Mid grey) instead of a level, and LIGHTS can show the lamps, the posts or both.
+- Scopes: the histogram shades safe crush, mid grey and safe clip, every scope menu has Opacity (100% to 35%), and a scope resizes by pinch and returns to its size on a double-tap.
 
 Fixes
 

@@ -672,7 +672,8 @@ struct DrumSideAdjustButton: View {
                 }),
             guides: options.guides, title: { $0.rawValue },
             brightnessHelp: "Raise trace intensity when the preview is dark or low contrast.",
-            compact: compact, modeFeedback: selectionFeedback, guideFeedback: selectionFeedback)
+            compact: compact, modeFeedback: selectionFeedback, guideFeedback: selectionFeedback,
+            opacity: scopeOpacity)
     }
 
     var parade: MonitorScopeTraceMenu<MonitorParadeMode> {
@@ -686,7 +687,8 @@ struct DrumSideAdjustButton: View {
                 }),
             guides: options.guides, title: { $0.rawValue },
             brightnessHelp: "Raise trace intensity for the separated channel lanes.",
-            compact: compact, modeFeedback: selectionFeedback, guideFeedback: selectionFeedback)
+            compact: compact, modeFeedback: selectionFeedback, guideFeedback: selectionFeedback,
+            opacity: scopeOpacity)
     }
 
     var vectorscope: MonitorVectorscopeMenu {
@@ -702,11 +704,22 @@ struct DrumSideAdjustButton: View {
             zoomHelp:
                 "Magnifies only the chroma trace; the graticule stays at unity. The vectorscope reads the camera signal through the built-in display tone map, whatever LUT is on.",
             brightnessHelp: "Raise trace intensity when the chroma plot is hard to read.",
-            compact: compact, zoomFeedback: selectionFeedback)
+            compact: compact, zoomFeedback: selectionFeedback, opacity: scopeOpacity)
     }
 
     private var compensation: Binding<MonitorCrushClipCompensation> {
         model.assist.binding(\.crushClipCompensation)
+    }
+
+    /// The plate opacity WAVE, PARADE, HISTO and VECTOR share (#469).
+    private var scopeOpacity: Binding<MonitorScopeOpacity> {
+        Binding(
+            get: { model.assist.scopeOpacity },
+            set: { opacity in
+                guard opacity != model.assist.scopeOpacity else { return }
+                selectionFeedback()
+                model.assist.setScopeOpacity(opacity)
+            })
     }
 
     var histogram: MonitorHistogramMenu {
@@ -716,7 +729,8 @@ struct DrumSideAdjustButton: View {
             trafficHelp: "Show small RGB edge blocks for crushed and clipped channels.",
             compensationHelp:
                 "Stops of crush/clip tolerance before a traffic light glows. Shared with the goal-post meter.",
-            compact: compact, trafficFeedback: selectionFeedback)
+            compact: compact, trafficFeedback: selectionFeedback,
+            guides: model.scopePanels.histogram.optionsBinding.guides, opacity: scopeOpacity)
     }
 
     var trafficLights: MonitorCrushClipMenu {
