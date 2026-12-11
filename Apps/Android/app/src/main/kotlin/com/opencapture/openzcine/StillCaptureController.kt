@@ -34,6 +34,17 @@ internal class StillCaptureController(
     val isCapturing: StateFlow<Boolean> = _isCapturing
 
     private val openShutter = AtomicBoolean(false)
+
+    private val _openShutterSince = MutableStateFlow<Long?>(null)
+
+    /**
+     * When the open Bulb or Time exposure began (monotonic milliseconds), for the monitor's
+     * elapsed clock (#459); null while no exposure holds the shutter open.
+     */
+    val openShutterSince: StateFlow<Long?> = _openShutterSince
+
+    /** The body's shutter speed in seconds, so a long exposure is not timed out (#459). */
+    var cameraExposureSeconds: () -> Double? = { null }
     @Volatile private var hold: StillShutterHold? = null
     private var runJob: Job? = null
 
@@ -134,13 +145,16 @@ internal class StillCaptureController(
                         openShutter.set(false)
                         val elapsedMillis = (System.nanoTime() - startedAt) / 1_000_000
                         // Self-timer waits and bursts run long; only give up
-                        // well past anything a working release should need.
-                        if (elapsedMillis > releaseTimeoutMillis) break
+                        // well past anything a working release should need, a
+                        // long exposure's own time included (#459).
+                        val exposureMillis = ((cameraExposureSeconds() ?: 0.0) * 1000).toLong()
+                        if (elapsedMillis > releaseTimeoutMillis + exposureMillis) break
                     }
                     StillReleasePoll.OPEN_SHUTTER -> {
                         // Bulb/time holds the shutter open — no timeout; the
                         // next press terminates.
                         openShutter.set(true)
+                        if (_openShutterSince.value == null) _openShutterSince.value = startedAt / 1_000_000
                     }
                     StillReleasePoll.FAILED -> {
                         // A refused/failed release surfaces (iOS "Still
@@ -171,6 +185,7 @@ internal class StillCaptureController(
         } finally {
             if (bracketOpen) runCatching { session.setStillBurstBracket(false) }
             openShutter.set(false)
+            _openShutterSince.value = null
             press.fingerUp()
             if (hold === press) hold = null
             runCatching { onReleaseEnded?.invoke() }

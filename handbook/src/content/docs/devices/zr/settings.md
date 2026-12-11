@@ -154,6 +154,33 @@ offsets 824 to 827, peak-hold then current, left and right, each `0` to `14`
 (`0` is silence). The apps draw these as VU meters. The mapping of segments to
 dBFS (segment 14 at 0 dBFS, evenly spaced in dB) is `[ZR · verify-on-HW]`.
 
+## Timecode
+
+The command monitor (DISP 3) shows a Timecode section once the body reports
+recording timecode; a body without these properties (the Z50) never shows it.
+Each tile opens its tab of the Timecode popup. Source: Nikon MTP spec (ZR, Z9,
+Z8, Z6III, Zf), the video recording menu's Time codes.
+
+| Property | Values | Notes |
+| --- | --- | --- |
+| `RecordTimeCodes` `0xD1FB` | `0` Off, `1` On, `2` On + HDMI | Default Off |
+| `CountUpMethod` `0xD1FC` | `0` Rec Run, `1` Free Run | Default Rec Run |
+| `DropFrame` `0xD1FE` | `0` Off, `1` On | Default On; the live-view header has no drop-frame flag |
+| `TimeCodeOrigin` `0xD1FD` | AUINT8: mode, hour, minute, second, frame | Mode `0` reset, `1` manual, `2` current time (default) |
+
+The body refuses all four during a take, and the last three while Rec TC is
+Off, so the app greys those tabs with the reason instead of sending a write.
+The origin reads back as `00:00:00:00` (reset), `HH:MM:SS:FF` (manual) or
+Current time; the time fields are undefined unless the mode is manual. The
+manual frame range follows the frame rate: 0 to 23 at 24p, 0 to 24 at 25, 50,
+100 and 200p, 0 to 29 at 30, 60, 120 and 240p.
+
+**Reset TC** under the Origin tab writes the origin with mode `0`. It is sent
+even when the origin already reads `00:00:00:00`, because the count has moved
+on since. A refused write (the clock is not set, an ATOMOS AirGlu BT is
+connected) shows a notice and leaves the tab usable. `[verify-on-HW]`: when a
+manual origin takes effect under Free Run.
+
 ## Tone curves for assists
 
 False color, waveform, parade, histogram and Traffic Lights read the live

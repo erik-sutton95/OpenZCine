@@ -32,6 +32,35 @@ class MediaDeletionTest {
     }
 
     @Test
+    fun `confirmation counts captures and files before an irreversible delete`() {
+        val jpeg = still(handle = 1, filename = "DSC_0001.JPG")
+        val raw = still(handle = 2, filename = "DSC_0001.NEF")
+        val backupJpeg = still(handle = 21, filename = "DSC_0001.JPG", storageId = 2)
+        val backupRaw = still(handle = 22, filename = "DSC_0001.NEF", storageId = 2)
+        val proxy = still(handle = 5, filename = "A001_0001.MP4", captureDate = "20260714T111000")
+        val master = still(handle = 6, filename = "A001_0001.R3D", captureDate = "20260714T111000")
+        val movie = still(handle = 7, filename = "C0001.MOV", captureDate = "20260714T112000")
+        val catalog = listOf(jpeg, raw, backupJpeg, backupRaw, proxy, master, movie)
+        assertTrue(
+            deleteConfirmationMessage(catalog, listOf(jpeg, proxy, movie), oneBucket)
+                .startsWith("Delete 3 captures (7 files) from the camera card?"),
+        )
+        assertTrue(
+            deleteConfirmationMessage(catalog, listOf(jpeg, raw), oneBucket)
+                .startsWith("Delete 1 capture (4 files) from the camera card?"),
+        )
+        assertTrue(
+            deleteConfirmationMessage(catalog, listOf(jpeg), oneBucket)
+                .startsWith("Delete this photo (4 files) from the camera card?"),
+        )
+        assertTrue(
+            deleteConfirmationMessage(catalog, listOf(proxy), oneBucket)
+                .startsWith("Delete A001_0001.MP4 (2 files) from the camera card?"),
+        )
+        assertEquals("Delete C0001.MOV from the camera card?", deleteConfirmationMessage(catalog, listOf(movie), oneBucket))
+    }
+
+    @Test
     fun `rating write result decodes confirmed stars, coded refusals, and no-code failures`() {
         assertEquals(RatingWriteResult.Confirmed(3), ratingWriteResult(3))
         assertEquals(RatingWriteResult.Confirmed(0), ratingWriteResult(0))
@@ -43,9 +72,13 @@ class MediaDeletionTest {
 
     @Test
     fun `rating refusal message carries the response code so the report self-diagnoses`() {
-        val accessDenied = ratingRefusalMessage(0x2013)
+        val accessDenied = ratingRefusalMessage(0x200F)
         assertTrue(accessDenied.contains("Access Denied"))
-        assertTrue(accessDenied.contains("0x2013"))
+        assertTrue(accessDenied.contains("0x200F"))
+        // 0x2013 is Store_Not_Available in the Nikon MTP spec, not Access Denied.
+        val noCard = ratingRefusalMessage(0x2013)
+        assertTrue(noCard.contains("card not available"))
+        assertTrue(!noCard.contains("Access Denied"))
         assertTrue(ratingRefusalMessage(0x2005).contains("0x2005"))
         // No code reported → a distinct, code-free line (not a bogus 0x0000).
         assertTrue(ratingRefusalMessage(0).contains("didn't respond"))

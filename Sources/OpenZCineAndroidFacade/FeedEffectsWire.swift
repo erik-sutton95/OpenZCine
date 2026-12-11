@@ -43,16 +43,22 @@ public enum FeedEffectsWire {
     }
 
     /// Signal-curve ordinals, mirroring the Kotlin constants:
-    /// 0 = RED Log3G10, 1 = Nikon N-Log, 2 = sRGB, 3 = HLG (stills previews).
+    /// 0 = RED Log3G10, 1 = Nikon N-Log, 2 = sRGB, 3 = HLG (stills previews and HLG movies),
+    /// 4 = Rec.709 (SDR movies).
     static func curve(_ ordinal: Int) -> ExposureToneCurve? {
         switch ordinal {
         case 0: .redLog3G10
         case 1: .nikonNLog
         case 2: .srgb
         case 3: .hlg
+        case 4: .rec709
         default: nil
         }
     }
+
+    /// Added to a curve ordinal when false colour reads through the built-in look (Kotlin
+    /// `ExposureCurveOrdinals.READ_THROUGH_LOOK_OFFSET`). Above every curve ordinal.
+    static let readThroughLookOffset = 8
 
     /// Stable ordinal returned to Android after the shared core selected the
     /// active camera signal curve.
@@ -62,13 +68,14 @@ public enum FeedEffectsWire {
         case .nikonNLog: 1
         case .srgb: 2
         case .hlg: 3
+        case .rec709: 4
         }
     }
 
-    /// Resolves one camera-aware exposure mapping. A missing codec deliberately
-    /// retains Android's previous Log3G10 fallback instead of treating absence
-    /// as a positive N-Log report. Once a codec arrives, `ExposureSignalMapping`
-    /// owns the R3D/N-Log and ISO-dependent warning policy.
+    /// Resolves one camera-aware exposure mapping through the same core rule as iOS
+    /// (`ExposureSignalMapping.camera`): the movie tone the body reports for the active codec
+    /// (`movieTone`, a `NikonMovieTone` label) selects the curve, and with no tone and no
+    /// telling codec both platforms fall back to N-Log.
     ///
     /// A non-nil `stillsToneMode` wins outright: the photography live view is a
     /// display-referred stills preview, so the assists anchor on the stills
@@ -76,17 +83,16 @@ public enum FeedEffectsWire {
     /// codec's log curve. Empty means "photo selector active, tone unreported"
     /// and resolves to the sRGB default like iOS's `.stills(toneMode: nil)`.
     static func cameraMapping(
-        codec: String?, iso: Int64, baseISO: String?, stillsToneMode: String? = nil
+        codec: String?, movieTone: String? = nil, iso: Int64, baseISO: String?,
+        stillsToneMode: String? = nil
     ) -> ExposureSignalMapping {
         if let stillsToneMode {
             return .stills(toneMode: stillsToneMode.isEmpty ? nil : stillsToneMode)
         }
         let normalizedCodec = codec?.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let normalizedCodec, !normalizedCodec.isEmpty else {
-            return ExposureSignalMapping(curve: .redLog3G10)
-        }
         return ExposureSignalMapping.camera(
-            codec: normalizedCodec,
+            codec: normalizedCodec?.isEmpty == false ? normalizedCodec : nil,
+            movieTone: movieTone.flatMap(NikonMovieTone.init(rawValue:)),
             iso: UInt32(exactly: iso),
             baseISO: baseISO)
     }
@@ -96,10 +102,12 @@ public enum FeedEffectsWire {
     /// clipNative]`. Every value is resolved in Swift; Kotlin never infers a
     /// tone curve or a camera clip endpoint.
     public static func cameraMappingPayload(
-        codec: String?, iso: Int64, baseISO: String?, stillsToneMode: String? = nil
+        codec: String?, movieTone: String? = nil, iso: Int64, baseISO: String?,
+        stillsToneMode: String? = nil
     ) -> [Float] {
         let mapping = cameraMapping(
-            codec: codec, iso: iso, baseISO: baseISO, stillsToneMode: stillsToneMode)
+            codec: codec, movieTone: movieTone, iso: iso, baseISO: baseISO,
+            stillsToneMode: stillsToneMode)
         return [
             Float(curveOrdinal(mapping.curve)),
             Float(mapping.blackNative),
@@ -115,11 +123,13 @@ public enum FeedEffectsWire {
     /// camera's clip and code 255 (#393: N-Log white is code 234, the camera's
     /// own zebra can be 245). IRE stays the 0…100 black-to-white scale.
     public static func zebraEditorValue(
-        codec: String?, iso: Int64, baseISO: String?, stillsToneMode: String? = nil,
-        unitOrdinal: Int, monitorPercent: Double, highlight: Bool = false
+        codec: String?, movieTone: String? = nil, iso: Int64, baseISO: String?,
+        stillsToneMode: String? = nil, unitOrdinal: Int, monitorPercent: Double,
+        highlight: Bool = false
     ) -> Float? {
         let mapping = cameraMapping(
-            codec: codec, iso: iso, baseISO: baseISO, stillsToneMode: stillsToneMode)
+            codec: codec, movieTone: movieTone, iso: iso, baseISO: baseISO,
+            stillsToneMode: stillsToneMode)
         let clamped = min(max(monitorPercent, 0), 100)
         switch unitOrdinal {
         case 0 where highlight:
@@ -136,11 +146,12 @@ public enum FeedEffectsWire {
     /// This keeps unit conversion at the Swift mapping seam rather than in the
     /// Android preference or Compose layers.
     public static func zebraMonitorPercent(
-        codec: String?, iso: Int64, baseISO: String?, stillsToneMode: String? = nil,
-        unitOrdinal: Int, value: Double, highlight: Bool = false
+        codec: String?, movieTone: String? = nil, iso: Int64, baseISO: String?,
+        stillsToneMode: String? = nil, unitOrdinal: Int, value: Double, highlight: Bool = false
     ) -> Float? {
         let mapping = cameraMapping(
-            codec: codec, iso: iso, baseISO: baseISO, stillsToneMode: stillsToneMode)
+            codec: codec, movieTone: movieTone, iso: iso, baseISO: baseISO,
+            stillsToneMode: stillsToneMode)
         switch unitOrdinal {
         case 0 where highlight: return Float(mapping.highlightMonitorPercent(signalNative: value))
         case 0: return Float(mapping.monitorPercent(signalNative: value))
@@ -174,8 +185,9 @@ public enum FeedEffectsWire {
     }
 
     /// Limits false-colour paint cube. It is composited over the selected LUT
-    /// (or the untouched source) with the sibling weight cube. Add `4` to the
-    /// curve ordinal for 709; the underlying source curve ordinal remains `0...3`.
+    /// (or the untouched source) with the sibling weight cube. Add
+    /// ``readThroughLookOffset`` to the curve ordinal for 709; the underlying source
+    /// curve ordinal remains `0...4`.
     public static func bakedFalseColorLimitsPaint(
         curveOrdinal: Int, clipNative: Double
     ) -> [UInt8]? {
@@ -394,8 +406,9 @@ public enum FeedEffectsWire {
     /// compare it directly and hold no mode policy of their own. `peakingSensitivityPercent` is
     /// the operator's 0 to 100% (`MonitorPeakingSensitivityScale`); a value outside it is refused.
     public static func renderConfiguration(
-        codec: String?, iso: Int64, baseISO: String?, stillsToneMode: String? = nil,
-        peakingSensitivityPercent: Int, peakingColorOrdinal: Int, highlightEnabled: Bool,
+        codec: String?, movieTone: String? = nil, iso: Int64, baseISO: String?,
+        stillsToneMode: String? = nil, peakingSensitivityPercent: Int, peakingColorOrdinal: Int,
+        highlightEnabled: Bool,
         highlightIRE: Double, highlightColorOrdinal: Int, midtoneEnabled: Bool,
         midtoneIRE: Double, midtoneColorOrdinal: Int
     ) -> [Float]? {
@@ -405,7 +418,8 @@ public enum FeedEffectsWire {
             let midtoneColor = zebraColor(midtoneColorOrdinal)
         else { return nil }
         let mapping = cameraMapping(
-            codec: codec, iso: iso, baseISO: baseISO, stillsToneMode: stillsToneMode)
+            codec: codec, movieTone: movieTone, iso: iso, baseISO: baseISO,
+            stillsToneMode: stillsToneMode)
         let highlightCode =
             mapping.highlightSignalNative(monitorPercent: highlightIRE) / 255
         let midtoneCode = mapping.signalNative(monitorPercent: min(max(midtoneIRE, 0), 100)) / 255
@@ -477,8 +491,8 @@ public enum FeedEffectsWire {
     private static func falseColorCurveSelection(_ ordinal: Int)
         -> (ordinal: Int, read709: Bool)?
     {
-        guard (0...7).contains(ordinal) else { return nil }
-        return (ordinal % 4, ordinal >= 4)
+        guard (0..<(2 * readThroughLookOffset)).contains(ordinal) else { return nil }
+        return (ordinal % readThroughLookOffset, ordinal >= readThroughLookOffset)
     }
 
     private static func peakingColor(_ ordinal: Int) -> Peaking.Color? {

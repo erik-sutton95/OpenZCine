@@ -89,26 +89,33 @@ internal fun nikonAssistSection(
             MonitorWaveformMode.entries, state.waveMode, { state.setWaveform(mode = it); onInteraction() }, { it.label },
             state.waveBrightness, { state.setWaveform(brightness = it); onInteraction() }, state.waveGuides,
             { state.setWaveform(guides = it); onInteraction() },
-            reset = { state.resetSettings(tool); onInteraction() })
+            reset = { state.resetSettings(tool); onInteraction() },
+            opacity = state.scopeOpacity, onOpacity = { state.updateScopeOpacity(it); onInteraction() })
         MonitorAssistTool.PARADE -> MonitorAssistSettingsSection.Trace.parade(
             MonitorParadeMode.entries, state.paradeMode, { state.setParade(mode = it); onInteraction() }, { it.label },
             state.paradeBrightness, { state.setParade(brightness = it); onInteraction() }, state.paradeGuides,
             { state.setParade(guides = it); onInteraction() },
-            reset = { state.resetSettings(tool); onInteraction() })
+            reset = { state.resetSettings(tool); onInteraction() },
+            opacity = state.scopeOpacity, onOpacity = { state.updateScopeOpacity(it); onInteraction() })
         MonitorAssistTool.HISTO -> MonitorAssistSettingsSection.Histogram(
             state.histoTrafficLights, { state.setHistogram(traffic = !state.histoTrafficLights); onInteraction() },
             state.crushClipCompensation, { state.setHistogram(compensation = it); onInteraction() },
             "Show small RGB edge blocks for crushed and clipped channels.",
             "Stops of crush/clip tolerance before a traffic light glows. Shared with the goal-post meter.",
-            reset = { state.resetSettings(tool); onInteraction() })
+            reset = { state.resetSettings(tool); onInteraction() },
+            guides = state.histoGuides, onGuides = { state.setHistogram(guides = it); onInteraction() },
+            opacity = state.scopeOpacity, onOpacity = { state.updateScopeOpacity(it); onInteraction() })
         MonitorAssistTool.VECTOR -> MonitorAssistSettingsSection.Vectorscope(
             state.vectorZoom, { state.setVectorscope(zoom = it); onInteraction() },
             state.vectorBrightness, { state.setVectorscope(brightness = it); onInteraction() },
-            reset = { state.resetSettings(tool); onInteraction() })
+            reset = { state.resetSettings(tool); onInteraction() },
+            opacity = state.scopeOpacity, onOpacity = { state.updateScopeOpacity(it); onInteraction() })
         MonitorAssistTool.LIGHTS -> MonitorAssistSettingsSection.TrafficLights(
             state.crushClipCompensation, { state.setCompensation(it); onInteraction() },
             "Stops of crush/clip tolerance before a channel indicator glows. Shared with histogram traffic lights.",
-            reset = { state.resetSettings(tool); onInteraction() })
+            reset = { state.resetSettings(tool); onInteraction() },
+            display = state.trafficLightsDisplay,
+            onDisplay = { state.updateTrafficLightsDisplay(it); onInteraction() })
         else -> null
     }
 }
@@ -158,7 +165,9 @@ private fun zebra(state: MonitorAssistState, cameraInput: ExposureAssistCameraIn
         midtoneHelp = "Midtone zebra marks the chosen monitoring level after curve compensation.",
         highlight = zebraZone(state, cameraInput, highlight = true, onInteraction),
         midtone = zebraZone(state, cameraInput, highlight = false, onInteraction),
-        reset = { state.resetSettings(MonitorAssistTool.ZEBRA); onInteraction() })
+        reset = { state.resetSettings(MonitorAssistTool.ZEBRA); onInteraction() },
+        midtoneTarget = state.zebraMidtoneTarget,
+        onMidtoneTarget = { state.updateZebraMidtoneTarget(it); onInteraction() })
 
 /** Direct entry in this camera's codes: the Swift core converts against its curve and ISO. */
 @Composable

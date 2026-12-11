@@ -98,20 +98,21 @@
         return javaByteArray(env, bytes)
     }
 
-    /// `SwiftCore.exposureAssistMapping(codec, iso, baseIso, stillsToneMode): FloatArray`
-    /// — camera-aware curve and code-value anchors. Kotlin forwards camera
-    /// metadata but never selects a curve or clip endpoint itself; a non-null
-    /// stills tone mode marks the photo selector active and swaps the movie
-    /// codec's log mapping for the display-referred stills one.
+    /// `SwiftCore.exposureAssistMapping(codec, movieTone, iso, baseIso, stillsToneMode):
+    /// FloatArray`: camera-aware curve and code-value anchors. Kotlin forwards camera
+    /// metadata (the active codec's reported movie tone included) but never selects a curve
+    /// or clip endpoint itself; a non-null stills tone mode marks the photo selector active and
+    /// swaps the movie mapping for the display-referred stills one.
     @_cdecl("Java_com_opencapture_openzcine_bridge_SwiftCore_exposureAssistMapping")
     public func swiftCoreExposureAssistMapping(
-        env: UnsafeMutablePointer<JNIEnv?>, this _: jobject?, codec: jstring?, iso: jlong,
-        baseISO: jstring?, stillsToneMode: jstring?
+        env: UnsafeMutablePointer<JNIEnv?>, this _: jobject?, codec: jstring?,
+        movieTone: jstring?, iso: jlong, baseISO: jstring?, stillsToneMode: jstring?
     ) -> jfloatArray? {
         javaFloatArray(
             env,
             FeedEffectsWire.cameraMappingPayload(
-                codec: swiftString(env, codec), iso: Int64(iso),
+                codec: swiftString(env, codec), movieTone: swiftString(env, movieTone),
+                iso: Int64(iso),
                 baseISO: swiftString(env, baseISO),
                 stillsToneMode: swiftString(env, stillsToneMode))
         )
@@ -122,12 +123,13 @@
     /// for an unsupported unit ordinal.
     @_cdecl("Java_com_opencapture_openzcine_bridge_SwiftCore_zebraEditorValue")
     public func swiftCoreZebraEditorValue(
-        env: UnsafeMutablePointer<JNIEnv?>, this _: jobject?, codec: jstring?, iso: jlong,
-        baseISO: jstring?, stillsToneMode: jstring?, unitOrdinal: jint, monitorPercent: jfloat,
-        highlight: jboolean
+        env: UnsafeMutablePointer<JNIEnv?>, this _: jobject?, codec: jstring?,
+        movieTone: jstring?, iso: jlong, baseISO: jstring?, stillsToneMode: jstring?,
+        unitOrdinal: jint, monitorPercent: jfloat, highlight: jboolean
     ) -> jfloat {
         FeedEffectsWire.zebraEditorValue(
-            codec: swiftString(env, codec), iso: Int64(iso), baseISO: swiftString(env, baseISO),
+            codec: swiftString(env, codec), movieTone: swiftString(env, movieTone),
+            iso: Int64(iso), baseISO: swiftString(env, baseISO),
             stillsToneMode: swiftString(env, stillsToneMode),
             unitOrdinal: Int(unitOrdinal), monitorPercent: Double(monitorPercent),
             highlight: highlight != 0) ?? .nan
@@ -137,12 +139,13 @@
     /// the canonical monitor axis. `NaN` makes malformed unit input fail closed.
     @_cdecl("Java_com_opencapture_openzcine_bridge_SwiftCore_zebraMonitorPercent")
     public func swiftCoreZebraMonitorPercent(
-        env: UnsafeMutablePointer<JNIEnv?>, this _: jobject?, codec: jstring?, iso: jlong,
-        baseISO: jstring?, stillsToneMode: jstring?, unitOrdinal: jint, editorValue: jfloat,
-        highlight: jboolean
+        env: UnsafeMutablePointer<JNIEnv?>, this _: jobject?, codec: jstring?,
+        movieTone: jstring?, iso: jlong, baseISO: jstring?, stillsToneMode: jstring?,
+        unitOrdinal: jint, editorValue: jfloat, highlight: jboolean
     ) -> jfloat {
         FeedEffectsWire.zebraMonitorPercent(
-            codec: swiftString(env, codec), iso: Int64(iso), baseISO: swiftString(env, baseISO),
+            codec: swiftString(env, codec), movieTone: swiftString(env, movieTone),
+            iso: Int64(iso), baseISO: swiftString(env, baseISO),
             stillsToneMode: swiftString(env, stillsToneMode),
             unitOrdinal: Int(unitOrdinal), value: Double(editorValue),
             highlight: highlight != 0) ?? .nan
@@ -153,15 +156,16 @@
     /// threshold, and camera mapping stays owned by the Swift core.
     @_cdecl("Java_com_opencapture_openzcine_bridge_SwiftCore_feedEffectsConfiguration")
     public func swiftCoreFeedEffectsConfiguration(
-        env: UnsafeMutablePointer<JNIEnv?>, this _: jobject?, codec: jstring?, iso: jlong,
-        baseISO: jstring?, stillsToneMode: jstring?, peakingSensitivityPercent: jint,
-        peakingColor: jint,
+        env: UnsafeMutablePointer<JNIEnv?>, this _: jobject?, codec: jstring?,
+        movieTone: jstring?, iso: jlong, baseISO: jstring?, stillsToneMode: jstring?,
+        peakingSensitivityPercent: jint, peakingColor: jint,
         highlightEnabled: jboolean, highlightIRE: jfloat, highlightColor: jint,
         midtoneEnabled: jboolean, midtoneIRE: jfloat, midtoneColor: jint
     ) -> jfloatArray? {
         guard
             let values = FeedEffectsWire.renderConfiguration(
-                codec: swiftString(env, codec), iso: Int64(iso), baseISO: swiftString(env, baseISO),
+                codec: swiftString(env, codec), movieTone: swiftString(env, movieTone),
+                iso: Int64(iso), baseISO: swiftString(env, baseISO),
                 stillsToneMode: swiftString(env, stillsToneMode),
                 peakingSensitivityPercent: Int(peakingSensitivityPercent),
                 peakingColorOrdinal: Int(peakingColor),
