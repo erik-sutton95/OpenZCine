@@ -17,7 +17,9 @@ internal val testPhoneStrings =
             R.string.command_title_grid -> "Grid"
             R.string.command_title_evr -> "e-VR"
             R.string.command_reason_picture_profile ->
-                "Picture Profile is not available from the camera yet."
+                "Set the Picture Control in the camera's video menu."
+            R.string.command_reason_picture_profile_sdr ->
+                "Picture Controls apply only to SDR recording."
             R.string.temperature_ok -> "OK"
             R.string.command_failure_unsupported -> "Limited by camera"
             R.string.command_limited_readback ->

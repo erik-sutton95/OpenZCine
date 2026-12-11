@@ -145,11 +145,13 @@ extension NativeAppModel {
             modes: entries.map { index, mode in
                 NikonLadderMode(
                     index: index, title: mode.title, detail: mode.detail,
-                    options: mode.options.isEmpty ? defaultOptions : mode.options, base: mode.base,
+                    options: pictureNamed(
+                        picker, mode.options.isEmpty ? defaultOptions : mode.options),
+                    base: mode.base,
                     current: pickerModeValue(picker, mode: index),
                     disabled: pickerModeDisabled(picker, mode: index),
                     advertised: advertisedProperty(picker, index: index).flatMap {
-                        cameraControlOptions[$0]
+                        cameraControlOptions[$0].map { pictureNamed(picker, $0) }
                     })
             })
         state.cameraValue = cameraValue(for: picker)
@@ -181,6 +183,11 @@ extension NativeAppModel {
             state.typed = picker.nikonControlSetting
         }
         return state
+    }
+
+    /// PROFILE lists custom Picture Controls by their stored names (#455); other drums as-is.
+    private func pictureNamed(_ picker: CameraPicker, _ options: [String]) -> [String] {
+        picker == .stillPicture ? pictureControlNames.display(options) : options
     }
 
     /// The camera enum behind a tab; the photography white balance popup reads the stills

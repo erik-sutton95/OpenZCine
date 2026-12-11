@@ -718,14 +718,7 @@ internal fun commandDashboardPresentation(
                                 value = snapshot.tone,
                                 reason = strings.resolve(R.string.command_reason_tone),
                             ),
-                            // iOS Picture Profile placeholder (muted, no camera write path).
-                            CommandTilePresentation(
-                                title = strings.resolve(R.string.command_title_picture_profile),
-                                value = "—",
-                                unavailableReason =
-                                    strings.resolve(R.string.command_reason_picture_profile),
-                                muted = true,
-                            ),
+                            pictureProfileCell(snapshot, strings),
                         ),
                 ),
                 CommandSideSectionPresentation(
@@ -764,6 +757,34 @@ internal fun commandDashboardPresentation(
         refreshSummary = commandRefreshSummary(refreshStatus, strings),
     )
 }
+
+/**
+ * The video menu's Picture Control (`MovieActivePicCtrlItem`, iOS `commandPictureProfileLabel`),
+ * custom slots by the stored names Swift reads. Read-only; dashed and muted where none applies:
+ * N-Log, HLG and R3D record without one, and ZR refuses the read there.
+ */
+internal fun pictureProfileCell(
+    snapshot: CameraPropertySnapshot,
+    strings: PhoneStringResolver,
+): CommandTilePresentation {
+    val tone = snapshot.movieTone ?: snapshot.tone
+    val value = snapshot.moviePictureControl.takeIf { tone == null || tone == SDR_TONE }
+    return CommandTilePresentation(
+        title = strings.resolve(R.string.command_title_picture_profile),
+        value = value ?: "\u2014",
+        unavailableReason =
+            strings.resolve(
+                if (value == null && tone != null && tone != SDR_TONE) {
+                    R.string.command_reason_picture_profile_sdr
+                } else {
+                    R.string.command_reason_picture_profile
+                },
+            ),
+        muted = value == null,
+    )
+}
+
+private const val SDR_TONE = "SDR"
 
 private fun commandPropertyUnavailableReason(
     sessionState: CameraSessionState,

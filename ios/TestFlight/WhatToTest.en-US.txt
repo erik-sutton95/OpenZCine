@@ -10,6 +10,7 @@ Fixes
 - VoiceOver no longer reads the monitor's header readouts twice.
 - Z 5, Z 6, Z 7 and Z 50: the record button no longer falls back to standby during a take, so the next press stops it.
 - Opening Media on a large card, or after swapping cards, no longer freezes the app.
+- PROFILE lists custom Picture Controls by their stored names, not "Custom 3". DISP 3's Picture Profile shows the video Picture Control.
 
 What to test
 

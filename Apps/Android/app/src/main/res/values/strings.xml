@@ -313,7 +313,8 @@
     <string name="command_title_tone">Tone</string>
     <string name="command_title_picture_profile">Picture Profile</string>
     <string name="command_title_evr">e-VR</string>
-    <string name="command_reason_picture_profile">Picture Profile is not available from the camera yet.</string>
+    <string name="command_reason_picture_profile">Set the Picture Control in the camera\'s video menu.</string>
+    <string name="command_reason_picture_profile_sdr">Picture Controls apply only to SDR recording.</string>
     <string name="command_reason_aperture">This camera did not provide apertures for the mounted lens.</string>
     <string name="command_reason_white_balance">This camera did not provide white-balance choices.</string>
     <string name="command_reason_recording_modes">This camera did not advertise recording modes.</string>
