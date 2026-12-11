@@ -15,6 +15,7 @@ Fixes
 - Opening Media on a large card, or after swapping cards, no longer freezes the app.
 - Z 9, Z 8, Z 6III, Z 5II and Zf: ISO offers the body's own range, low and Hi values included.
 - Leaving the app while recording no longer stops the camera's own live view.
+- While rolling, the record time left comes from the camera (1h25m past an hour), and DISP 3 shows each card's free space and switches the video card slot with a tap.
 
 What to test
 

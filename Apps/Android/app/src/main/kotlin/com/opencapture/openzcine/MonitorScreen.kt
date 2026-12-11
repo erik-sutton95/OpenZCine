@@ -2472,11 +2472,19 @@ internal fun MonitorScreen(
                         CommandDashboard(commandPresentation, isPortrait, commandControlsEnabled && accepts,
                             pendingCommandControl,
                             { request ->
-                                // A two-value tile writes the other value; the readback decides.
                                 val single = request as? CommandControlRequest
+                                // A card slot cell names its one target: write it straight away,
+                                // no picker (iOS `switchMovieRecordSlot`). The readback moves the
+                                // amber mark.
+                                val slotTarget = single?.takeIf { it.control == CameraControl.MOVIE_RECORD_SLOT }
+                                    ?.options?.singleOrNull()
+                                // A two-value tile writes the other value; the readback decides.
                                 val toggle = single?.toggle
-                                if (single != null && toggle != null) applyCameraControl(single, toggle)
-                                else openCommandControl(request)
+                                when {
+                                    single != null && slotTarget != null -> applyCameraControl(single, slotTarget)
+                                    single != null && toggle != null -> applyCameraControl(single, toggle)
+                                    else -> openCommandControl(request)
+                                }
                             },
                             moveCommandTileTo,
                             link.label, link.bars, hero,

@@ -37,6 +37,11 @@ internal val testPhoneStrings =
             R.string.command_iso_recording_locked -> "ISO is locked while recording in R3D NE."
             R.string.command_iso_recording_wait ->
                 "ISO is unavailable during recording until codec readback completes."
+            R.string.command_reason_slot_active -> "The camera records video to this card."
+            R.string.command_reason_slot_recording ->
+                "Switch card slots while the camera is not recording."
+            R.string.command_reason_slot_unknown ->
+                "The camera has not said which card it records to."
             else -> "resource-$resource"
         }
     }
