@@ -287,6 +287,8 @@ struct LiveFeedModule: View {
             enabled: pictureInteractive,
             focus: MonitorPictureFocusInteraction(
                 locked: model.focusPointLocked,
+                // The AF tray switch: off, the picture ignores focus taps and holds.
+                touch: model.operatorSession.touchFocus,
                 current: {
                     pictureSource == captured && presentationScale == capturedScale
                         && pictureInteractive
@@ -311,12 +313,14 @@ struct LiveFeedModule: View {
             ZStack {
                 LiveFrameRaster(width: width, height: height)
                 LiveFeedFocusOverlay(lockProgress: progress)
+                FocusPullMarksOverlay(size: size)
                 if model.demoUIMode {
                     DemoFocusPointerSurface(model: model, size: size)
                 }
             }
         }
         .overlay { FeedAlignedAssists() }
+        .overlay(alignment: .top) { FocusPunchBadge() }
     }
 
     @ViewBuilder private func referenceOverlay(size: CGSize, zoom: MonitorPlaybackZoom) -> some View

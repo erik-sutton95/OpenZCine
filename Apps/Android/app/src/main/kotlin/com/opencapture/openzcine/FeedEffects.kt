@@ -5,6 +5,8 @@ import com.opencapture.monitorui.MonitorZebraUnit
 import com.opencapture.opencine.media.MonitorLUTCube
 import com.opencapture.opencine.media.MonitorPeakingColor
 import com.opencapture.opencine.media.MonitorPeakingSense
+import com.opencapture.opencine.media.MonitorTransfer
+import com.opencapture.opencine.media.MonitorZebraMidtoneTarget
 import com.opencapture.opencine.media.MonitorZebraPaint
 import com.opencapture.openzcine.lut.StoredLutSelection
 
@@ -52,6 +54,57 @@ sealed interface FeedLutSelection {
     data class SharedByHost(val name: String, val cube: MonitorLUTCube) : FeedLutSelection
 }
 
+/**
+ * The monitoring look a recording needs to reach Rec.709 when the operator has not picked one
+ * (#426). iOS `RecordingLUT`, checked against the same vectors.
+ *
+ * Log3G10 (R3D NE) gets Log3G10 to Rec.709, preferring RED's own IPP2 preset once the pack is
+ * downloaded; N-Log gets N-Log to Rec.709; SDR and HLG are already display-referred and get no
+ * conversion. A body that has not reported its tone reads its codec: R3D is Log3G10, anything else
+ * is N-Log, the log every Z body records. [tone] is the shared `NikonMovieTone` raw value.
+ */
+object RecordingLut {
+    fun builtIn(tone: String?, codec: String?): FeedLut? = when (tone) {
+        "Log3G10" -> FeedLut.LOG3G10_709
+        "N-Log" -> FeedLut.NLOG_709
+        "SDR", "HLG" -> null
+        else -> if (codec != null && isRedLog3G10Codec(codec)) FeedLut.LOG3G10_709 else FeedLut.NLOG_709
+    }
+
+    fun selection(tone: String?, codec: String?, redDefault: StoredLutSelection?): FeedLutSelection? {
+        val look = builtIn(tone, codec) ?: return null
+        return if (look == FeedLut.LOG3G10_709 && redDefault != null) FeedLutSelection.Stored(redDefault)
+        else FeedLutSelection.BuiltIn(look)
+    }
+
+    /** Swift `PTPCameraPropertyDecoders.isRedLog3G10Codec`. */
+    private fun isRedLog3G10Codec(codec: String): Boolean =
+        codec.uppercase().let { it.contains("R3D") || it.contains("LOG3G10") }
+
+    /**
+     * RED's default output transform from a downloaded set (iOS `LUTLibraryIndex.defaultRedLUT`):
+     * Rec.709 BT.1886, medium contrast, medium highlight roll-off, then the plain soft roll-off
+     * (not very soft), then any medium-contrast Rec.709, any Rec.709 and any preset.
+     */
+    fun defaultRedFileName(fileNames: List<String>): String? {
+        fun String.has(needle: String) = uppercase().contains(needle)
+        val rec709 = fileNames.filter { it.has("REC709") || it.has("REC.709") }
+        val medium = rec709.filter { it.has("MEDIUM_CONTRAST") || it.has("MEDIUM CONTRAST") }
+        val mediumRollOff = medium.firstOrNull {
+            it.has("R_2_MEDIUM") || it.has("MEDIUM_HIGHLIGHT") || it.has("MEDIUM HIGHLIGHT")
+        }
+        val soft = medium.firstOrNull { it.has("SOFT") && !it.has("VERYSOFT") && !it.has("VERY_SOFT") }
+        return mediumRollOff ?: soft ?: medium.firstOrNull() ?: rec709.firstOrNull() ?: fileNames.firstOrNull()
+    }
+}
+
+/** What a following LUT reads from the body (#426): its tone, codec and RED's default preset. */
+data class RecordingLutSource(
+    val tone: String? = null,
+    val codec: String? = null,
+    val redDefault: StoredLutSelection? = null,
+)
+
 /** False-colour scales. [wireOrdinal] mirrors `FeedEffectsWire.bakedFalseColor`. */
 enum class FeedFalseColorScale(val id: String, val wireOrdinal: Int, val label: String) {
     STOPS("stops", 0, "CineStop"),
@@ -76,6 +129,12 @@ enum class FeedFalseColorScale(val id: String, val wireOrdinal: Int, val label: 
 @Immutable
 data class ExposureAssistCameraInput(
     val codec: String? = null,
+    /**
+     * The tone the body reports for the active codec (`CameraPropertySnapshot.movieTone`:
+     * `SDR`, `HLG`, `N-Log` or `Log3G10`). Swift keys the movie curve on it, so an SDR or HLG
+     * movie is never measured as N-Log; null while unreported.
+     */
+    val movieTone: String? = null,
     val iso: Long? = null,
     val baseIso: String? = null,
     /**
@@ -97,9 +156,13 @@ internal object ExposureCurveOrdinals {
     const val NIKON_NLOG = 1
     const val SRGB = 2
     const val HLG = 3
+    const val REC709 = 4
+
+    /** Added to a curve ordinal when false colour reads through the built-in look (Swift `readThroughLookOffset`). */
+    const val READ_THROUGH_LOOK_OFFSET = 8
 
     /** Every ordinal the Swift facade can emit; parsers refuse anything else. */
-    val range = RED_LOG3G10..HLG
+    val range = RED_LOG3G10..REC709
 }
 
 /**
@@ -149,7 +212,15 @@ data class FeedEffectsConfiguration(
     val zebraMidtoneEnabled: Boolean = true,
     val zebraMidtoneIre: Float = 55f,
     val zebraMidtoneColor: MonitorZebraPaint = MonitorZebraPaint.AMBER,
+    /** What the midtone zebra stripes: [zebraMidtoneIre], or the source curve's 18% grey (#470). */
+    val zebraMidtoneTarget: MonitorZebraMidtoneTarget = MonitorZebraMidtoneTarget.LEVEL,
 ) {
+    /** The midtone zebra's monitor IRE on [transfer] (Swift `MonitorZebraMidtoneTarget.monitorIRE`). */
+    fun midtoneMonitorIre(transfer: MonitorTransfer): Float =
+        zebraMidtoneTarget.monitorIRE(
+            zebraMidtoneIre.toDouble(), MonitorZebraMidtoneTarget.middleGrayIRE(transfer),
+        ).toFloat()
+
     /** Keeps corruption or a stale preference from producing an invalid core request. */
     fun normalized(): FeedEffectsConfiguration =
         copy(
@@ -182,6 +253,8 @@ data class FeedEffects(
     /** The operator's 50/50 comparison choice, carried even while there is no LUT to apply it to. */
     val splitComparison: FeedSplitOrientation? = null,
     val falseColorRec709: Boolean = false,
+    /** Match Exposure (#448): the snapped pull before [lut], in the recording curve. 0 with no LUT. */
+    val lutExposureStops: Double = 0.0,
 ) {
     /**
      * The comparison actually rendered. Derived rather than stored so it can never outlive the

@@ -177,10 +177,11 @@ public enum LUTSelection: Equatable, Codable, Sendable {
 
 /// Resolves the selection to apply, from the assist-bar on/off state and the operator's choice.
 public enum LUTResolution {
-    /// The selection to apply, or `nil` when the `.lut` tool is off. On/off is the bar toggle alone.
+    /// The selection to apply, or `nil` when the `.lut` tool is off or the recording needs no
+    /// look (a following LUT on SDR or HLG, #426). On/off is the bar toggle alone.
     public static func active(
         visibleTools: Set<MonitorAssistTool>,
-        selected: LUTSelection
+        selected: LUTSelection?
     ) -> LUTSelection? {
         visibleTools.contains(.lut) ? selected : nil
     }

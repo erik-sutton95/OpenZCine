@@ -71,7 +71,7 @@ final class RelayViewerLookTests: XCTestCase {
         XCTAssertEqual(
             selection,
             .sharedByHost(name: "Show LUT", generation: model.relayHostLookGeneration))
-        XCTAssertEqual(model.armedLUT(selection: selection)?.cube, cube)
+        XCTAssertEqual(model.armedLUT(selection: selection, exposure: nil)?.cube, cube)
     }
 
     func testPlaybackAndTheOwnCameraIgnoreTheHostsLook() {

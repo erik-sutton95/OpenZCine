@@ -78,6 +78,7 @@
 		DZ105000000000000000021A /* NikonFocusMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = DZ105000000000000000021B /* NikonFocusMarks.swift */; };
 		C0DE0000000000000000002C /* MonitorOverlays.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE0000000000000000002D /* MonitorOverlays.swift */; };
 		GYR000000000000000000005 /* GyroAdoptionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = GYR000000000000000000006 /* GyroAdoptionTests.swift */; };
+		HDMI00000000000000000001 /* HDMICaptureControlsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = HDMI00000000000000000002 /* HDMICaptureControlsTests.swift */; };
 		LOOK00000000000000000001 /* RelayViewerLookTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = LOOK00000000000000000002 /* RelayViewerLookTests.swift */; };
 		C0DE000000000000000000F7 /* SharedCameraControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE000000000000000000F8 /* SharedCameraControls.swift */; };
 		F2D000000000000000000001 /* ReliabilityDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2D000000000000000000002 /* ReliabilityDiagnostics.swift */; };
@@ -105,6 +106,7 @@
 		TEST00000000000000000120 /* BackgroundLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000121 /* BackgroundLifecycleTests.swift */; };
 		TEST00000000000000000104 /* ShellAdoptionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000105 /* ShellAdoptionTests.swift */; };
 		TEST00000000000000000092 /* RelayRecordControlTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000093 /* RelayRecordControlTests.swift */; };
+		L01431000000000000000002 /* MonitorRecordNoticeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = L01431000000000000000001 /* MonitorRecordNoticeTests.swift */; };
 		TEST00000000000000000094 /* LiveFeedNoiseFilterWindowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000095 /* LiveFeedNoiseFilterWindowTests.swift */; };
 		RLNK00000000000000000002 /* MonitorRelayLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = RLNK00000000000000000001 /* MonitorRelayLink.swift */; };
 		RVID00000000000000000002 /* MonitorRelayVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVID00000000000000000001 /* MonitorRelayVideo.swift */; };
@@ -280,6 +282,7 @@
 		DZ105000000000000000021B /* NikonFocusMarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonFocusMarks.swift; sourceTree = "<group>"; };
 		C0DE0000000000000000002D /* MonitorOverlays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorOverlays.swift; sourceTree = "<group>"; };
 		GYR000000000000000000006 /* GyroAdoptionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GyroAdoptionTests.swift; sourceTree = "<group>"; };
+		HDMI00000000000000000002 /* HDMICaptureControlsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HDMICaptureControlsTests.swift; sourceTree = "<group>"; };
 		LOOK00000000000000000002 /* RelayViewerLookTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayViewerLookTests.swift; sourceTree = "<group>"; };
 		C0DE000000000000000000F8 /* SharedCameraControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedCameraControls.swift; sourceTree = "<group>"; };
 		F2D000000000000000000002 /* ReliabilityDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReliabilityDiagnostics.swift; sourceTree = "<group>"; };
@@ -306,6 +309,7 @@
 		TEST00000000000000000121 /* BackgroundLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundLifecycleTests.swift; sourceTree = "<group>"; };
 		TEST00000000000000000105 /* ShellAdoptionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellAdoptionTests.swift; sourceTree = "<group>"; };
 		TEST00000000000000000093 /* RelayRecordControlTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayRecordControlTests.swift; sourceTree = "<group>"; };
+		L01431000000000000000001 /* MonitorRecordNoticeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorRecordNoticeTests.swift; sourceTree = "<group>"; };
 		TEST00000000000000000095 /* LiveFeedNoiseFilterWindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveFeedNoiseFilterWindowTests.swift; sourceTree = "<group>"; };
 		RLNK00000000000000000001 /* MonitorRelayLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorRelayLink.swift; sourceTree = "<group>"; };
 		RVID00000000000000000001 /* MonitorRelayVideo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorRelayVideo.swift; sourceTree = "<group>"; };
@@ -441,7 +445,9 @@
 				TEST00000000000000000121 /* BackgroundLifecycleTests.swift */,
 				TEST00000000000000000105 /* ShellAdoptionTests.swift */,
 				TEST00000000000000000093 /* RelayRecordControlTests.swift */,
+				L01431000000000000000001 /* MonitorRecordNoticeTests.swift */,
 				GYR000000000000000000006 /* GyroAdoptionTests.swift */,
+				HDMI00000000000000000002 /* HDMICaptureControlsTests.swift */,
 				LOOK00000000000000000002 /* RelayViewerLookTests.swift */,
 				TEST00000000000000000095 /* LiveFeedNoiseFilterWindowTests.swift */,
 				2BD15F764C285E190D23ADBF /* MediaDeliveryCompositionTests.swift */,
@@ -843,7 +849,9 @@
 				TEST00000000000000000120 /* BackgroundLifecycleTests.swift in Sources */,
 				TEST00000000000000000104 /* ShellAdoptionTests.swift in Sources */,
 				TEST00000000000000000092 /* RelayRecordControlTests.swift in Sources */,
+				L01431000000000000000002 /* MonitorRecordNoticeTests.swift in Sources */,
 				GYR000000000000000000005 /* GyroAdoptionTests.swift in Sources */,
+				HDMI00000000000000000001 /* HDMICaptureControlsTests.swift in Sources */,
 				LOOK00000000000000000001 /* RelayViewerLookTests.swift in Sources */,
 				TEST00000000000000000094 /* LiveFeedNoiseFilterWindowTests.swift in Sources */,
 				2C14A5F3090DBBC27051DCBC /* MediaDeliveryCompositionTests.swift in Sources */,

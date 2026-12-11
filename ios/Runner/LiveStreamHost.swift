@@ -41,7 +41,8 @@ extension NativeAppModel {
         effects.transfer = mapping.curve.monitorTransfer
         effects.clipByte = mapping.clipByte
         if let armed = armedLUT(
-            selection: liveLUTSelection(visibleTools: renderedLiveAssistTools))
+            selection: liveLUTSelection(visibleTools: renderedLiveAssistTools),
+            exposure: lutInputExposure(mapping: exposureSignalMapping))
         {
             let packed = Self.packedForRenderer(armed)
             effects.lutDimension = packed.size
