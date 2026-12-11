@@ -3562,7 +3562,7 @@ extension RunnerTests {
 final class NikonSessionPortMappingTests: XCTestCase {
     @MainActor
     func testMovieExposureAndWhiteBalanceRouteThroughTheSessionSeam() {
-        let movieControls: [CameraPicker] = [.iso, .whiteBalance, .shutter, .iris]
+        let movieControls: [CameraPicker] = [.iso, .whiteBalance, .shutter, .iris, .ev]
         for picker in CameraPicker.allCases {
             let setting = picker.nikonControlSetting
             XCTAssertEqual(setting != nil, movieControls.contains(picker), "\(picker)")
