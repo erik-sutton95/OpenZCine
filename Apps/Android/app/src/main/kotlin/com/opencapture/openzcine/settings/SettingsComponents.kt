@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.opencapture.monitorui.settings.MonitorSettingsColorDot
@@ -50,6 +51,8 @@ public object SettingsPalette {
             MonitorSettingsColorDot("Blue", LiveDesign.info),
             MonitorSettingsColorDot("Red", LiveDesign.rec),
             MonitorSettingsColorDot("Green", LiveDesign.good),
+            // The detector's own Yellow paint (`MonitorPeakingColor.YELLOW`).
+            MonitorSettingsColorDot("Yellow", Color(1f, 214f / 255f, 10f / 255f)),
         )
 }
 

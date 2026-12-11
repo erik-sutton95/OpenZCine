@@ -128,6 +128,13 @@ class RelayBroadcastController(
         broadcastSession = session
         return owner.start(Source(session, common, frames, cameraName), cameraName, servedCameraHost)
     }
+    /**
+     * Shares this host's monitoring look with viewers new enough to read it (wire revision
+     * [MonitorRelayWire.LOOK_REVISION]); the latest value reaches every later join and outlives
+     * stop and start, like the passcode.
+     */
+    fun publishLook(look: MonitorRelayWire.Look): Boolean =
+        owner.publishExtension(MonitorRelayWire.Kind.LOOK, look.encode(), MonitorRelayWire.LOOK_REVISION)
     fun grantPendingControl() = owner.grantPendingControl()
     fun declinePendingControl() = owner.declinePendingControl()
     val pendingRequest: RelayHostControl.PendingRequest? get() = owner.pendingRequest

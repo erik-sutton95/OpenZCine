@@ -46,6 +46,22 @@ already in Multiview, or in use on another phone or tablet, is not listed; a bod
 the other device releases appears on the next pass. Adding a camera never takes a
 body from another device.
 
+The search keeps running while Multiview is open and a tile is empty, a pass
+every few seconds. A body no pass has seen for about 20 seconds (switched off,
+or gone from the network) leaves the list, so a row is not a camera that is no
+longer there. Saved setups stay listed. The search stops while every tile holds
+a camera.
+
+### Reconnect last cameras
+
+Multiview opens empty, as in OpenPocketCine. When the bodies of the last
+Multiview are seen on the network again, the **Add camera** tile also shows
+**Reconnect last cameras**. One tap opens each of them through the same add as
+the list, into the tile it had (or the next free one), with its Auto LUT choice:
+its serial number must match the body that was there last time, and a body
+another device holds is not listed, so it is never taken. A body not seen yet
+can be reconnected later with the same button, or added from the list.
+
 When a camera cannot be added the tile says why: **In use on** the other device,
 **not paired with this phone** (pair it in **Your cameras**), **Another camera
 answered at this address**, or that the camera could not be found on the network.
@@ -59,16 +75,44 @@ waits until every body's session has closed and 1.2 seconds have passed.
 Bodies that another OpenZCine device holds are left alone: connecting to a Z body
 from a second device ends the first device's session.
 
+Multiview writes its own log lines (a member that could not be added, a stage
+that could not be saved, the screen going inactive) to the diagnostics journal.
+**Share Diagnostics** and a **Report a Problem** with technical details carry
+them, so a Multiview problem report needs no separate log.
+
 ## Tiles, layout and tools
 
-Layout (**Grid** or **Center stage**), **FIT/FILL**, the collapsible toolbar,
-DISP and Record sit where they are in Live View, as in OpenPocketCine. Each tile
+**LAYOUT**, **FIT/FILL**, the collapsible toolbar, DISP and Record sit where
+they are in Live View, as in OpenPocketCine. Each tile
 shows the camera's name and model, its battery, its free card space, its timecode
-(**HH:MM:SS**, from the camera's live-view header) and its recording state. A Z
+(**HH:MM:SS**, from the camera's live-view header), its format line (the
+resolution, frame rate and codec, ending with the tone it records in, such as
+**N-Log**) and its recording state. A Z
 body reports no take length, so a recording tile reads **REC** without a running
 time (OpenPocketCine shows the camera's own). The selected camera's ISO, shutter,
 white balance and focus mode read along the bottom. Unknown values show a dash;
 nothing is guessed.
+
+### Layouts and tile order
+
+**LAYOUT** opens the layout picker: **Center stage** (one large picture and the
+others in a strip), **Side by side** (two cameras, each 16:9; stacked in
+portrait) and **2 × 2** (one column of four in portrait). The current layout is
+checked. A layout with fewer tiles than the cameras on the stage is shown but
+cannot be chosen. Choosing Side by side with two cameras moves them onto its two
+tiles. If Reconnect last cameras brings back more cameras than the layout shows,
+Multiview changes to 2 × 2 so every camera stays on screen.
+
+To put cameras in A, B, C order, press and hold a tile, then drag it onto another
+tile: the two trade places. The letters follow the tiles, so the camera dragged
+onto the second tile becomes B. Under Center stage, dragging a camera onto the
+large picture makes it the main camera. With VoiceOver or TalkBack, a tile's
+**Move earlier** and **Move later** actions do the same. The order is kept for the
+next Multiview, and Add camera fills the first empty tile in that order.
+
+The 3 × 2 and 4 × 2 grids are in OpenCine for stages with six or eight cameras.
+Multiview on Z stays at four cameras until four bodies are qualified on
+hardware, so the picker does not offer them yet.
 
 **Camera settings** opens the floating settings popup with one tab per camera:
 ISO, shutter, exposure compensation, white balance, focus mode, aperture (where
@@ -84,6 +128,23 @@ need none. The toolbar's LUT button toggles it for all cameras and a tile's
 camera options toggle it for one. The LUT affects monitoring only. Whether a
 body's live-view picture carries its log curve is untested.
 
+### Tile tools
+
+**GUIDES**, **FALSE** and **AUDIO** in the toolbar act on every tile at once, and
+Multiview keeps them for the next time. They stay on screen with DISP clean.
+
+- **GUIDES** draws frame guides on each tile's own picture, following FIT or
+  FILL. Press and hold GUIDES to choose the ratios (2.39:1 first, several at
+  once), the family and the mask, as in Live View.
+- **FALSE** paints false color on every tile with the scale chosen in Live View
+  (CineStop, Video, IRE or Limits). Each tile is read with the curve of the tone
+  its camera records in: N-Log, Log3G10 (R3D NE), SDR or HLG. A tile whose tone
+  is not read yet shows its normal picture rather than a guess. FALSE is offered
+  where the phone can render tile looks (Android 13 and later on Android).
+- **AUDIO** starts on. Each tile shows its camera's left and right levels from
+  the live-view header, on the same scale as Live View's meter. A body that does
+  not report levels shows no meter.
+
 ## Recording
 
 The record lamp starts every camera at once, or stops them all when any camera
@@ -94,6 +155,26 @@ stop that camera alone. Both follow the **Record confirmation** preference in
 Settings. This is a shared command, not frame-accurate synchronized recording.
 
 Commands go out between two live-view frames on that camera's own session.
+
+## Timecode jam
+
+The toolbar's **TC** button (after LUT) opens **Timecode Jam**. Pick the run mode
+(**Free Run** keeps counting between takes, **Rec Run** counts only while
+recording) and a start: **Current Time** (the phone's time of day),
+**00:00:00:00**, **01:00:00:00**, **10:00:00:00** or a value typed as
+**HH:MM:SS:FF**. **Jam** sends the run mode and the start to every ready camera at
+once. Current Time is read on the phone the moment the writes go out; the cameras'
+own clocks are not changed.
+
+A camera that is recording, has Rec TC off or is in Live View is skipped and says
+why. After a short settle each camera's running timecode, from its live-view
+header, is checked against what was sent: **Verified, on time** or **+1 frame**,
+the frames it is off by, or what it shows instead. A camera the panel cannot read
+back says the value was set but not seen. The summary under Jam says how many
+cameras took it and how far apart they are. Under Free Run the check allows up
+to a second, because the moment each camera starts counting after the write is
+not known; how close real bodies land is untested. Drop frame is left as set in
+the camera's Timecode settings.
 
 ## Live View
 
@@ -126,8 +207,10 @@ session, and sends no record command. Cameras stay on their network and keep
 recording, and they are not moved back anywhere. Use a tile's recording action
 first if you want to stop a take.
 
-The stage's layout, selection and Fit/Fill are kept from the previous Multiview.
-Cameras are not reconnected when Multiview opens again.
+The stage's layout, tile order, selection and Fit/Fill are kept from the previous
+Multiview.
+Cameras are not reconnected when Multiview opens again until you tap
+**Reconnect last cameras** (see [Add a camera](#add-a-camera)).
 
 ## What is different for Nikon
 

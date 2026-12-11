@@ -35,6 +35,9 @@ class MonitorRelayHost(scope: CoroutineScope, hostName: String, cameraName: Stri
         }
     }
     val boundPort: Int get() = owner.boundPort
+    /** Shares this host's look with viewers that declared [MonitorRelayWire.LOOK_REVISION]. */
+    fun publishLook(look: MonitorRelayWire.Look): Boolean =
+        owner.publishExtension(MonitorRelayWire.Kind.LOOK, look.encode(), MonitorRelayWire.LOOK_REVISION)
     fun start(preferredPort: Int = 0) = owner.start(preferredPort)
     fun admits(admission: RelayHostControl.Admission) = owner.admits(admission)
     fun retireSource() = owner.retireSource()
