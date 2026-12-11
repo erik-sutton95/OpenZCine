@@ -280,6 +280,8 @@ internal fun MonitorScreen(
     frameSource: LiveFrameSource?,
     assists: NikonAssists,
     operatorSettings: OperatorSettings,
+    /** Counts applied monitor presets: the tool bar re-reads its saved order after each. */
+    monitorPresetsApplied: Int = 0,
     lutLibrary: AndroidLutLibrary? = null,
     /**
      * Shared camera-AP → internet hop owner (Frame.io + RED download). Required
@@ -1964,7 +1966,7 @@ internal fun MonitorScreen(
             instantReview = { NikonReviewOptions(assists) })
         val usageStore = remember(appContext) { com.opencapture.opencine.appkit.MonitorToolUsagePreferences(
             appContext.getSharedPreferences("assist", android.content.Context.MODE_PRIVATE), "assistToolUsage.v1") }
-        var usage by remember(usageStore) { mutableStateOf(usageStore.value) }
+        var usage by remember(usageStore, monitorPresetsApplied) { mutableStateOf(usageStore.value) }
         val palette = liveAssistChips.map { chip ->
             val tool = (chip as? NikonAssistChip.Tool)?.tool
             MonitorOperatorPaletteItem(chip.id, tool?.title ?: "Instant Playback", tool?.chipLabel ?: "PLAY", tool,

@@ -935,6 +935,22 @@ final class NativeAppModel {
     /// preferences. Local writes take no dispatch admission, so neither does a recall.
     @ObservationIgnored lazy var cameraPresets = CameraSettingsPresetsModel(
         store: CameraSettingsPresetStore(storage: .standard), shell: shell)
+    /// Monitor presets (Settings > Display): the shared session's assists, pins and layouts, the
+    /// scope panels, the tool bar's order and the Nikon-only assist settings (the LUT pick, level
+    /// style, zebra unit and instant review). None is a camera value, so applying one never writes
+    /// to the camera.
+    @ObservationIgnored lazy var monitorPresets = MonitorSetupPresetsModel(
+        store: MonitorSetupPresetStore(storage: .standard, key: "monitorPresets.v1"),
+        parts: operatorSession.setupParts + [
+            scopePanels.operatorStores.setupPart,
+            .codable(
+                MonitorSetupPartKeys.toolBar, capture: { [weak self] in self?.assistToolUsage },
+                apply: { [weak self] in self?.assistToolUsage = $0 }),
+            .codable(
+                "openzcine.assistConfiguration",
+                capture: { [weak self] in self?.assistConfiguration },
+                apply: { [weak self] in self?.assistConfiguration = $0 }),
+        ])
     /// The presets card, or `nil` while this app refuses common setting writes: a relay watcher,
     /// a watcher holding this broadcast's control, the demo or a picture-only monitor.
     var cameraPresetsCard: CameraSettingsPresetsModel? {

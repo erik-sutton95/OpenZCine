@@ -1325,6 +1325,48 @@ final class RunnerTests: XCTestCase {
             .builtIn(.log3G10Rec709))
     }
 
+    /// S11-059 / S11-061: a monitor preset puts this app's own parts back with the shared ones:
+    /// the LUT pick, the tool bar's order and the scope panels' sizes. SIMULATED values; no camera.
+    @MainActor
+    func testAMonitorPresetPutsTheLookToolBarOrderAndScopeSizesBack() {
+        let keys = [
+            "monitorPresets.v1", "assistConfiguration.v1", "assistToolUsage.v1",
+            NikonScopePanels.waveformKey,
+        ]
+        let originals = keys.map { UserDefaults.standard.object(forKey: $0) }
+        defer {
+            for (key, value) in zip(keys, originals) {
+                if let value {
+                    UserDefaults.standard.set(value, forKey: key)
+                } else {
+                    UserDefaults.standard.removeObject(forKey: key)
+                }
+            }
+        }
+        UserDefaults.standard.removeObject(forKey: "monitorPresets.v1")
+        let model = NativeAppModel()
+        let waveform = model.scopePanels.operatorStores.waveform
+        model.assistConfiguration.selectedLUT = .builtIn(.monochrome)
+        var usage = MonitorToolUsage()
+        usage.recordUse(of: "WAVE", at: 100)
+        model.assistToolUsage = usage
+        waveform.setScale(1.25)
+        let preset = model.monitorPresets.saveNew(name: "SIMULATED focus")
+
+        model.assistConfiguration.selectedLUT = .builtIn(.log3G10Rec709)
+        model.assistToolUsage = MonitorToolUsage()
+        waveform.setScale(0.8)
+        model.monitorPresets.apply(preset.id)
+
+        XCTAssertEqual(model.assistConfiguration.selectedLUT, .builtIn(.monochrome))
+        XCTAssertEqual(model.assist.looks.selection, .builtIn(.monochrome))
+        XCTAssertEqual(model.assistToolUsage, usage)
+        XCTAssertEqual(
+            waveform.options.scale, MonitorWaveformOptions.clampedScale(1.25), accuracy: 0.001)
+        XCTAssertEqual(
+            PreferencesStore.loadAssistConfiguration().selectedLUT, .builtIn(.monochrome))
+    }
+
     @MainActor
     func testDeletingNonselectedStoredLUTPreservesSelection() throws {
         let root = FileManager.default.temporaryDirectory
