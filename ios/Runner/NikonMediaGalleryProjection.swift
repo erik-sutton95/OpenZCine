@@ -147,7 +147,7 @@ struct NikonAppGalleryProjection {
             filename: clip.filename, captureDate: clip.captureDate, pixelWidth: clip.pixelWidth,
             pixelHeight: clip.pixelHeight, sourcePixelWidth: clip.sourcePixelWidth,
             storageID: clip.storageID, storageMembership: memberships.isEmpty ? nil : memberships,
-            handle: clip.handle, favorite: clip.isFavorited, rating: clip.starRating,
+            handle: clip.handle, favorite: clip.isFavorite, rating: clip.starRating,
             localEligible: localEligible)
     }
     static func sourceID(_ clip: MediaClip) -> MediaAssetID {

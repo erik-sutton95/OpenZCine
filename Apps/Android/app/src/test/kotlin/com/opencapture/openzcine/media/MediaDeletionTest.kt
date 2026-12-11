@@ -72,9 +72,13 @@ class MediaDeletionTest {
 
     @Test
     fun `rating refusal message carries the response code so the report self-diagnoses`() {
-        val accessDenied = ratingRefusalMessage(0x2013)
+        val accessDenied = ratingRefusalMessage(0x200F)
         assertTrue(accessDenied.contains("Access Denied"))
-        assertTrue(accessDenied.contains("0x2013"))
+        assertTrue(accessDenied.contains("0x200F"))
+        // 0x2013 is Store_Not_Available in the Nikon MTP spec, not Access Denied.
+        val noCard = ratingRefusalMessage(0x2013)
+        assertTrue(noCard.contains("card not available"))
+        assertTrue(!noCard.contains("Access Denied"))
         assertTrue(ratingRefusalMessage(0x2005).contains("0x2005"))
         // No code reported → a distinct, code-free line (not a bogus 0x0000).
         assertTrue(ratingRefusalMessage(0).contains("didn't respond"))

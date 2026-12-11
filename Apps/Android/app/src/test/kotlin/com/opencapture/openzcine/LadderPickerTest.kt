@@ -34,7 +34,7 @@ class LadderPickerTest {
         assertEquals(listOf("Low Base", "High Base"), sheet.tabs.map { it.label })
         assertEquals("800 / 4000", sheet.tabs[0].detail)
         assertEquals(1, sheet.initialTab)
-        assertEquals(IsoPickerPolicy.markedValues("R3D NE", 0), sheet.tabs[0].ladder.marked)
+        assertEquals(IsoPickerPolicy.markedValues("R3D NE", 0, cameraName = null), sheet.tabs[0].ladder.marked)
         assertEquals(LadderWrite<NikonLadderControl>(NikonLadderControl.BaseIso, "Low"), sheet.tabs[0].activate)
         assertTrue(sheet.tabs[0].applyOnActivate)
         assertNull(sheet.lock)

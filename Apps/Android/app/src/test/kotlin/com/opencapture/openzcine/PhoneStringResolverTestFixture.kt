@@ -42,6 +42,7 @@ internal fun commandDashboardPresentation(
     sessionState: CameraSessionState,
     tileOrder: List<CommandTileKind>,
     recording: Boolean = false,
+    remoteModeHeld: Boolean = false,
 ): CommandDashboardPresentation =
     commandDashboardPresentation(
         snapshot = snapshot,
@@ -50,4 +51,5 @@ internal fun commandDashboardPresentation(
         tileOrder = tileOrder,
         strings = testPhoneStrings,
         recording = recording,
+        remoteModeHeld = remoteModeHeld,
     )

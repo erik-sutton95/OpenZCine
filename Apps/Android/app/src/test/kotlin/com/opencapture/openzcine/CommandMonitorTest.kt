@@ -3,6 +3,7 @@ package com.opencapture.openzcine
 import com.opencapture.opencine.nikon.WhiteBalanceTint
 import com.opencapture.opencine.nikon.CameraControl
 import com.opencapture.opencine.nikon.CameraControlCapabilities
+import com.opencapture.opencine.nikon.CameraControlException
 import com.opencapture.opencine.nikon.CameraIdentity
 import com.opencapture.opencine.nikon.CameraPropertyRefreshFailure
 import com.opencapture.opencine.nikon.CameraPropertyRefreshStatus
@@ -11,6 +12,8 @@ import com.opencapture.opencine.nikon.CameraSessionState
 import com.opencapture.opencine.nikon.CameraShutterMode
 import com.opencapture.opencine.nikon.CameraStorageStatus
 import com.opencapture.opencine.nikon.CameraTemperatureStatus
+import com.opencapture.opencine.vocabulary.ControlRefusal
+import com.opencapture.opencine.vocabulary.ControlUnavailability
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -20,6 +23,56 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CommandMonitorTest {
+    @Test
+    fun `a Zf in PC camera mode greys its dial tiles and offers Remote Mode`() {
+        fun presentation(remoteModeHeld: Boolean) =
+            commandDashboardPresentation(
+                snapshot =
+                    CameraPropertySnapshot(
+                        iso = 800,
+                        exposureMode = "M",
+                        shutterMode = CameraShutterMode.SPEED,
+                        shutterLocked = false,
+                        shutterSpeed = "1/50",
+                        codec = "H.265 10-bit",
+                        codecSelection = "H.265 10-bit",
+                    ),
+                refreshStatus = CameraPropertyRefreshStatus.Ready,
+                sessionState =
+                    CameraSessionState.Connected(
+                        CameraIdentity(name = "Nikon Z f", model = "Z f", serialNumber = "ZF-01"),
+                    ),
+                tileOrder = CommandTileKind.entries.toList(),
+                remoteModeHeld = remoteModeHeld,
+            )
+        val dialKinds = listOf(CommandTileKind.MODE, CommandTileKind.ISO, CommandTileKind.SHUTTER)
+
+        val pcMode = presentation(remoteModeHeld = false)
+        val titles = pcMode.tiles.map { it.title }
+        for (kind in dialKinds) {
+            val tile = pcMode.tiles.first { it.kind == kind }
+            assertNull(tile.request, "$kind is set on the dial")
+            val reason = assertNotNull(tile.unavailableReason)
+            assertEquals(ControlUnavailability.SET_ON_CAMERA_DIAL.notice(tile.title), reason)
+            assertEquals(tile.title, commandTileExplanation(reason, titles).remoteModeSetting)
+        }
+        // Remote Mode hands them to the app until disconnect.
+        val remote = presentation(remoteModeHeld = true)
+        for (kind in dialKinds) assertNotNull(remote.tiles.first { it.kind == kind }.request, "$kind")
+        // Any other greyed reason explains itself without the offer.
+        assertNull(commandTileExplanation("ISO: Locked while recording.", titles).remoteModeSetting)
+    }
+
+    @Test
+    fun `only a dial refusal offers Remote Mode`() {
+        val dial = assertNotNull(
+            commandDialRefusalExplanation("ISO", CameraControlException.Refused(ControlRefusal.SET_ON_CAMERA_DIAL)))
+        assertEquals("ISO: Set on the camera dial.", dial.message)
+        assertEquals("ISO", dial.remoteModeSetting)
+        assertNull(commandDialRefusalExplanation("ISO", CameraControlException.Refused(ControlRefusal.CAMERA_BUSY)))
+        assertNull(commandDialRefusalExplanation("ISO", IllegalStateException("x")))
+    }
+
     @Test
     fun `dashboard preserves raw frame size image area labels`() {
         val presentation =
@@ -370,6 +423,23 @@ class CommandMonitorTest {
     }
 
     @Test
+    fun `movie AF writes confirm against their own readback`() {
+        val snapshot =
+            CameraPropertySnapshot(
+                movieAfSpeed = "-2",
+                movieAfSpeedApply = "REC only",
+                movieAfTrackingSensitivity = "6",
+            )
+        assertTrue(cameraPropertyConfirmsSelection(snapshot, CameraControl.MOVIE_AF_SPEED, "-2"))
+        assertFalse(cameraPropertyConfirmsSelection(snapshot, CameraControl.MOVIE_AF_SPEED, "+2"))
+        assertTrue(cameraPropertyConfirmsSelection(snapshot, CameraControl.MOVIE_AF_SPEED_APPLY, "REC only"))
+        assertTrue(cameraPropertyConfirmsSelection(snapshot, CameraControl.MOVIE_AF_TRACKING_SENSITIVITY, "6"))
+        assertFalse(
+            cameraPropertyConfirmsSelection(CameraPropertySnapshot(), CameraControl.MOVIE_AF_SPEED, "0"),
+        )
+    }
+
+    @Test
     fun `white balance mode outranks retained Kelvin readback`() {
         val snapshot =
             CameraPropertySnapshot(
@@ -416,6 +486,44 @@ class CommandMonitorTest {
         assertEquals("800", iso.value)
         assertEquals(null, iso.request)
         assertContains(iso.unavailableReason.orEmpty(), "R3D NE")
+    }
+
+    /** OpenCine #428: a take locks the program, and R3D NE in Auto leaves no ISO to set. */
+    @Test
+    fun `a take locks Mode and R3D NE in Auto leaves no ISO`() {
+        fun tiles(codec: String, mode: String, bank: String? = null, recording: Boolean = false) =
+            commandDashboardPresentation(
+                snapshot =
+                    CameraPropertySnapshot(
+                        iso = 800,
+                        codec = codec,
+                        exposureMode = mode,
+                        userModeProgram = bank,
+                        controlCapabilities =
+                            CameraControlCapabilities(
+                                isoValues = listOf("800", "1600"),
+                                exposureModes = listOf("P", "A", "S", "M", "Auto"),
+                            ),
+                    ),
+                refreshStatus = CameraPropertyRefreshStatus.Ready,
+                sessionState =
+                    CameraSessionState.Connected(
+                        CameraIdentity(name = "ZR", model = "ZR", serialNumber = "ZR-01"),
+                    ),
+                tileOrder = CommandTileKind.entries.toList(),
+                recording = recording,
+            ).tiles.associateBy { it.kind }
+
+        val takeMode = tiles("H.265", "M", recording = true).getValue(CommandTileKind.MODE)
+        assertEquals(null, takeMode.request)
+        assertContains(takeMode.unavailableReason.orEmpty(), ": Locked while recording.")
+        assertEquals(CameraControl.EXPOSURE_MODE, tiles("R3D NE", "M").getValue(CommandTileKind.MODE).request?.control)
+
+        val r3dAuto = tiles("R3D NE", "Auto").getValue(CommandTileKind.ISO)
+        assertEquals(null, r3dAuto.request)
+        assertContains(r3dAuto.unavailableReason.orEmpty(), ": Read-only in the camera's current mode.")
+        assertEquals(null, tiles("R3D NE", "U2", bank = "Auto").getValue(CommandTileKind.ISO).request)
+        assertEquals(CameraControl.ISO, tiles("R3D NE", "M").getValue(CommandTileKind.ISO).request?.control)
     }
 
     @Test
