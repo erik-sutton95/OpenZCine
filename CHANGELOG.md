@@ -121,6 +121,14 @@ All notable changes to this project are documented here. The format is based on
   details carry them, as in OpenPocketCine (OpenCine #480).
 - Untested on hardware: the scan's run time and reads on a real body, and live view during it.
 
+### Added: Multiview tile tools
+
+- iOS and Android: the Multiview toolbar has GUIDES, FALSE and AUDIO. GUIDES draws Live View's
+  frame guides on every tile, following FIT or FILL; FALSE paints false color on every tile with
+  Live View's scale, read with the curve of each camera's recording tone; AUDIO (on by default)
+  shows each camera's left and right levels from its live-view header. Each tile's format line
+  ends with the tone it records in (OpenCine #483). Untested on hardware.
+
 ### Added: Multiview layouts and tile order
 
 - iOS and Android: the Multiview toolbar's LAYOUT button opens a layout picker with Center stage,

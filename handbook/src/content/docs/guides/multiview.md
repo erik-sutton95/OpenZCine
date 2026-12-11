@@ -85,7 +85,9 @@ them, so a Multiview problem report needs no separate log.
 **LAYOUT**, **FIT/FILL**, the collapsible toolbar, DISP and Record sit where
 they are in Live View, as in OpenPocketCine. Each tile
 shows the camera's name and model, its battery, its free card space, its timecode
-(**HH:MM:SS**, from the camera's live-view header) and its recording state. A Z
+(**HH:MM:SS**, from the camera's live-view header), its format line (the
+resolution, frame rate and codec, ending with the tone it records in, such as
+**N-Log**) and its recording state. A Z
 body reports no take length, so a recording tile reads **REC** without a running
 time (OpenPocketCine shows the camera's own). The selected camera's ISO, shutter,
 white balance and focus mode read along the bottom. Unknown values show a dash;
@@ -125,6 +127,23 @@ in: N-Log uses the N-Log look and Log3G10 (R3D NE) the Log3G10 look; SDR and HLG
 need none. The toolbar's LUT button toggles it for all cameras and a tile's
 camera options toggle it for one. The LUT affects monitoring only. Whether a
 body's live-view picture carries its log curve is untested.
+
+### Tile tools
+
+**GUIDES**, **FALSE** and **AUDIO** in the toolbar act on every tile at once, and
+Multiview keeps them for the next time. They stay on screen with DISP clean.
+
+- **GUIDES** draws frame guides on each tile's own picture, following FIT or
+  FILL. Press and hold GUIDES to choose the ratios (2.39:1 first, several at
+  once), the family and the mask, as in Live View.
+- **FALSE** paints false color on every tile with the scale chosen in Live View
+  (CineStop, Video, IRE or Limits). Each tile is read with the curve of the tone
+  its camera records in: N-Log, Log3G10 (R3D NE), SDR or HLG. A tile whose tone
+  is not read yet shows its normal picture rather than a guess. FALSE is offered
+  where the phone can render tile looks (Android 13 and later on Android).
+- **AUDIO** starts on. Each tile shows its camera's left and right levels from
+  the live-view header, on the same scale as Live View's meter. A body that does
+  not report levels shows no meter.
 
 ## Recording
 

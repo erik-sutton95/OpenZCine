@@ -271,6 +271,16 @@ class NikonAssistsTest {
     }
 
     @Test
+    fun `multiview false color reads the scale live view saved and an unmigrated store's older key`() {
+        assertEquals(FeedFalseColorScale.STOPS, persistedFalseColorScale(assist), "an empty store reads the Nikon default")
+        assist.edit().putString("fcScale", FeedFalseColorScale.IRE.id).apply()
+        assertEquals(FeedFalseColorScale.IRE, persistedFalseColorScale(assist), "before Live View migrates the store")
+        val state = restore()
+        state.shared.setFalseColor(nikonFalseColorScales.first { it.feedScale == FeedFalseColorScale.LIMITS })
+        assertEquals(FeedFalseColorScale.LIMITS, persistedFalseColorScale(assist))
+    }
+
+    @Test
     fun `legacy image-assist selections migrate once and become active choices`() {
         assist.edit()
             .putString("tokens", "zebra")
