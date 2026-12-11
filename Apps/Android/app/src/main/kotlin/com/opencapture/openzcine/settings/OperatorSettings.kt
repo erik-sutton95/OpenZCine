@@ -251,6 +251,14 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
      */
     public val focusPullEnabled: Toggle = Toggle("controls.focusPull", default = false)
 
+    /**
+     * Auto USB Connect (**default off**, iOS `PreferencesStore.loadAutoUSBConnectEnabled`): on, a saved
+     * USB-C setup connects by itself when it is the only USB camera attached and the app is idle
+     * ([com.opencapture.openzcine.pairing.usbAutoConnectCandidate]). Off, plugging a camera in only
+     * lists it and connecting is the operator's tap.
+     */
+    public val autoUsbConnectEnabled: Toggle = Toggle("connection.autoUsbConnect", default = false)
+
     private val levelStyleState = mutableStateOf(loadLevelStyle())
     private val streamPresetState = mutableStateOf(loadStreamPreset())
     private val qualityBiasState = mutableStateOf(loadQualityBias())

@@ -225,6 +225,15 @@ All notable changes to this project are documented here. The format is based on
   camera's own Wi-Fi, where the address is fixed, and while Local Network access is denied
   (OpenCine #445).
 
+### Changed: Auto USB Connect is an opt-in setting on both platforms
+
+- iOS and Android: Settings › Link has Auto USB Connect, off by default. On, a camera with a saved
+  USB-C setup connects by itself when it is the only USB camera plugged in and the app is waiting on
+  the cameras page, once per plug-in; a Disconnect with the cable still in stays disconnected. Off,
+  a plugged-in camera is listed and you tap to connect (OpenCine #478).
+- Android: plugging in a saved USB-C camera no longer connects it unless Auto USB Connect is on
+  (it always did before), matching iOS.
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of
