@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added: timecode settings
+
+- iOS and Android: the command monitor (DISP 3) has a Timecode section with Rec TC (Off, On,
+  On + HDMI), the run mode (Rec Run or Free Run), drop frame and the timecode origin
+  (00:00:00:00, 01:00:00:00, 10:00:00:00 or the camera clock). Reset TC under the Origin tab sets
+  the count back to 00:00:00:00. The tabs lock during a take, and all but Rec TC while Rec TC is
+  off, because the camera refuses those changes (OpenCine #453).
+
 ### Added: Mac camera module for the OpenCine desktop app
 
 - Mac: the module runs optimized for Mac, so text and controls show at normal Mac size instead of

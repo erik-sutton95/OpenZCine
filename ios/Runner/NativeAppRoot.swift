@@ -9599,6 +9599,12 @@ final class NativeAppModel {
                 connectionMessage = focusModeWriteMessage(
                     requested: pending.value,
                     reported: cameraPropertySnapshot.focusMode)
+            } else if pending.write.property == .timeCodeOrigin {
+                connectionMessage =
+                    NikonTimecodeOrigin(label: pending.value) == .reset
+                    ? "Timecode reset to 00:00:00:00." : "Timecode origin set to \(pending.value)."
+            } else if NikonTimecodeSettings.properties.contains(pending.write.property) {
+                connectionMessage = "Timecode set to \(pending.value)."
             } else {
                 connectionMessage = "\(pending.picker.title) set to \(pending.value)."
             }
@@ -9687,6 +9693,16 @@ final class NativeAppModel {
                     isShutterModeWrite
                         ? "Shutter angle/speed mode change was rejected by the camera."
                         : "ISO base circuit change was rejected by the camera.")
+            } else if NikonTimecodeSettings.properties.contains(pending.write.property) {
+                // A refused timecode write is a camera state (a take, the clock not set, an
+                // AirGlu link), not a control lock: say so and keep the picker usable.
+                if let actual = try? await session.readCameraProperty(pending.write.property) {
+                    guard cameraSession === session, connectionGeneration == sourceGeneration else {
+                        return true
+                    }
+                    applyCameraRead(pending.write.property, actual)
+                }
+                showMonitorNotice(NikonTimecodeSettings.refusedMessage)
             } else {
                 lockedControls.insert(pending.picker)
                 if let actual = try? await session.readCameraProperty(pending.write.property) {
@@ -10926,6 +10942,11 @@ final class NativeAppModel {
     /// on the camera itself flows straight into which tabs are live — the camera stays ground
     /// truth.
     func pickerModeDisabled(_ picker: CameraPicker, mode: Int) -> Bool {
+        if picker == .timecode {
+            // The body refuses every timecode write during a take, and all but Rec TC while it
+            // is off.
+            return timecodeLockedReason(mode: mode) != nil
+        }
         if picker == .stillISO {
             // Mode-aware: the full-auto programs own sensitivity — Manual grays out there.
             return mode == 1 && !stillAllowsManualISO
@@ -12593,6 +12614,12 @@ final class NativeAppModel {
 
     /// Segmented mode tabs for a picker (ISO layout follows the active codec + mode).
     func pickerModes(for picker: CameraPicker) -> [PickerMode] {
+        if picker == .timecode {
+            var modes = picker.modes
+            modes[3].options = NikonTimecodeSettings.originOptions(
+                current: cameraPropertySnapshot.timecode.origin)
+            return modes
+        }
         guard picker == .iso else { return picker.modes }
         return ISOPickerPolicy.pickerModes(
             codec: cameraState.codec, exposureMode: commandExposureMode
@@ -12685,6 +12712,14 @@ final class NativeAppModel {
         }
         let modes = pickerModes(for: picker)
         guard modes.indices.contains(mode) else { return cameraValue(for: picker) }
+        if picker == .timecode {
+            // Each tab is its own body setting; the base until the body reports it.
+            let timecode = cameraPropertySnapshot.timecode
+            let reported = [
+                timecode.recording, timecode.countUp, timecode.dropFrame, timecode.origin?.label,
+            ][mode]
+            return reported ?? modes[mode].base
+        }
         if picker == .focus {
             switch mode {
             case 1: return focusArea
@@ -12758,6 +12793,11 @@ final class NativeAppModel {
     /// tabs and the AUDIO tabs route to their own settings, everything else to the shared camera
     /// write.
     func applyPicker(_ picker: CameraPicker, mode: Int, value: String) {
+        if picker == .timecode {
+            guard Self.timecodeControls.indices.contains(mode) else { return }
+            applyTimecode(Self.timecodeControls[mode], value: value)
+            return
+        }
         if picker == .stillSize {
             // SIZE is two independent stills settings chosen by tab: the sensor-crop image area
             // (existing safe-point path, reshapes the feed frame) and the image-size string.
@@ -12884,6 +12924,63 @@ final class NativeAppModel {
             ? "Queued AUDIO \(value) for the next live-view safe point."
             : "Queued AUDIO \(value)."
         drainPendingWritesIfIdle()
+    }
+
+    /// The Timecode picker's tabs in order: Rec TC, Run, Drop Frame, Origin.
+    static let timecodeControls: [PTPCameraControl] = [
+        .recordTimecode, .timecodeCountUp, .timecodeDropFrame, .timecodeOrigin,
+    ]
+
+    /// Why a Timecode tab is locked now, or nil while it is writable: the body refuses timecode
+    /// writes during a take, and all but Rec TC while recording timecode is off.
+    func timecodeLockedReason(mode: Int) -> String? {
+        guard NikonTimecodeSettings.properties.indices.contains(mode) else { return nil }
+        return cameraPropertySnapshot.timecode.lockedReason(
+            Self.timecodeProperty(mode), isRecording: isRecording)
+    }
+
+    private static func timecodeProperty(_ mode: Int) -> PTPPropertyCode {
+        [.recordTimeCodes, .countUpMethod, .dropFrame, .timeCodeOrigin][mode]
+    }
+
+    /// Queues a timecode write (Rec TC, run mode, drop frame or origin) with an optimistic
+    /// snapshot update. Locked writes are refused here with the reason, never sent: the body
+    /// would answer Access_Denied. `completion` reports whether the body took it.
+    func applyTimecode(
+        _ control: PTPCameraControl, value: String, completion: ((Bool) -> Void)? = nil
+    ) {
+        guard let write = PTPCameraPropertyWrite.request(control: control, label: value) else {
+            connectionMessage = "Timecode value \(value) could not be encoded."
+            completion?(false)
+            return
+        }
+        if let reason = cameraPropertySnapshot.timecode.lockedReason(
+            write.property, isRecording: isRecording)
+        {
+            showMonitorNotice(reason)
+            completion?(false)
+            return
+        }
+        cameraPropertySnapshot = cameraPropertySnapshot.applying(
+            property: write.property, data: write.data)
+        guard !isDemoSession else {
+            completion?(true)
+            return
+        }
+        enqueueCameraWrite(
+            PendingCameraWrite(
+                picker: .timecode, value: value, write: write, completion: completion))
+        connectionMessage =
+            isMonitorPresented
+            ? "Queued timecode \(value) for the next live-view safe point."
+            : "Queued timecode \(value)."
+        drainPendingWritesIfIdle()
+    }
+
+    /// Resets the body's timecode to 00:00:00:00: the origin write with mode 0, sent even when
+    /// the origin already reads as a reset, because the count has moved on since.
+    func resetTimecode() {
+        applyTimecode(.timecodeOrigin, value: "Reset")
     }
 
     private func focusModeWriteMessage(requested: String, reported: String?) -> String {
@@ -14380,6 +14477,9 @@ enum CameraPicker: String, CaseIterable, Identifiable {
     case stabilization
     case mode
     case audio
+    /// The body's timecode settings (Rec TC, run mode, drop frame, origin), opened from the
+    /// command dashboard's Timecode section.
+    case timecode
     // Photography (stills) pickers — same drum popups, stills PTP properties. The movie pickers
     // above write movie properties and stay untouched in photo mode.
     case stillMode
@@ -14418,6 +14518,7 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         case .stabilization: "Stabilization"
         case .mode: "Mode"
         case .audio: "Audio"
+        case .timecode: "Timecode"
         case .stillMode: "Mode"
         case .stillISO: "ISO"
         case .stillShutter: "Shutter"
@@ -14443,6 +14544,7 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         case .stabilization: "VR · electronic VR"
         case .mode: "Exposure program"
         case .audio: "Sensitivity · input · wind · attenuator"
+        case .timecode: "Rec TC · run · drop frame · origin"
         case .stillMode: "Exposure program"
         case .stillISO: "Sensitivity"
         case .stillShutter: "Speed"
@@ -14468,6 +14570,7 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         case .stabilization: "STAB"
         case .mode, .stillMode: "MODE"
         case .audio: "AUDIO"
+        case .timecode: "TC"
         case .stillDrive: "DRIVE"
         case .stillMeter: "METER"
         case .stillSize: "SIZE"
@@ -14534,6 +14637,9 @@ enum CameraPicker: String, CaseIterable, Identifiable {
             // Five independent camera settings chosen by tab — routed per mode in `applyPicker`,
             // like FOCUS.
             nil
+        case .timecode:
+            // Four independent timecode settings chosen by tab, routed per mode in `applyPicker`.
+            nil
         case .stillMode:
             // Same shared `ExposureProgramMode` (0x500E) property the command MODE tile writes.
             .exposureMode
@@ -14579,6 +14685,8 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         // three user modes it does not own (#274).
         case .mode: PTPCameraPropertyDecoders.exposureProgramFallbackOptions
         case .audio: ["Auto"] + (1...20).map(String.init)
+        // Modes-driven (Rec TC | Run | Drop Frame | Origin tabs).
+        case .timecode: []
         case .stillMode: PTPCameraPropertyDecoders.exposureProgramFallbackOptions
         case .stillISO: StillPickerLadders.isoOptions
         case .stillShutter: StillPickerLadders.shutterOptions
@@ -14671,6 +14779,24 @@ enum CameraPicker: String, CaseIterable, Identifiable {
                 PickerMode(title: "Wind", options: ["OFF", "ON"], base: "OFF"),
                 PickerMode(title: "Atten", options: ["OFF", "ON"], base: "OFF"),
                 PickerMode(title: "Float", options: ["OFF", "ON"], base: "OFF"),
+            ]
+        case .timecode:
+            // Four independent timecode settings chosen by tab (video recording menu, Time
+            // codes). The Origin tab's choices grow with the body's own manual value
+            // (`NativeAppModel.pickerModes(for:)`).
+            [
+                PickerMode(
+                    title: "Rec TC", options: NikonTimecodeSettings.recordingOptions,
+                    base: NikonTimecodeSettings.recordingBase),
+                PickerMode(
+                    title: "Run", options: NikonTimecodeSettings.countUpOptions,
+                    base: NikonTimecodeSettings.countUpBase),
+                PickerMode(
+                    title: "Drop Frame", options: NikonTimecodeSettings.dropFrameOptions,
+                    base: NikonTimecodeSettings.dropFrameBase),
+                PickerMode(
+                    title: "Origin", options: NikonTimecodeSettings.originPresets,
+                    base: NikonTimecodeSettings.originBase),
             ]
         case .stillSize:
             // Two independent stills settings chosen by tab: the sensor-crop image area and the
@@ -14789,9 +14915,10 @@ enum CameraPicker: String, CaseIterable, Identifiable {
             return .compressionSetting
         case .stillPicture:
             return .activePicCtrlItem
-        case .iso, .iris, .resolution, .codec, .stabilization, .stillISO, .stillIris:
+        case .iso, .iris, .resolution, .codec, .stabilization, .stillISO, .stillIris, .timecode:
             // ISO circuits switch via `movieBaseISO`; IRIS, resolution and codec have their own
-            // dedicated descriptor paths; stabilization renders its own panel.
+            // dedicated descriptor paths; stabilization renders its own panel. Timecode choices
+            // are fixed by the spec on every body that has them (`NikonTimecodeSettings`).
             return nil
         }
     }

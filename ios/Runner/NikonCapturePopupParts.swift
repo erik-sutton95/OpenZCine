@@ -30,7 +30,7 @@ extension CameraPicker {
         case .codec: .codec
         case .iris, .stillIris: .aperture
         case .stillDrive: .drive
-        case .focus, .stillFocus, .stillMode, .stillSize, .audio: .independentTabs
+        case .focus, .stillFocus, .stillMode, .stillSize, .audio, .timecode: .independentTabs
         default: .settings
         }
     }
@@ -52,6 +52,7 @@ struct NikonLadderFooter: View {
             )
         }
         if picker == .codec { NikonCodecColorFooter() }
+        if picker == .timecode, case .value(let mode) = tab { NikonTimecodeFooter(mode: mode) }
         if picker == .stillDrive, case .value(let mode) = tab, mode == 1 || mode == 2 {
             let disabled = model.pickerModeDisabled(.stillDrive, mode: mode)
             MonitorCaptureStepper(
@@ -59,6 +60,42 @@ struct NikonLadderFooter: View {
                 value: model.photoTimerShotCount, range: 1...9
             ) { model.adjustPhotoTimerShots(by: $0 - model.photoTimerShotCount) }
             .disabled(disabled).opacity(disabled ? 0.35 : 1)
+        }
+    }
+}
+
+/// Under a Timecode tab: why it is locked, and on the Origin tab the reset action, which writes
+/// the reset even when the origin already reads 00:00:00:00 (the count has moved on since).
+struct NikonTimecodeFooter: View {
+    @Environment(NativeAppModel.self) private var model
+    let mode: Int
+
+    var body: some View {
+        let locked = model.timecodeLockedReason(mode: mode)
+        if mode == 3 {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Reset TC").font(MonitorTheme.font(11.5, weight: .semibold))
+                        .foregroundStyle(MonitorTheme.text)
+                    Text(locked ?? "Sets the count back to 00:00:00:00.")
+                        .font(MonitorTheme.font(9.5)).lineSpacing(2)
+                        .foregroundStyle(MonitorTheme.faint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Reset") { model.resetTimecode() }
+                    .font(MonitorTheme.font(11.5, weight: .semibold))
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("timecode.reset")
+                    .disabled(locked != nil)
+            }
+            .padding(.top, 9)
+            .overlay(alignment: .top) { Color.white.opacity(0.08).frame(height: 1) }
+        } else if let locked {
+            Text(locked).font(MonitorTheme.font(9.5)).lineSpacing(2)
+                .foregroundStyle(MonitorTheme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 9)
         }
     }
 }

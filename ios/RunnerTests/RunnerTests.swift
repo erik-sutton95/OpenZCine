@@ -3306,6 +3306,51 @@ extension RunnerTests {
         XCTAssertTrue(CameraPicker.stillFocus.modes[1].options.contains("3D tracking"))
     }
 
+    /// The command dashboard's Timecode section (#453): it appears once the body reports Rec TC,
+    /// each tile opens its Timecode tab centred on the body's value, a pick lands at once, and
+    /// the tabs lock where the body refuses them (a take; Rec TC off for the other three).
+    @MainActor
+    func testTimecodeSectionLocksWhereTheBodyRefusesAndWritesPicks() throws {
+        let model = NativeAppModel()
+        model.isDemoSession = true
+        XCTAssertTrue(model.commandTimecodeSections.isEmpty, "no section before the body reports")
+
+        model.applyCameraRead(.recordTimeCodes, Data([0]))
+        model.applyCameraRead(.timeCodeOrigin, Data([5, 0, 0, 0, 1, 2, 30, 0, 5]))
+        let section = try XCTUnwrap(model.commandTimecodeSections.first)
+        XCTAssertEqual(section.cells.map(\.title), ["Rec TC", "Run", "Drop Frame", "Origin"])
+        XCTAssertEqual(section.cells.map(\.value), ["Off", "\u{2014}", "\u{2014}", "02:30:00:05"])
+        XCTAssertEqual(
+            section.cells.map(\.request),
+            (0...3).map { NikonCommandRequest?.some(.init(picker: .timecode, mode: $0)) })
+        XCTAssertEqual(model.pickerModeValue(.timecode, mode: 3), "02:30:00:05")
+        XCTAssertTrue(model.pickerModes(for: .timecode)[3].options.contains("02:30:00:05"))
+
+        // Rec TC off: only Rec TC itself is writable.
+        XCTAssertFalse(model.pickerModeDisabled(.timecode, mode: 0))
+        XCTAssertTrue(model.pickerModeDisabled(.timecode, mode: 1))
+        model.applyPicker(.timecode, mode: 1, value: "Free Run")
+        XCTAssertNil(model.cameraPropertySnapshot.timecode.countUp)
+
+        model.applyPicker(.timecode, mode: 0, value: "On")
+        XCTAssertEqual(model.cameraPropertySnapshot.timecode.recording, "On")
+        XCTAssertFalse(model.pickerModeDisabled(.timecode, mode: 1))
+        model.applyPicker(.timecode, mode: 1, value: "Free Run")
+        model.applyPicker(.timecode, mode: 2, value: "Off")
+        model.applyPicker(.timecode, mode: 3, value: "10:00:00:00")
+        XCTAssertEqual(model.cameraPropertySnapshot.timecode.countUp, "Free Run")
+        XCTAssertEqual(model.cameraPropertySnapshot.timecode.dropFrame, "Off")
+        XCTAssertEqual(model.cameraPropertySnapshot.timecode.origin?.label, "10:00:00:00")
+        model.resetTimecode()
+        XCTAssertEqual(model.cameraPropertySnapshot.timecode.origin, .reset)
+
+        // A take locks every tab and drops picks.
+        model.isRecording = true
+        XCTAssertTrue((0...3).allSatisfy { model.pickerModeDisabled(.timecode, mode: $0) })
+        model.applyPicker(.timecode, mode: 0, value: "Off")
+        XCTAssertEqual(model.cameraPropertySnapshot.timecode.recording, "On")
+    }
+
     // MARK: - Controls that must be able to act
 
     /// The photography strip's WB tile reads the STILLS white balance. `WhiteBalance` (0x5005) and
