@@ -4,7 +4,10 @@ import com.opencapture.opencine.core.ConnectionFailure
 import com.opencapture.opencine.core.DiscoveryMode
 import com.opencapture.opencine.core.RecoveryAction
 import com.opencapture.opencine.core.RouteKind
+import com.opencapture.opencine.nikon.CameraConnectionPhase
+import com.opencapture.opencine.nikon.CameraConnectionProgress
 import com.opencapture.opencine.nikon.CameraIdentity
+import com.opencapture.opencine.nikon.CameraSession
 import com.opencapture.opencine.nikon.FakeCameraSession
 import com.opencapture.opencine.nikon.HostProbeVerdict
 import com.opencapture.opencine.nikon.NikonDialPurpose
@@ -13,17 +16,21 @@ import com.opencapture.opencine.nikon.NikonLocalInterface
 import com.opencapture.opencine.nikon.NikonPresence
 import com.opencapture.opencine.nikon.NikonConnectException
 import com.opencapture.opencine.nikon.NikonConnectRequest
+import com.opencapture.opencine.nikon.NikonConnectionPhase
 import com.opencapture.opencine.nikon.NikonSighting
 import com.opencapture.openzcine.transport.CameraListDiscovery
+import com.opencapture.openzcine.R
 import com.opencapture.openzcine.transport.DiscoveredCamera
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.emptyFlow
 import com.opencapture.opencine.nikon.CameraConnectionFailure
 import com.opencapture.opencine.nikon.UsbPtpOpenResult
-import com.opencapture.openzcine.R
 import com.opencapture.openzcine.transport.UsbPtpCamera
 import com.opencapture.openzcine.transport.UsbPtpCameraAccess
 import com.opencapture.openzcine.transport.UsbPtpCameraSource
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -44,12 +51,15 @@ class AppNikonConnectPortTest {
 
     private val connectCopy = PortCopy { id, args -> "$id ${args.joinToString()}".trim() }
 
-    private fun environment(usbCameraSource: UsbPtpCameraSource? = null) =
+    private fun environment(
+        usbCameraSource: UsbPtpCameraSource? = null,
+        createSession: (String) -> CameraSession = { FakeCameraSession(CameraIdentity("ZR_3001234", "ZR", "3001234")) },
+    ) =
         PairingEnvironment(
             joinCameraAp = { _, _ -> true },
             releaseCameraAp = {},
             hotspotCameras = emptyFlow(),
-            createSession = { FakeCameraSession(CameraIdentity("ZR_3001234", "ZR", "3001234")) },
+            createSession = createSession,
             usbCameraSource = usbCameraSource,
             createUsbSession = { error("no USB here") },
             credentials =
@@ -84,6 +94,48 @@ class AppNikonConnectPortTest {
         assertEquals("192.168.1.30", connection.host)
         assertEquals(RouteKind.INFRASTRUCTURE_NETWORK, connection.kind)
         assertEquals("ZR_3001234", paired?.savedCamera?.cameraName)
+    }
+
+    /** A saved profile the body refused and re-paired: the session waits on the body's Confirm. */
+    private class AwaitingBodyConfirm(code: String) :
+        CameraSession by FakeCameraSession(CameraIdentity("ZR_3001234", "ZR", "3001234")) {
+        private val progress = MutableStateFlow(CameraConnectionProgress())
+        private val confirm = CameraConnectionProgress(CameraConnectionPhase.CONFIRM_ON_CAMERA, code)
+        override val connectionProgress: StateFlow<CameraConnectionProgress> = progress
+
+        override suspend fun connect() {
+            progress.value = confirm
+            awaitCancellation()
+        }
+    }
+
+    /**
+     * Issue #444: the app accepts the pairing request itself, so the body's Confirm is the real
+     * gate, and the confirm step names the code the camera shows so the operator can match it.
+     */
+    @Test
+    fun theConfirmStepNamesTheCodeTheCameraShows() = runTest {
+        for ((code, expected) in listOf(
+            "4821" to "${R.string.conn_confirm_code_detail} ZR_3001234, 4821",
+            "" to "${R.string.conn_confirm_detail} ZR_3001234",
+        )) {
+            val connector =
+                SavedCameraConnector(environment { AwaitingBodyConfirm(code) }, { true }, { false }, backgroundScope, connectCopy)
+            connector.aliveHosts.value = setOf("192.168.1.30")
+            val port =
+                AppNikonConnectPort(
+                    connectCopy, connector, { listOf(studio) }, { null }, onPaired = {}, onForget = {},
+                    onExplicitUsbReconnect = {}, scope = backgroundScope, offersDiagnostics = false,
+                )
+            val attempt =
+                backgroundScope.launch {
+                    runCatching { port.connect(NikonConnectRequest.Saved("192.168.1.30", RouteKind.INFRASTRUCTURE_NETWORK)) }
+                }
+            runCurrent()
+
+            assertEquals(NikonConnectionPhase.CONFIRM_ON_CAMERA to expected, port.phase.value)
+            attempt.cancel()
+        }
     }
 
     @Test

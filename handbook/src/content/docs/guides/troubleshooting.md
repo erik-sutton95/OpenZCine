@@ -12,8 +12,14 @@ private report to OpenCapture with optional technical details, photos and a repl
 email; it goes once the phone has left camera Wi-Fi. For a local diagnostic export, use
 **Settings → Share Diagnostics**: it keeps a connect-attempt trace on the phone
 (body family, whether DeviceInfo was read, the pairing decision) until you send
-it. The same guide for operators is on the
-[support center](https://opencapture.org/openzcine/support/).
+it. With a camera connected, the export adds a read-only capability scan of it
+(model, firmware, the settings it lists with their ranges and current values,
+never the serial number or text settings). It reads nothing while the camera
+records, and over Wi-Fi it takes a few seconds. Multiview's log lines are in the
+export and in a problem report's technical details. With **Automatic error
+reports** on, a failed connect also sends its failure class (never the error
+text), at most once per class every 10 minutes. The same guide for operators is
+on the [support center](https://opencapture.org/openzcine/support/).
 
 :::caution[Keep reports clean]
 Never post camera Wi-Fi keys, pairing codes, private media or security

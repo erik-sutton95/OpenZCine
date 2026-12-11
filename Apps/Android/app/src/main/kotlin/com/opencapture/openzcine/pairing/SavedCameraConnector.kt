@@ -81,7 +81,7 @@ internal fun CameraConnectionFailure?.reason(): ConnectionFailure.Reason =
         CameraConnectionFailure.NON_NUMERIC_HOST,
         -> ConnectionFailure.Reason.NotFound
         CameraConnectionFailure.BUSY -> ConnectionFailure.Reason.HeldElsewhere
-        CameraConnectionFailure.OTHER, null -> ConnectionFailure.Reason.Other
+        CameraConnectionFailure.OTHER, CameraConnectionFailure.CAMERA_RECORDING, null -> ConnectionFailure.Reason.Other
     }
 
 /**
@@ -117,6 +117,25 @@ internal fun mayAutoReconnectUsb(
         record.host in attachedHosts &&
         record.host !in attemptedHosts &&
         record.host !in suppressedHosts
+
+/**
+ * The saved USB-C setup Auto USB Connect opens now, or null. Nothing unless the operator turned the
+ * setting on ([com.opencapture.openzcine.settings.OperatorSettings.autoUsbConnectEnabled]);
+ * [attachedCameraCount] counts every attached body, ready or still asking for permission, so a
+ * second camera leaves the choice to the operator; a body with no saved USB-C setup is only listed.
+ * [readyHosts] are the attached bodies the app may open, keyed like [SavedCameraRecord.host].
+ */
+internal fun usbAutoConnectCandidate(
+    enabled: Boolean,
+    saved: List<SavedCameraRecord>,
+    attachedCameraCount: Int,
+    readyHosts: Set<String>,
+    attemptedHosts: Set<String>,
+    suppressedHosts: Set<String>,
+): SavedCameraRecord? {
+    if (!enabled || attachedCameraCount != 1) return null
+    return saved.firstOrNull { mayAutoReconnectUsb(it, readyHosts, attemptedHosts, suppressedHosts) }
+}
 
 /**
  * The saved-setup reconnect owner (moved out of the old saved-cameras screen so the shared
