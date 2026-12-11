@@ -430,6 +430,18 @@ final class NikonAssistsTests: XCTestCase {
         XCTAssertNotNil(model.liveImageEffects.lut)
     }
 
+    /// The dragged LUT split divider reaches the live grade, so the picture splits where the
+    /// line is drawn rather than at the middle.
+    func testTheSplitDividerReachesTheLiveGrade() {
+        let model = NativeAppModel(assist: .restore(storage: defaults))
+        model.assist.set(.lut, visible: true, context: .liveView)
+        model.assist.splitComparison = true
+        XCTAssertEqual(model.liveImageEffects.splitBoundary, MonitorSplitComparison.centered)
+        model.assist.splitBoundary = 0.3
+        XCTAssertNotNil(model.liveImageEffects.splitComparison)
+        XCTAssertEqual(model.liveImageEffects.splitBoundary, 0.3, accuracy: 1e-9)
+    }
+
     /// Nikon's own assist entries are typed declarations on the shared list (EV and PLAY for
     /// stills, two level styles, no ND), and its level style is the shared one.
     func testNikonDeclaresItsOwnAssistsOnTheSharedList() {

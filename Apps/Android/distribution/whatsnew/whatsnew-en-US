@@ -1,1 +1,5 @@
 - The red recording border is back on the monitor, with a switch in Settings > Display (on by default).
+- Tool tray AF switch for tap focus, ROT switch to hold the screen's rotation.
+- Device Battery switch in Settings > Display.
+- LUT split divider can be set in the Look inspector.
+- Battery saver slows the scopes, not the picture.

@@ -217,7 +217,8 @@ flowchart TD
   `ScopeAssistSampling`. Android: `ScopeView.kt` (`FloatingScopePanels` on the shared
   `MonitorMovableScopePanel`, centres and sizes in the shared `MonitorAssistState`).
 - **Detail:** CPU path: `ScopeSampler` downsamples clean frame → bins/points at thermally throttled
-  intervals. Opt-in `ZC_GPU_SCOPES=1`: GPU atomic histogram (`GPUScopeSampler`); waveform/parade
+  intervals. Low Power Mode (iOS) and battery saver (Android, `rememberAndroidPowerSave`) slow the
+  scopes like a serious thermal state; the picture keeps its rate and the link tier is untouched. Opt-in `ZC_GPU_SCOPES=1`: GPU atomic histogram (`GPUScopeSampler`); waveform/parade
   scatter from `scopeScatterFrame` via Metal (`ScopeScatterView`). Traffic lights derived from
   shared sample bundle. The first launch on the shared stores copies the Nikon scope options, sizes
   and landscape positions once; Android moves its saved scope centres into the shared assist state
@@ -252,7 +253,10 @@ flowchart TD
 - **Code:** `LiveFeedModule` gestures, `LiveFocusBoxOverlay`, `NativeAppRoot.setFocusPoint`,
   `toggleFocusPointLock`, `resetFocusPoint`, `session.changeAfArea` at safe point.
 - **Detail:** Focus commands queued to safe point like record. Lock is app-only (visual); camera
-  still drives AF boxes from live-view header metadata.
+  still drives AF boxes from live-view header metadata. The tool tray's AF chip (shared Touch AF
+  switch, stored under `monitorDisplay.touchFocus.v1`, on by default) turns tap and hold focus on
+  the picture off; swipes still change DISP. iOS passes it as `MonitorPictureFocusInteraction.touch`,
+  Android folds it into `FocusFeedGestureContext.focusAvailable`.
 - 📝 Notes:
 
 ### MONITOR-10 — Interface lock

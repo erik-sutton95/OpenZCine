@@ -1,6 +1,10 @@
 New and changed
 
 - Settings > Display > Panel > Recording Border turns the red recording frame on or off. It is on by default.
+- The tool tray has an AF switch for tap focus and a ROT switch that holds the screen's rotation.
+- Settings > Display > Panel > Device Battery shows or hides this phone's own battery beside the camera's.
+- The LUT split divider can be dragged across the picture, or set in the Look inspector, and remembers where you left it.
+- Low Power Mode slows the scopes the same way a hot phone does. The picture keeps its frame rate.
 
 Fixes
 
@@ -9,3 +13,7 @@ Fixes
 What to test
 
 - Start a take from the phone and from the camera: a red frame should surround the monitor while the camera records and clear when it stops. Turn Recording Border off and check the frame stays away.
+- Turn AF off in the tool tray: tapping or holding the picture should no longer move or lock focus, and swiping still hides the chrome. Turn ROT on and turn the phone: the screen should stay put until ROT is off.
+- Turn Device Battery off: only the camera battery should remain in the status bar.
+- With a LUT and split comparison on, drag the divider and use Center in the Look inspector. Relaunch and check it stays put.
+- Turn on Low Power Mode with scopes open: the scopes should update more slowly while the picture stays smooth.
