@@ -29,6 +29,7 @@ internal val testPhoneStrings =
                 "Camera property readback is limited: ${args[0]}."
             R.string.command_reason_aperture ->
                 "This camera did not provide apertures for the mounted lens."
+            R.string.command_reason_aperture_camera_owned -> "The camera sets the aperture in this mode."
             R.string.command_reason_evr ->
                 "Electronic VR is unavailable for this camera or active codec."
             R.string.command_shutter_wait_lock -> "Waiting for the camera shutter lock state."

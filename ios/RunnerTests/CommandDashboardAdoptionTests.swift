@@ -413,6 +413,36 @@ import Testing
         #expect(sections[3].cells[0].request == nil)
     }
 
+    /// Wind and attenuator are two-value settings: a tap writes the other value once the camera
+    /// has reported one; before that it opens the picker.
+    @Test func windAndAttenuatorTilesToggleOnceTheirValueIsKnown() {
+        let model = NativeAppModel()
+        func audio(_ title: String) -> NikonCommandRequest? {
+            model.commandDashboardSections[2].cells.first { $0.title == title }?.request
+        }
+        #expect(audio("Wind")?.toggle == nil)
+        #expect(audio("Atten")?.toggle == nil)
+        model.applyCameraRead(.movWindNoiseReduction, Data([0]))
+        model.applyCameraRead(.movieAttenuator, Data([1]))
+        #expect(audio("Wind") == NikonCommandRequest(picker: .audio, mode: 2, toggle: "ON"))
+        #expect(audio("Atten") == NikonCommandRequest(picker: .audio, mode: 3, toggle: "OFF"))
+        #expect(audio("Input")?.toggle == nil)
+    }
+
+    /// Outside A and M the body refuses a movie aperture write, so the Iris tile is read-only
+    /// with the reason; in M, or while the program is unread, it opens its picker.
+    @Test func theIrisTileIsReadOnlyWhereTheCameraSetsTheAperture() {
+        let model = NativeAppModel()
+        func iris() -> NikonCommandTile? { model.commandDashboardTiles.first { $0.kind == .iris } }
+        #expect(iris()?.request == NikonCommandRequest(picker: .iris))
+        model.applyCameraRead(.exposureProgramMode, Data([0x02, 0x00]))  // P
+        #expect(iris()?.request == nil)
+        #expect(iris()?.unavailableReason == NikonMovieAperture.cameraOwnedReason)
+        #expect(model.readoutCue(for: .iris).dimmed)
+        model.applyCameraRead(.exposureProgramMode, Data([0x01, 0x00]))  // M
+        #expect(iris()?.request == NikonCommandRequest(picker: .iris))
+    }
+
     @Test func theHealthStripReadsTheCameraState() {
         let model = NativeAppModel()
         let health = model.commandDashboardHealth

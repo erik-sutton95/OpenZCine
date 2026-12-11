@@ -738,6 +738,55 @@ class CommandMonitorTest {
     }
 
     @Test
+    fun `wind and attenuator toggle once their value is known and the iris follows the mode`() {
+        fun presentation(exposureMode: String, windFilter: String?, userModeProgram: String? = null) =
+            commandDashboardPresentation(
+                snapshot =
+                    CameraPropertySnapshot(
+                        exposureMode = exposureMode,
+                        userModeProgram = userModeProgram,
+                        iris = "f/2.8",
+                        windFilter = windFilter,
+                        inputAttenuator = "ON",
+                        controlCapabilities =
+                            CameraControlCapabilities(
+                                irisValues = listOf("f/2.8", "f/4"),
+                                windFilters = listOf("OFF", "ON"),
+                                attenuators = listOf("OFF", "ON"),
+                            ),
+                    ),
+                refreshStatus = CameraPropertyRefreshStatus.Ready,
+                sessionState =
+                    CameraSessionState.Connected(
+                        CameraIdentity(name = "ZR", model = "ZR", serialNumber = "ZR-01"),
+                    ),
+                tileOrder = CommandTileKind.entries.toList(),
+            )
+
+        // Audio order is Sens, 32-bit, Input, Wind, Atten.
+        fun CommandDashboardPresentation.audio(index: Int) =
+            assertNotNull(sideSections.firstOrNull { it.title == "Audio" }, "audio section").cells[index]
+        fun CommandDashboardPresentation.iris() =
+            assertNotNull(tiles.firstOrNull { it.kind == CommandTileKind.IRIS }, "iris tile")
+
+        val manual = presentation("M", windFilter = "OFF")
+        // A tap writes the other value; the readback, not the tap, moves the tile.
+        assertEquals("ON", assertNotNull(manual.audio(3).request, "wind").toggle)
+        assertEquals("OFF", assertNotNull(manual.audio(4).request, "atten").toggle)
+        // An unknown value opens the picker instead of guessing.
+        assertNull(presentation("M", windFilter = null).audio(3).request?.toggle)
+        // The movie aperture is writable in A and M only; elsewhere the body sets it.
+        assertNotNull(manual.iris().request, "iris in M")
+        val program = presentation("P", windFilter = "OFF").iris()
+        assertNull(program.request)
+        assertEquals("f/2.8", program.value)
+        assertEquals("The camera sets the aperture in this mode.", program.unavailableReason)
+        // A user bank follows the program it stores.
+        assertNotNull(presentation("U1", "OFF", userModeProgram = "A").iris().request, "U1 as A")
+        assertNull(presentation("U2", "OFF", userModeProgram = "S").iris().request)
+    }
+
+    @Test
     fun `missing dynamic capability keeps current value visible and read only`() {
         val presentation =
             commandDashboardPresentation(

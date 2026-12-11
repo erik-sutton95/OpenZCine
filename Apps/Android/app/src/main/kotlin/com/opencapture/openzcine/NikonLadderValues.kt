@@ -149,7 +149,9 @@ internal fun ladderFormats(
         val format = recordingFormats.firstOrNull { it.token == token }
         CaptureFormatChoice(value = token, title = token,
             imageArea = format?.imageArea?.let { CaptureFormatGroup(it, it) },
-            resolution = format?.resolution?.let { CaptureFormatGroup(it, it) },
+            // The exact size is the identity, so two sizes of one class stay apart; it is also
+            // the picker's second line (iOS `nikonLadderFormats`).
+            resolution = format?.resolution?.let { CaptureFormatGroup(format.pixelSize ?: it, it, format.pixelSize) },
             frameRate = format?.frameRate?.let { CaptureFormatGroup(it, it) })
     }
 }

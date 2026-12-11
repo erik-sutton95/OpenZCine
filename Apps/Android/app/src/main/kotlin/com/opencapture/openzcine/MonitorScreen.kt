@@ -2470,7 +2470,15 @@ internal fun MonitorScreen(
                             if (MonitorDisplaySection.TIMECODE in available) it else it.copy(timecode = null)
                         }
                         CommandDashboard(commandPresentation, isPortrait, commandControlsEnabled && accepts,
-                            pendingCommandControl, openCommandControl, moveCommandTileTo,
+                            pendingCommandControl,
+                            { request ->
+                                // A two-value tile writes the other value; the readback decides.
+                                val single = request as? CommandControlRequest
+                                val toggle = single?.toggle
+                                if (single != null && toggle != null) applyCameraControl(single, toggle)
+                                else openCommandControl(request)
+                            },
+                            moveCommandTileTo,
                             link.label, link.bars, hero,
                             onExplain = { reason ->
                                 commandExplanation = commandTileExplanation(reason, commandPresentation.tiles.map { it.title })
