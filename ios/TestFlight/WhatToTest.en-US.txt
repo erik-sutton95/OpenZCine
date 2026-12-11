@@ -3,6 +3,7 @@ New and changed
 - Live stream the monitor picture to YouTube, Twitch, Facebook, Instagram or your own server: Settings > Sharing > Live stream, then Go live under the timecode. Not yet tested on a real stream.
 - Multiview: watch, set and record up to four Z bodies on one screen. Tap the grid icon in Your cameras. Not yet tested on camera hardware.
 - Camera presets in Settings > Controls save and recall exposure and white balance. GUIDES add Action safe and Title safe, and the monitor lock also holds the screen rotation.
+- Playback conform: 100p and 120p clips can also play at 48, 50, 59.94 and 60 fps. Desqueeze adds a 1.25x preset.
 
 Fixes
 
