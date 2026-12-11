@@ -93,6 +93,21 @@ flowchart TD
 - **Code:** `streamUntilStall` catch path, `startLiveView` outer loop.
 - 📝 Notes:
 
+### LIVE-RECORDING-01 - Link lost or app left while recording
+
+- **Status:** shipped (hardware behavior untested)
+- **Detail:** A Nikon body that records refuses OpenSession with Access_Denied until the take
+  ends (Nikon MTP spec (ZR), section 6.2). The shared recovery episode reads that refusal as the
+  take still rolling: it holds without spending its budget and asks every 5 s, and the card says
+  "Connection lost while recording. Camera still rolling. Reconnects when the take ends." A drop
+  while the header reported recording shows the same copy. Backgrounding while the camera
+  reports recording keeps the session and skips EndLiveView (field report: it can freeze the
+  body's monitor); on return, the first record state says "ZR is still recording." when the take
+  runs on. Closing the monitor mid-take leaves the same notice on the connect screen.
+- **Code:** `NativeAppModel.enterBackground`, `recoveryObservation`, `disconnect`;
+  Android `MonitorSessionRecoveryEffect` (`onCameraRecording`).
+- 📝 Notes: confirm the refusal over PTP-IP and the background guard on a ZR.
+
 ### LIVE-05 — Stream watchdog
 
 - **Status:** shipped

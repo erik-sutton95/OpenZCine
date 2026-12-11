@@ -313,12 +313,14 @@ struct LiveFeedModule: View {
             ZStack {
                 LiveFrameRaster(width: width, height: height)
                 LiveFeedFocusOverlay(lockProgress: progress)
+                FocusPullMarksOverlay(size: size)
                 if model.demoUIMode {
                     DemoFocusPointerSurface(model: model, size: size)
                 }
             }
         }
         .overlay { FeedAlignedAssists() }
+        .overlay(alignment: .top) { FocusPunchBadge() }
     }
 
     @ViewBuilder private func referenceOverlay(size: CGSize, zoom: MonitorPlaybackZoom) -> some View
