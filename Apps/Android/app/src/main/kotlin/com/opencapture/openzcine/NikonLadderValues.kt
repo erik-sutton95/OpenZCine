@@ -95,6 +95,8 @@ internal fun nikonCapturePopup(picker: MonitorPickerPresentation): NikonCaptureP
                 base = mode.markedValues.singleOrNull().orEmpty(),
                 current = mode.request.currentValue,
                 disabled = mode.disabled,
+                // The ISO builder already chose the body's list (or the ladder) for each tab.
+                advertised = mode.request.options.takeIf { facts.kind == NikonCapturePopupKind.ISO },
             )
         },
         typed = facts.typed ?: NikonControlSetting.entries.firstOrNull { it.control == first?.control },

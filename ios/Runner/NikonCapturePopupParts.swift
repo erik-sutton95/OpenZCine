@@ -30,7 +30,7 @@ extension CameraPicker {
         case .codec: .codec
         case .iris, .stillIris: .aperture
         case .stillDrive: .drive
-        case .focus, .stillFocus, .stillMode, .stillSize, .audio: .independentTabs
+        case .focus, .stillFocus, .stillMode, .stillSize, .audio, .timecode: .independentTabs
         default: .settings
         }
     }
@@ -44,14 +44,42 @@ struct NikonLadderFooter: View {
     let tab: NikonLadderControl
 
     var body: some View {
+        if picker == .focus, case .value(3) = tab {
+            // When the body's AF speed applies; locked with the speed during a take.
+            let locked = !NikonMovieAutofocus.isWritable(isRecording: model.isRecording)
+            MonitorCaptureToggle(
+                "REC only",
+                help: NikonMovieAutofocus.lockedReason(isRecording: model.isRecording)
+                    ?? "Applies the AF speed only while recording; standby focuses at normal speed.",
+                isOn: Binding(
+                    get: { model.cameraPropertySnapshot.movieAutofocus.applyWhen == "REC only" },
+                    set: { on in
+                        let when = on ? "REC only" : "Always"
+                        model.applyMovieAutofocus(.movieAFSpeedApply, value: when)
+                    })
+            )
+            .disabled(locked).opacity(locked ? 0.35 : 1)
+        }
+        if picker == .focus || picker == .stillFocus, case .value(0) = tab {
+            NikonTouchFocusStyleRow()
+        }
         if picker == .focus || picker == .stillFocus {
             MonitorCaptureToggle(
                 "Focus dial", help: "Shows a manual focus dial beside the picture.",
                 isOn: Binding(
                     get: { model.mfDriveScrubEnabled }, set: { model.mfDriveScrubEnabled = $0 })
             )
+            MonitorCaptureToggle(
+                "Focus pull",
+                help:
+                    "Pulls focus between up to six AF points you place on the picture. Replaces the "
+                    + "focus dial while on.",
+                isOn: Binding(get: { model.focusPullEnabled }, set: { model.focusPullEnabled = $0 })
+            )
+            .accessibilityIdentifier("focusPull.enabled")
         }
         if picker == .codec { NikonCodecColorFooter() }
+        if picker == .timecode, case .value(let mode) = tab { NikonTimecodeFooter(mode: mode) }
         if picker == .stillDrive, case .value(let mode) = tab, mode == 1 || mode == 2 {
             let disabled = model.pickerModeDisabled(.stillDrive, mode: mode)
             MonitorCaptureStepper(
@@ -387,6 +415,71 @@ struct NikonFocusStackFooter: View {
         }
         .padding(.top, 9)
         .overlay(alignment: .top) { Color.white.opacity(0.08).frame(height: 1) }
+    }
+}
+
+/// The operator's touch focus style: what a tap on the picture does besides moving the AF point.
+struct NikonTouchFocusStyleRow: View {
+    @Environment(NativeAppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Tap focus").font(MonitorTheme.font(11.5, weight: .semibold))
+                .foregroundStyle(MonitorTheme.text)
+            MonitorCaptureTabs(
+                options: NikonTouchFocusStyle.allCases, selection: model.touchFocusStyle,
+                title: \.label, identifier: { "touchFocusStyle.\($0.label)" },
+                select: { model.touchFocusStyle = $0 })
+            Text(Self.help(model.touchFocusStyle)).font(MonitorTheme.font(9.5)).lineSpacing(2)
+                .foregroundStyle(MonitorTheme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 9)
+        .overlay(alignment: .top) { Color.white.opacity(0.08).frame(height: 1) }
+    }
+
+    static func help(_ style: NikonTouchFocusStyle) -> String {
+        switch style {
+        case .auto: "Follows the AF mode: AF-S focuses once, AF-C and AF-F chase the point."
+        case .instant: "Every tap focuses at once, like a half-press."
+        case .cinematic: "AF-C and AF-F rack to the point at the camera's AF speed."
+        }
+    }
+}
+
+/// Under a Timecode tab: why it is locked, and on the Origin tab the reset action, which writes
+/// the reset even when the origin already reads 00:00:00:00 (the count has moved on since).
+struct NikonTimecodeFooter: View {
+    @Environment(NativeAppModel.self) private var model
+    let mode: Int
+
+    var body: some View {
+        let locked = model.timecodeLockedReason(mode: mode)
+        if mode == 3 {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Reset TC").font(MonitorTheme.font(11.5, weight: .semibold))
+                        .foregroundStyle(MonitorTheme.text)
+                    Text(locked ?? "Sets the count back to 00:00:00:00.")
+                        .font(MonitorTheme.font(9.5)).lineSpacing(2)
+                        .foregroundStyle(MonitorTheme.faint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Reset") { model.resetTimecode() }
+                    .font(MonitorTheme.font(11.5, weight: .semibold))
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("timecode.reset")
+                    .disabled(locked != nil)
+            }
+            .padding(.top, 9)
+            .overlay(alignment: .top) { Color.white.opacity(0.08).frame(height: 1) }
+        } else if let locked {
+            Text(locked).font(MonitorTheme.font(9.5)).lineSpacing(2)
+                .foregroundStyle(MonitorTheme.faint)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 9)
+        }
     }
 }
 

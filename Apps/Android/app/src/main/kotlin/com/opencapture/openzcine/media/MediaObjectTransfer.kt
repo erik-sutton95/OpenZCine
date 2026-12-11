@@ -129,6 +129,8 @@ internal fun prepareMediaObjectTransfer(
     bridge: MediaObjectTransferBridge,
     cameraTransferAvailable: Boolean = true,
     onResolvedSize: (Long) -> Unit = {},
+    /** Counts a finished transfer as a card read (#464); null counts nothing. */
+    readSpeed: LinkReadSpeed? = LinkReadSpeed.shared,
 ): MediaTransferPreparation {
     val cached =
         try {
@@ -171,7 +173,9 @@ internal fun prepareMediaObjectTransfer(
                 handle = clip.handle.toInt(),
                 reportedSize = totalBytes,
                 resumeOffset = entry.downloadedBytes,
-                listener = entry.mediaTransferListener(),
+                listener = entry.mediaTransferListener().let { listener ->
+                    readSpeed?.measuring(listener, entry.downloadedBytes) ?: listener
+                },
             )
         }
         MediaTransferPreparation.Ready(entry)

@@ -2,11 +2,16 @@ package com.opencapture.openzcine
 
 import com.opencapture.opencine.cameracontrols.CaptureCodecColorSectionView
 import com.opencapture.opencine.cameracontrols.CaptureCodecColorTabs
+import com.opencapture.opencine.cameracontrols.ModeBar
 import com.opencapture.opencine.cameracontrols.PrefToggle
 import com.opencapture.opencine.vocabulary.CaptureCodecColorChoices
 import com.opencapture.opencine.vocabulary.CaptureCodecColorSection
 import com.opencapture.opencine.nikon.WhiteBalanceTint
 import com.opencapture.opencine.nikon.FocusPickerPolicy
+import com.opencapture.opencine.nikon.NikonLadderControl
+import com.opencapture.opencine.nikon.NikonMovieAutofocus
+import com.opencapture.opencine.nikon.TouchFocusStyle
+import com.opencapture.opencine.nikon.NikonExposureProgram
 import com.opencapture.opencine.nikon.ShutterPickerPolicy
 import com.opencapture.opencine.nikon.StillPickerLadders
 import com.opencapture.opencine.appkit.MonitorControlModel
@@ -49,7 +54,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.opencapture.opencine.nikon.CameraControl
+import com.opencapture.opencine.nikon.NikonFocusPunch
 import com.opencapture.opencine.core.SettingKey
 import com.opencapture.opencine.nikonwire.MonitorRelayWire
 import com.opencapture.opencine.nikon.IsoPickerPolicy
@@ -79,6 +86,9 @@ internal enum class MonitorPickerKind {
     WHITE_BALANCE,
     RESOLUTION,
     CODEC,
+
+    /** Exposure compensation, video and photo alike (OpenCine #434). */
+    EV,
 
     // Photography-only pickers (iOS `CameraPicker.isStillPicker` set; the
     // shared kinds above are reused by the stills strip with stills writes).
@@ -262,6 +272,18 @@ internal fun monitorCaptureSettings(
     isoAuto: Boolean? = null,
     /** Exposure program mode (M/P/A/S/…); Auto Off / manual ISO only in M. */
     exposureMode: String? = null,
+    /** The body's movie AF speed and tracking for the FOCUS popup's last two tabs (#436). */
+    movieAutofocus: MovieAutofocusTabs? = null,
+    /** The body's Punch ladder (`options(FOCUS_PUNCH)`); empty leaves FOCUS without the tab. */
+    focusPunchOptions: List<String> = emptyList(),
+    /** The camera magnifier readback (`CameraPropertySnapshot.focusPunch`). */
+    focusPunch: String? = null,
+    /** A take is rolling: the body does not magnify the picture it sends then. */
+    recording: Boolean = false,
+    /** The movie ISO values the body lists for the codec; empty until read (OpenCine #433). */
+    isoOptions: List<String> = emptyList(),
+    /** The body's model name; only a ZR's ISO drum marks native bases. */
+    cameraName: String? = null,
 ): List<MonitorCaptureSettingPresentation> {
     val primary = dashboard.tiles.associateBy(CommandTilePresentation::kind)
     val focus =
@@ -331,6 +353,10 @@ internal fun monitorCaptureSettings(
             areaTile = focus.getOrNull(1),
             subjectTile = focus.getOrNull(2),
             strings = strings,
+            movieAutofocus = movieAutofocus,
+            punchOptions = focusPunchOptions,
+            punchLive = focusPunch,
+            recording = recording,
         )
     val isoTile = primary[CommandTileKind.ISO]
     val shutterTile = primary[CommandTileKind.SHUTTER]
@@ -356,6 +382,8 @@ internal fun monitorCaptureSettings(
             isoAuto = isoAuto,
             exposureMode = exposureMode,
             strings = strings,
+            isoOptions = isoOptions,
+            cameraName = cameraName,
         )
     val shutterPresentation =
         shutterPickerPresentation(
@@ -371,8 +399,23 @@ internal fun monitorCaptureSettings(
                             ?.contains("locked", ignoreCase = true) == true
                     ),
         )
-    // iOS CameraDisplayState.preview order: ISO · SHUTTER · IRIS · WB · FOCUS.
-    return listOf(
+    // The program leads the video strip, since it decides who owns ISO, shutter and iris; it hides
+    // in R3D NE, where ISO is manual in every program (OpenCine #428; iOS `videoStripValues`).
+    val modeSetting =
+        if (NikonExposureProgram.showsVideoReadout(codec)) {
+            single(
+                MonitorPickerKind.MODE,
+                strings.resolve(R.string.camera_label_mode),
+                widestValue = "Auto",
+                subtitle = strings.resolve(R.string.camera_subtitle_mode),
+                tile = primary[CommandTileKind.MODE],
+            )
+        } else {
+            null
+        }
+    // iOS CameraDisplayState.preview order: (MODE ·) ISO · SHUTTER · IRIS · (EV ·) WB · FOCUS.
+    return listOfNotNull(
+        modeSetting,
         MonitorCaptureSettingPresentation(
             kind = MonitorPickerKind.ISO,
             label = strings.resolve(R.string.camera_label_iso),
@@ -415,6 +458,18 @@ internal fun monitorCaptureSettings(
                 unavailableReason = if (presentation == null) irisTile?.unavailableReason else null,
             )
         },
+        // EV follows IRIS once the body reports video exposure compensation, in every codec
+        // (OpenCine #434; iOS `videoStripValues`). Greyed in M with manual ISO.
+        exposure.getOrNull(4)?.let { evTile ->
+            single(
+                MonitorPickerKind.EV,
+                strings.resolve(R.string.camera_label_ev),
+                widestValue = "+3.0",
+                subtitle = strings.resolve(R.string.camera_subtitle_ev),
+                tile = evTile,
+                dimmed = evTile.request == null,
+            )
+        },
         run {
             val wbTile = primary[CommandTileKind.WHITE_BALANCE]
             val tintTile = exposure.getOrNull(3)
@@ -442,13 +497,19 @@ internal fun monitorCaptureSettings(
 /**
  * iOS `CameraPicker.focus.modes` — three independent tabs (AF Mode / Area /
  * Subject), each its own camera control. Ladders match iOS; multi-value camera
- * enums merge in extras without replacing the full AF Mode set.
+ * enums merge in extras without replacing the full AF Mode set. The camera
+ * magnifier's Punch tab follows last, only when the body lists a ladder, and
+ * grays out during a take (iOS `focusPunchModes`).
  */
 internal fun focusPickerPresentation(
     afModeTile: CommandTilePresentation?,
     areaTile: CommandTilePresentation?,
     subjectTile: CommandTilePresentation?,
     strings: PhoneStringResolver,
+    movieAutofocus: MovieAutofocusTabs? = null,
+    punchOptions: List<String> = emptyList(),
+    punchLive: String? = null,
+    recording: Boolean = false,
 ): MonitorPickerPresentation? {
     fun drum(
         tabLabel: String,
@@ -517,7 +578,26 @@ internal fun focusPickerPresentation(
                 base = FocusPickerPolicy.SUBJECT_BASE,
                 live = subjectLive,
             ),
-        )
+        ) +
+            (if (afModeTile != null && movieAutofocus != null) movieAutofocusModes(movieAutofocus, strings) else emptyList()) +
+            // Punch is the last tab, as on iOS, so the tabs before it keep their indices.
+            listOfNotNull(
+                punchOptions.takeIf(List<String>::isNotEmpty)?.let { options ->
+                    MonitorPickerModePresentation(
+                        label = FOCUS_PUNCH_TAB,
+                        request =
+                            CommandControlRequest(
+                                title = strings.resolve(R.string.camera_label_focus),
+                                control = CameraControl.FOCUS_PUNCH,
+                                currentValue =
+                                    punchLive?.takeIf { it in options } ?: NikonFocusPunch.OFF_LABEL,
+                                options = options,
+                            ),
+                        detail = FOCUS_PUNCH_DETAIL,
+                        disabled = recording,
+                    )
+                },
+            )
     if (modes.isEmpty()) return null
 
     val initialMode =
@@ -538,6 +618,61 @@ internal fun focusPickerPresentation(
         initialModeIndex = initialMode.coerceIn(0, modes.lastIndex),
     )
 }
+
+/** The body's movie AF speed and tracking readback, and whether a take is running (#436). */
+internal data class MovieAutofocusTabs(
+    val speed: String?,
+    val trackingSensitivity: String?,
+    val recording: Boolean,
+)
+
+/**
+ * The FOCUS popup's AF Speed and Tracking tabs (iOS `CameraPicker.focus` modes 3 and 4): fixed
+ * ladders on every Z body, centred on the body's readback, and grayed during a take, where the
+ * body refuses both.
+ */
+internal fun movieAutofocusModes(
+    state: MovieAutofocusTabs,
+    strings: PhoneStringResolver,
+): List<MonitorPickerModePresentation> {
+    val locked = !NikonMovieAutofocus.isWritable(state.recording)
+    fun drum(label: String, detail: String, control: CameraControl, options: List<String>, base: String, live: String?) =
+        MonitorPickerModePresentation(
+            label = label,
+            detail = detail,
+            request =
+                CommandControlRequest(
+                    title = strings.resolve(R.string.camera_label_focus),
+                    control = control,
+                    currentValue = live?.takeIf { it in options } ?: base,
+                    options = options,
+                ),
+            disabled = locked,
+        )
+    return listOf(
+        drum(
+            "AF Speed", "-5 slow · +5 fast", CameraControl.MOVIE_AF_SPEED,
+            NikonMovieAutofocus.speedOptions, NikonMovieAutofocus.SPEED_BASE, state.speed,
+        ),
+        drum(
+            "Tracking", "1 high · 7 low", CameraControl.MOVIE_AF_TRACKING_SENSITIVITY,
+            NikonMovieAutofocus.trackingSensitivityOptions, NikonMovieAutofocus.TRACKING_SENSITIVITY_BASE,
+            state.trackingSensitivity,
+        ),
+    )
+}
+
+/** iOS `CameraPicker.focusPunchTitle`: the FOCUS popup's camera-magnifier tab. */
+internal const val FOCUS_PUNCH_TAB = "Punch"
+private const val FOCUS_PUNCH_DETAIL = "Camera magnifier"
+
+/**
+ * The on-picture badge while the camera magnifier is engaged ("PUNCH 200%"), null
+ * when the picture is whole, during a take, or for a relay watcher (iOS
+ * `focusPunchBadge`).
+ */
+internal fun focusPunchBadge(focusPunch: String?, recording: Boolean, watcher: Boolean): String? =
+    focusPunch?.takeIf { !recording && !watcher && NikonFocusPunch.isPunched(it) }?.let { "PUNCH $it" }
 
 /**
  * The host's strip labels on the wire (iOS `CameraDisplayState.values`) mapped to this shell's
@@ -767,10 +902,12 @@ internal fun shutterPickerPresentation(
  * Projects the ISO capture-bar picker from [IsoPickerPolicy] (iOS
  * `ISOPickerPolicy` / `PickerPanel`).
  *
- * - R3D NE: Low Base / High Base tabs with full ladders + base-ISO activate.
- * - Other codecs: Auto On / Auto Off tabs + unified drum (exit auto by picking ISO).
+ * - R3D NE: Low Base / High Base tabs + base-ISO activate; the active circuit's list fills its
+ *   own tab, the circuit ladder the other.
+ * - Other codecs: Auto On / Auto Off tabs + one drum (exit auto by picking ISO).
  * - Auto Off / manual drum only when [exposureMode] is **M**.
- * Options always come from the policy (not a partial camera enum).
+ * The drum is the body's own list for the codec ([isoOptions]), with the policy ladders while it
+ * lists none (OpenCine #433); only a ZR ([cameraName]) marks native bases.
  */
 internal fun isoPickerPresentation(
     isoTile: CommandTilePresentation?,
@@ -779,6 +916,8 @@ internal fun isoPickerPresentation(
     isoAuto: Boolean?,
     exposureMode: String?,
     strings: PhoneStringResolver,
+    isoOptions: List<String> = emptyList(),
+    cameraName: String? = null,
 ): MonitorPickerPresentation? {
     // Prefer live ISO. Auto-mode tiles may read "A3200" / "Auto" — strip the Auto prefix for the drum.
     val live =
@@ -800,11 +939,13 @@ internal fun isoPickerPresentation(
     }
     val title = strings.resolve(R.string.camera_label_iso)
     val subtitle = IsoPickerPolicy.pickerSubtitle(codec, exposureMode)
-    val ladder = IsoPickerPolicy.unifiedOptions
-    // Inject Auto-driven values outside the fixed ladder (e.g. 51200).
+    // The body's list for a single-drum codec; R3D NE fills each circuit tab below.
+    val listed = isoOptions.takeIf { it.isNotEmpty() && !dual }
+    val ladder = listed ?: IsoPickerPolicy.unifiedOptions
+    // Inject Auto-driven values outside the list (e.g. 51200).
     val options =
         if (live != null && live !in ladder) {
-            IsoPickerPolicy.options(codec, 0, includingLiveISO = live)
+            IsoPickerPolicy.options(codec, 0, includingLiveISO = live, advertised = listed)
         } else {
             ladder
         }
@@ -819,6 +960,7 @@ internal fun isoPickerPresentation(
                         codec = codec,
                         modeIndex = 0,
                         includingLiveISO = live,
+                        advertised = listed,
                     )
                 MonitorPickerModePresentation(
                     label = mode.title,
@@ -850,7 +992,7 @@ internal fun isoPickerPresentation(
                     // immediately re-write the live Auto value (it may sit outside the
                     // manual ladder, e.g. 51200) — the operator picks a manual step next.
                     applyValueOnActivate = false,
-                    markedValues = IsoPickerPolicy.markedValues(codec, 0),
+                    markedValues = IsoPickerPolicy.markedValues(codec, 0, cameraName),
                 )
             }
         val cameraOwned =
@@ -864,7 +1006,7 @@ internal fun isoPickerPresentation(
                 IsoPickerPolicy.autoISOModeIndex(codec, isoAuto, exposureMode),
             // Drum is camera-owned while Auto is on or (non-R3D) mode is not M.
             drumInteractionLocked = cameraOwned,
-            popup = isoPopup(title, subtitle, codec, live).copy(
+            popup = isoPopup(title, subtitle, codec, live, cameraName).copy(
                 circuitIndex = IsoPickerPolicy.autoISOModeIndex(codec, isoAuto, exposureMode),
                 autoIso = true, isoCameraOwned = cameraOwned,
                 allowsManualIso = IsoPickerPolicy.allowsManualISO(codec, exposureMode),
@@ -888,19 +1030,22 @@ internal fun isoPickerPresentation(
                                 currentValue = current,
                                 options = options,
                             ),
-                        markedValues = IsoPickerPolicy.markedValues(codec, 0),
+                        markedValues = IsoPickerPolicy.markedValues(codec, 0, cameraName),
                     ),
                 ),
-            popup = isoPopup(title, subtitle, codec, live),
+            popup = isoPopup(title, subtitle, codec, live, cameraName),
         )
     }
     val baseLabel = baseIsoTile?.value?.takeIf { it != "—" }
     val highBase = baseLabel.equals("High", ignoreCase = true)
     val modes =
         IsoPickerPolicy.pickerModes(codec).mapIndexed { index, mode ->
+            // The body lists only its active circuit; the other tab keeps its ladder.
+            val circuitOptions =
+                IsoPickerPolicy.options(codec, index, advertised = isoOptions.takeIf { it.isNotEmpty() })
             val circuitCurrent =
                 when {
-                    live != null && live in mode.options -> live
+                    live != null && live in circuitOptions -> live
                     else -> mode.base
                 }
             val baseValue = if (index == 0) "Low" else "High"
@@ -912,7 +1057,7 @@ internal fun isoPickerPresentation(
                         title = title,
                         control = CameraControl.ISO,
                         currentValue = circuitCurrent,
-                        options = mode.options,
+                        options = circuitOptions,
                     ),
                 activateRequest =
                     CommandControlRequest(
@@ -921,7 +1066,7 @@ internal fun isoPickerPresentation(
                         currentValue = baseValue,
                         options = listOf("Low", "High"),
                     ),
-                markedValues = IsoPickerPolicy.markedValues(codec, index),
+                markedValues = IsoPickerPolicy.markedValues(codec, index, cameraName),
             )
         }
     // R3D NE dual-base is always manual ISO (even in A/S/P) — never gate on exposure mode.
@@ -931,15 +1076,17 @@ internal fun isoPickerPresentation(
         subtitle = subtitle,
         modes = modes,
         initialModeIndex = if (highBase) 1 else 0,
-        popup = isoPopup(title, subtitle, codec, live).copy(circuitIndex = if (highBase) 1 else 0, dualBaseIso = true),
+        popup = isoPopup(title, subtitle, codec, live, cameraName)
+            .copy(circuitIndex = if (highBase) 1 else 0, dualBaseIso = true),
     )
 }
 
-/** The movie ISO popup's facts every layout shares: the codec picks the ladders and marks. */
-private fun isoPopup(title: String, subtitle: String, codec: String, live: String?) = NikonCapturePopupState(
-    kind = NikonCapturePopupKind.ISO, title = title, subtitle = subtitle, modes = emptyList(),
-    codec = codec, liveIso = live?.toIntOrNull(),
-)
+/** The movie ISO popup's facts every layout shares: the codec and body pick the ladders and marks. */
+private fun isoPopup(title: String, subtitle: String, codec: String, live: String?, cameraName: String?) =
+    NikonCapturePopupState(
+        kind = NikonCapturePopupKind.ISO, title = title, subtitle = subtitle, modes = emptyList(),
+        codec = codec, cameraName = cameraName.orEmpty(), liveIso = live?.toIntOrNull(),
+    )
 
 /** The common capture setting this picker edits; null for a Nikon-only picker. */
 internal val MonitorPickerKind.commonSettingKey: SettingKey?
@@ -1001,6 +1148,16 @@ internal fun MonitorControlPickerPanel(
     mfScrubEnabled: Boolean = true,
     /** Flips the focus-scrub preference; null omits the FOCUS popup's toggle row. */
     onToggleMfScrub: (() -> Unit)? = null,
+    /** Current focus pull preference (#437), shown as a toggle row in the FOCUS popup. */
+    focusPullEnabled: Boolean = false,
+    /** Flips the focus pull preference; null omits the row. */
+    onToggleFocusPull: (() -> Unit)? = null,
+    /** The body's AF speed when-to-apply readback, for the AF Speed tab's REC only row. */
+    afSpeedApply: String? = null,
+    /** The operator's touch focus style, shown under the AF Mode tab; null omits the row. */
+    touchFocusStyle: TouchFocusStyle? = null,
+    /** Stores a new touch focus style. */
+    onTouchFocusStyle: ((TouchFocusStyle) -> Unit)? = null,
     /** The camera's reported typed recording formats for the resolution sheet. */
     recordingFormats: List<com.opencapture.opencine.nikon.NikonRecordingFormatPresentation> = emptyList(),
     /**
@@ -1046,10 +1203,27 @@ internal fun MonitorControlPickerPanel(
                     onAdjust = onAdjustTimerShots,
                 )
             }
+            if (picker.kind == MonitorPickerKind.FOCUS) {
+                val tabControl =
+                    (tab.key as? NikonLadderControl.Value)?.let { picker.modes.getOrNull(it.index)?.request?.control }
+                if (tabControl == CameraControl.MOVIE_AF_SPEED) {
+                    AfSpeedApplyRow(
+                        applyWhen = afSpeedApply,
+                        enabled = writeEnabled && !tab.disabled,
+                        locked = tab.disabled,
+                    ) { label -> onSelect(movieAfSpeedApplyRequest(afSpeedApply), label) }
+                }
+                if (tabControl == CameraControl.FOCUS_MODE && touchFocusStyle != null && onTouchFocusStyle != null) {
+                    TouchFocusStyleRow(style = touchFocusStyle, onSelect = onTouchFocusStyle)
+                }
+            }
             if (ladderShowsFocusStack(picker, tab)) focusStackFooter?.invoke()
             if (ladderShowsInterval(picker, tab)) intervalFooter?.invoke()
             if (picker.kind == MonitorPickerKind.FOCUS && onToggleMfScrub != null) {
                 MfScrubToggleRow(enabled = mfScrubEnabled, onToggle = onToggleMfScrub)
+            }
+            if (picker.kind == MonitorPickerKind.FOCUS && onToggleFocusPull != null) {
+                FocusPullToggleRow(enabled = focusPullEnabled, onToggle = onToggleFocusPull)
             }
             if (picker.kind == MonitorPickerKind.CODEC && codecColor?.showsColor == true) {
                 CaptureCodecColorSectionView(CaptureCodecColorSection.COLOR) {
@@ -1075,6 +1249,71 @@ internal fun movieToneRequest(choices: CaptureCodecColorChoices): CommandControl
         currentValue = choices.selectedColorChoice?.label.orEmpty(),
         options = choices.colors.filter { it.isEditable }.map { it.label },
     )
+
+/** The typed write for the AF Speed tab's REC only row (`MovieAfSpeedWhenToApply`). */
+internal fun movieAfSpeedApplyRequest(current: String?): CommandControlRequest =
+    CommandControlRequest(
+        title = "AF Speed",
+        control = CameraControl.MOVIE_AF_SPEED_APPLY,
+        currentValue = current ?: NikonMovieAutofocus.APPLY_BASE,
+        options = NikonMovieAutofocus.applyOptions,
+    )
+
+/** iOS `NikonLadderFooter` AF Speed row: the speed applies always or only while recording. */
+@Composable
+private fun AfSpeedApplyRow(applyWhen: String?, enabled: Boolean, locked: Boolean, onSelect: (String) -> Unit) {
+    PrefToggle(
+        title = "REC only",
+        help = NikonMovieAutofocus.lockedReason(isRecording = locked)
+            ?: "Applies the AF speed only while recording; standby focuses at normal speed.",
+        checked = applyWhen == "REC only",
+        enabled = enabled,
+        onCheckedChange = { on -> onSelect(if (on) "REC only" else "Always") },
+    )
+}
+
+/** iOS `NikonTouchFocusStyleRow`: what a tap on the picture does besides moving the AF point. */
+@Composable
+private fun TouchFocusStyleRow(style: TouchFocusStyle, onSelect: (TouchFocusStyle) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Tap focus", style = chromeStyle(11.5f, FontWeight.SemiBold), color = LiveDesign.text)
+        ModeBar(
+            tabs = TouchFocusStyle.entries.map { it.label },
+            selected = TouchFocusStyle.entries.indexOf(style),
+            enabled = true,
+            onSelect = { onSelect(TouchFocusStyle.entries[it]) },
+        )
+        Text(
+            touchFocusStyleHelp(style),
+            style = chromeStyle(9.5f, FontWeight.Normal).copy(lineHeight = 13.3.sp),
+            color = LiveDesign.faint,
+        )
+    }
+}
+
+/** The help line under the Tap focus row, the same words as iOS. */
+internal fun touchFocusStyleHelp(style: TouchFocusStyle): String =
+    when (style) {
+        TouchFocusStyle.AUTO -> "Follows the AF mode: AF-S focuses once, AF-C and AF-F chase the point."
+        TouchFocusStyle.INSTANT -> "Every tap focuses at once, like a half-press."
+        TouchFocusStyle.CINEMATIC -> "AF-C and AF-F rack to the point at the camera's AF speed."
+    }
+
+/** Focus pull between AF points (#437); on, the Focus Panel takes the focus dial's place. */
+@Composable
+private fun FocusPullToggleRow(enabled: Boolean, onToggle: () -> Unit) {
+    PrefToggle(
+        title = "Focus pull",
+        help = FOCUS_PULL_TOGGLE_HELP,
+        checked = enabled,
+        enabled = true,
+        onCheckedChange = { onToggle() },
+    )
+}
+
+/** Same words as the iOS focus footer. */
+internal const val FOCUS_PULL_TOGGLE_HELP: String =
+    "Pulls focus between up to six AF points you place on the picture. Replaces the focus dial while on."
 
 /** The shared capture toggle, matching the iOS focus footer; the host owns focus-dial visibility. */
 @Composable
