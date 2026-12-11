@@ -345,6 +345,14 @@
     <string name="command_section_focus">Focus</string>
     <string name="command_section_audio">Audio</string>
     <string name="command_section_monitor">Monitor</string>
+    <string name="command_section_timecode">Timecode</string>
+    <string name="command_title_rec_tc">Rec TC</string>
+    <string name="command_title_tc_run">Run</string>
+    <string name="command_title_drop_frame">Drop Frame</string>
+    <string name="command_title_tc_origin">Origin</string>
+    <string name="command_timecode_reset_title">Reset TC</string>
+    <string name="command_timecode_reset_help">Sets the count back to 00:00:00:00.</string>
+    <string name="command_timecode_reset_action">Reset</string>
     <string name="command_not_connected">Connect to a camera to read this control.</string>
     <string name="command_wait_readback">Waiting for camera property readback.</string>
     <string name="command_limited_readback">Camera property readback is limited: %1$s.</string>

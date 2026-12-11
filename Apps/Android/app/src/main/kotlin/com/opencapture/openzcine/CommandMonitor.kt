@@ -20,6 +20,22 @@ import com.opencapture.opencine.cameracontrols.IndependentSettingRow
 import com.opencapture.opencine.cameracontrols.MonitorIndependentSettingsPanel
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.opencapture.opencine.cameracontrols.chromeClickable
+import com.opencapture.opencine.nikon.NikonTimecodeSettings
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.opencapture.opencine.nikon.NikonRemoteModeText
@@ -171,6 +187,9 @@ internal enum class CommandSideSectionKind {
     FOCUS,
     AUDIO,
     MONITOR,
+
+    /** The body's timecode settings; present once the body reports Rec TC (iOS `commandTimecodeSections`). */
+    TIMECODE,
 }
 
 internal data class CommandSideSectionPresentation(
@@ -700,6 +719,43 @@ internal fun commandDashboardPresentation(
             ).copy(amber = attenuatorOn),
         )
 
+    // iOS commandTimecodeSections: Rec TC | Run ; Drop Frame | Origin, once the body reports Rec TC.
+    // A tab the body would refuse (a take; Rec TC off) shows its reason instead of a write.
+    fun timecodeCell(titleRes: Int, value: String?, control: CameraControl, options: List<String>) =
+        editable(
+            kind = null,
+            title = strings.resolve(titleRes),
+            value = value,
+            control = control,
+            options = options,
+            writable = NikonTimecodeSettings.isWritable(control, recording, snapshot.recordTimecode),
+            blockedReason =
+                NikonTimecodeSettings.lockedReason(control, recording, snapshot.recordTimecode).orEmpty(),
+        )
+    val timecodeCells =
+        if (snapshot.recordTimecode == null) {
+            emptyList()
+        } else {
+            listOf(
+                timecodeCell(
+                    R.string.command_title_rec_tc, snapshot.recordTimecode,
+                    CameraControl.RECORD_TIMECODE, NikonTimecodeSettings.recordingOptions,
+                ),
+                timecodeCell(
+                    R.string.command_title_tc_run, snapshot.timecodeCountUp,
+                    CameraControl.TIMECODE_COUNT_UP, NikonTimecodeSettings.countUpOptions,
+                ),
+                timecodeCell(
+                    R.string.command_title_drop_frame, snapshot.timecodeDropFrame,
+                    CameraControl.TIMECODE_DROP_FRAME, NikonTimecodeSettings.dropFrameOptions,
+                ),
+                timecodeCell(
+                    R.string.command_title_tc_origin, snapshot.timecodeOrigin,
+                    CameraControl.TIMECODE_ORIGIN, NikonTimecodeSettings.originOptions(snapshot.timecodeOrigin),
+                ),
+            )
+        }
+
     // Capture-bar only — iOS does not show these on the command side column.
     val captureExposureCells =
         listOf(
@@ -828,6 +884,14 @@ internal fun commandDashboardPresentation(
                             ),
                         ),
                 ),
+            ) + listOfNotNull(
+                timecodeCells.takeIf { it.isNotEmpty() }?.let {
+                    CommandSideSectionPresentation(
+                        CommandSideSectionKind.TIMECODE,
+                        strings.resolve(R.string.command_section_timecode),
+                        it,
+                    )
+                },
             ),
         captureExposureCells = captureExposureCells,
         health =
@@ -1078,6 +1142,12 @@ internal fun cameraPropertyConfirmsSelection(
         CameraControl.MOVIE_AF_SPEED -> snapshot.movieAfSpeed == label
         CameraControl.MOVIE_AF_SPEED_APPLY -> snapshot.movieAfSpeedApply == label
         CameraControl.MOVIE_AF_TRACKING_SENSITIVITY -> snapshot.movieAfTrackingSensitivity == label
+        CameraControl.RECORD_TIMECODE -> snapshot.recordTimecode == label
+        CameraControl.TIMECODE_COUNT_UP -> snapshot.timecodeCountUp == label
+        CameraControl.TIMECODE_DROP_FRAME -> snapshot.timecodeDropFrame == label
+        // An origin write is an action: a reset or a jam restarts the count even when the stored
+        // origin already reads the same, so it is always sent.
+        CameraControl.TIMECODE_ORIGIN -> false
     }
 
 /* Every label below is accepted by `PTPCameraPropertyWrite` in the shared Swift core. */
@@ -1242,5 +1312,57 @@ internal fun CommandControlDialog(
         tintLabel = { tint -> WhiteBalanceTint.label(tint.amberBlue ?: 0, tint.greenMagenta) },
         tintHelp = stringResource(R.string.camera_wb_tint_steps_help) + "\n" +
             stringResource(R.string.camera_wb_tint_double_tap_help),
+        footer = {
+            if (request.control == CameraControl.TIMECODE_ORIGIN) {
+                TimecodeResetRow(enabled = interactive, onReset = { onSelect(NikonTimecodeSettings.ORIGIN_RESET) })
+            }
+        },
     )
+}
+
+/**
+ * The Origin dialog's reset action (iOS `NikonTimecodeFooter`): writes the reset even when the
+ * origin already reads 00:00:00:00, because the count has moved on since. Styled like the timer
+ * SHOTS row.
+ */
+@Composable
+private fun TimecodeResetRow(enabled: Boolean, onReset: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(LiveDesign.background.copy(alpha = 0.28f), ChromeShape)
+            .border(1.dp, LiveDesign.hairline, ChromeShape)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .alpha(if (enabled) 1f else 0.35f),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.command_timecode_reset_title).uppercase(),
+                style = chromeStyle(12f, FontWeight.SemiBold).copy(letterSpacing = 1.sp),
+                color = LiveDesign.muted,
+            )
+            Text(
+                stringResource(R.string.command_timecode_reset_help),
+                style = chromeStyle(11f, FontWeight.Normal),
+                color = LiveDesign.faint,
+            )
+        }
+        Box(
+            Modifier
+                .background(LiveDesign.background.copy(alpha = 0.4f), ChromeShape)
+                .border(1.dp, LiveDesign.hairline, ChromeShape)
+                .chromeClickable(enabled = enabled, onClick = onReset)
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .testTag("timecode.reset"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                stringResource(R.string.command_timecode_reset_action),
+                style = chromeStyle(13f, FontWeight.Bold),
+                color = if (enabled) LiveDesign.accent else LiveDesign.faint,
+            )
+        }
+    }
 }
