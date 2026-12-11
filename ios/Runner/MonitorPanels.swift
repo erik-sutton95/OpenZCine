@@ -1316,6 +1316,12 @@ struct OperatorSettingsPanel: View {
                     ? { model.gyroCapture.beginCalibration() } : nil)
         ).withCameraPresets(model.cameraPresetsCard)
             .withMonitorPresets(model.monitorPresets)
+            .withInterfaceLayout(
+                model.interfaceLayout,
+                resetPositions: { [stores = model.scopePanels.operatorStores] in
+                    stores.resetPositions()
+                }
+            )
             .withLiveStream(model.liveStream)
             .withRawVideo(
                 MonitorSettingsToggle(

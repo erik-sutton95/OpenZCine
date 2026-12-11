@@ -1030,7 +1030,14 @@ final class NativeAppModel {
                 "openzcine.assistConfiguration",
                 capture: { [weak self] in self?.assistConfiguration },
                 apply: { [weak self] in self?.assistConfiguration = $0 }),
+            interfaceLayout.setupPart,
         ])
+    /// The readout tiles shown and the camera values size (Settings > Display > Readouts and Tool
+    /// Bar). Only the tiles a Z body's strips carry are offered; Kelvin and tint ride in WB, and
+    /// the photo timer in DRIVE.
+    @ObservationIgnored lazy var interfaceLayout = MonitorInterfaceLayoutModel(
+        store: MonitorInterfaceLayoutStore(storage: .standard, key: "monitorInterfaceLayout.v1"),
+        videoTiles: CameraPicker.videoReadoutTiles, photoTiles: CameraPicker.photoReadoutTiles)
     /// The presets card, or `nil` while this app refuses common setting writes: a relay watcher,
     /// a watcher holding this broadcast's control, the demo or a picture-only monitor.
     var cameraPresetsCard: CameraSettingsPresetsModel? {
@@ -16205,6 +16212,39 @@ enum CameraPicker: String, CaseIterable, Identifiable {
         case .ev, .stillEV: "Exposure compensation"
         }
     }
+
+    /// The shared readout tile this picker's value shows as, for the operator's show or hide
+    /// switches. Resolution and codec are video status chips (the Format and Codec sections), and
+    /// stabilization, audio and timecode never show in the strip.
+    var readoutTile: MonitorReadoutTile? {
+        switch self {
+        case .mode, .stillMode: .mode
+        case .iso, .stillISO: .iso
+        case .shutter, .stillShutter: .shutter
+        case .iris, .stillIris: .aperture
+        case .whiteBalance: .whiteBalance
+        case .focus, .stillFocus: .focus
+        case .stillDrive: .releaseMode
+        case .stillMeter: .metering
+        case .stillPicture: .pictureControl
+        case .stillSize: .imageArea
+        case .stillQuality: .photoQuality
+        case .ev, .stillEV: .exposureCompensation
+        case .resolution, .codec, .stabilization, .audio, .timecode: nil
+        }
+    }
+
+    /// The tiles the movie strip shows, in its order (`CameraDisplayState.values`), with EV
+    /// after IRIS once the body reports it (`videoStripValues`).
+    static let videoReadoutTiles: [MonitorReadoutTile] = [
+        .iso, .shutter, .aperture, .exposureCompensation, .whiteBalance, .focus,
+    ]
+    /// The tiles the photo strip shows (`photographyCaptureValues`), then the image area and
+    /// quality chips of the photo status row.
+    static let photoReadoutTiles: [MonitorReadoutTile] = [
+        .mode, .iso, .shutter, .aperture, .exposureCompensation, .releaseMode, .focus,
+        .whiteBalance, .metering, .pictureControl, .imageArea, .photoQuality,
+    ]
 
     var valueLabel: String {
         switch self {
