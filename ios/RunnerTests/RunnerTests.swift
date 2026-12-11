@@ -3306,6 +3306,101 @@ extension RunnerTests {
         XCTAssertTrue(CameraPicker.stillFocus.modes[1].options.contains("3D tracking"))
     }
 
+    /// The FOCUS popup carries the body's AF speed and tracking (#436): the tabs centre on the
+    /// body's readback, a pick lands in the snapshot at once, and both lock during a take, where
+    /// the body refuses them. AF mode stays writable then.
+    @MainActor
+    func testFocusPopupOffersAFSpeedAndTrackingLockedDuringATake() {
+        let model = NativeAppModel()
+        model.isDemoSession = true
+        XCTAssertEqual(
+            Array(model.pickerModes(for: .focus).map(\.title).suffix(2)), ["AF Speed", "Tracking"])
+        model.applyCameraRead(.movieAFSpeed, Data([0xFE]))
+        XCTAssertEqual(model.pickerModeValue(.focus, mode: 3), "-2")
+        XCTAssertEqual(model.pickerModeValue(.focus, mode: 4), "4", "the body's default until read")
+        XCTAssertFalse(model.pickerModeDisabled(.focus, mode: 3))
+
+        model.applyPicker(.focus, mode: 3, value: "+4")
+        model.applyPicker(.focus, mode: 4, value: "2")
+        XCTAssertEqual(model.cameraPropertySnapshot.movieAutofocus.speed, "+4")
+        XCTAssertEqual(model.cameraPropertySnapshot.movieAutofocus.trackingSensitivity, "2")
+
+        model.isRecording = true
+        XCTAssertTrue(model.pickerModeDisabled(.focus, mode: 3))
+        XCTAssertTrue(model.pickerModeDisabled(.focus, mode: 4))
+        XCTAssertFalse(model.pickerModeDisabled(.focus, mode: 0))
+        model.applyPicker(.focus, mode: 3, value: "-5")
+        model.applyMovieAutofocus(.movieAFSpeedApply, value: "REC only")
+        XCTAssertEqual(model.cameraPropertySnapshot.movieAutofocus.speed, "+4")
+        XCTAssertNil(model.cameraPropertySnapshot.movieAutofocus.applyWhen)
+    }
+
+    /// The touch focus style is an app setting: it persists, and a missing choice is Auto.
+    @MainActor
+    func testTouchFocusStylePersistsAndDefaultsToAuto() {
+        let key = "touchFocusStyle"
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        UserDefaults.standard.removeObject(forKey: key)
+        XCTAssertEqual(NativeAppModel().touchFocusStyle, .auto)
+        NativeAppModel().touchFocusStyle = .cinematic
+        XCTAssertEqual(NativeAppModel().touchFocusStyle, .cinematic)
+    }
+
+    /// Focus pull (#437): off by default, its switch puts the Focus Panel on the live surface,
+    /// and switching it off disarms Add points and closes setup.
+    @MainActor func testFocusPullSwitchOwnsTheFocusPanel() {
+        let key = "focusPullEnabled"
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        UserDefaults.standard.removeObject(forKey: key)
+        let model = NativeAppModel()
+        XCTAssertFalse(model.focusPullEnabled)
+        XCTAssertNil(model.focusPullAccessory)
+        XCTAssertFalse(model.monitorAvailableSections.contains(.focusAccessory))
+        model.focusPullEnabled = true
+        XCTAssertNotNil(model.focusPullAccessory)
+        XCTAssertTrue(model.monitorAvailableSections.contains(.focusAccessory))
+        model.focusPullAddingPoints = true
+        model.focusPullExpanded = true
+        model.focusPullEnabled = false
+        XCTAssertFalse(model.focusPullAddingPoints)
+        XCTAssertFalse(model.focusPullExpanded)
+        XCTAssertTrue(NativeAppModel().focusPullEnabled == false)
+    }
+
+    /// Marks keep the newest six with the NEW HOLD, a drag maps back through the presented
+    /// picture, and with no camera the panel says why Run is off.
+    @MainActor func testFocusPullMarksMapThroughThePictureAndRunNeedsACamera() {
+        let model = NativeAppModel()
+        model.focusPullActions.setNewHold("5 s")
+        for index in 0..<7 { model.addFocusPullMark(x: Double(index) / 10, y: 0.5) }
+        let state = model.focusPullPanelState
+        XCTAssertEqual(state.marks.count, 6)
+        XCTAssertEqual(state.marks.map(\.hold), Array(repeating: "5 s", count: 6))
+        XCTAssertFalse(state.canRun)
+        XCTAssertEqual(state.unavailable, "Focus pull needs a connected camera.")
+
+        let size = CGSize(width: 400, height: 225)
+        let first = model.focusPullPlan.points[0]
+        let drawn = model.focusPullScreenPoint(first, in: size)
+        XCTAssertEqual(drawn.x, first.x * 400, accuracy: 0.001)
+        model.moveFocusPullMark(first.id, to: CGPoint(x: drawn.x + 40, y: drawn.y), in: size)
+        XCTAssertEqual(model.focusPullPlan.points[0].x, first.x + 0.1, accuracy: 0.001)
+    }
+
+    @MainActor func testFocusPullStatusLineNamesTheMarkAndWhatComesNext() {
+        XCTAssertEqual(
+            NativeAppModel.focusPullStatusLine(nil, marks: 0, mode: .sequence),
+            "Add points, then tap the picture to place marks.")
+        XCTAssertEqual(
+            NativeAppModel.focusPullStatusLine(.holding(1), marks: 3, mode: .sequence),
+            "Holding mark 2 of 3. Next skips the hold.")
+        XCTAssertEqual(
+            NativeAppModel.focusPullStatusLine(.waitingForNext(0), marks: 2, mode: .pull),
+            "On mark 1 of 2. Next pulls on.")
+    }
+
     /// PUNCH is the camera's own magnifier, so its tab exists only when the body lists a ladder.
     /// It sits last, so the earlier FOCUS tabs keep their indices, and it reads the camera.
     @MainActor

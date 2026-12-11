@@ -1,6 +1,6 @@
 ---
 title: ZR focus drive and capture controls
-description: AF area moves, AF and MF drives, the focus dial, tracking release, Focus Punch, stabilization and still release on the Nikon ZR.
+description: AF area moves, tap focus styles, movie AF speed, AF and MF drives, the focus dial, focus pull between AF points, tracking release, Focus Punch, stabilization and still release on the Nikon ZR.
 ---
 
 Part of the [Nikon ZR reference](../).
@@ -28,6 +28,34 @@ depends on the mode:
 An unknown mode keeps the earlier photo-only behavior. Each chrome reads and
 drives only its own focus mode: a stills-side focus event must not repaint the
 movie FOCUS readout or trigger an AF-S drive against a body in AF-C.
+
+The table is the **Auto** tap focus style, the default. The FOCUS popup's AF
+Mode tab offers two more, stored on the phone and never written to the body:
+
+| Style | After the area move |
+| --- | --- |
+| Auto | The table above |
+| Instant | `AfDrive` once in every AF mode, like a half-press |
+| Cinematic | Video AF-C and AF-F never drive, so the body racks to the point at its movie AF speed; AF-S still drives once |
+
+MF never drives in any style.
+
+## Movie AF speed and tracking
+
+Three custom-setting properties shape how continuous AF moves in video. The
+Nikon MTP spec gives every Z body the same codes, types and ranges, so the app
+offers fixed ladders instead of reading a descriptor:
+
+| Property | Type | Values | App |
+| --- | --- | --- | --- |
+| `MovieAfSpeed` `0xD17C` | INT8 | `-5` slow to `+5` fast, default `0` | FOCUS popup, AF Speed tab |
+| `MovieAfSpeedWhenToApply` `0xD17D` | UINT8 | `0` always, `1` only while recording | REC only switch under AF Speed |
+| `MovieAfTrackingSensitivity` `0xD17E` | UINT8 | `1` high to `7` low, default `4` | FOCUS popup, Tracking tab |
+
+The body refuses all three during video recording, so both tabs gray out for
+the take. It also refuses them in product review mode, which the app does not
+read; a refused write shows a notice and the readback stays. A body that does
+not answer one of them leaves its tab on the spec default.
 
 ## AF and MF drives
 
@@ -66,6 +94,40 @@ to `ChangeAfArea` until a half-press. The app now sends `AfDriveCancel` when the
 poll ceiling is reached, so tap-to-focus is not wedged. The still release that
 follows a dial pull uses the no-AF form so the pull is kept (see
 [still release](#still-release)).
+
+## Focus pull between AF points
+
+The FOCUS popup's **Focus pull** switch puts the Focus Panel on the picture in
+place of the focus dial. It is off by default. **Add points** turns taps on the
+picture into numbered marks (up to six; a seventh drops the oldest), and a mark
+can be dragged to a new spot. Each mark has a hold (0.5 to 8 s), and **NEW HOLD**
+sets the hold a new mark takes. While a pull runs, taps do not move the AF
+point and the marks cannot be edited.
+
+| Mode | Run |
+| --- | --- |
+| PULL | Pulls to mark 1; each **Next** pulls to the next mark |
+| SEQ | Pulls through every mark, holding each for its hold; **Next** cuts a hold short |
+
+The last mark has no hold: the pull ends when focus lands there. **Stop** waits
+for the command already sent, then ends the pull.
+
+How a mark lands depends on the body's focus mode when Run is pressed:
+
+| Focus mode | How each mark lands |
+| --- | --- |
+| Not read yet, or MF | Run is off; the panel says why |
+| Video AF-C, AF-F | `ChangeAfArea` without a drive; the body racks at its movie AF speed |
+| Video AF-S | Switches to AF-F for the pull, then puts AF-S back unless the mode was changed meanwhile |
+| Photo, any AF mode | `ChangeAfArea`, then `AfDrive` |
+
+A mark counts as landed when the live view header's focus driving byte (byte 41)
+reads not driving after it read driving, or after 0.4 s with no drive reported.
+A lens that never settles moves the pull on after 4 s. In photo mode on iOS an
+`Out_of_Focus` answer to the readiness poll marks the mark as missed and the pull
+continues; Android cannot report a miss yet. Movie AF speed (above) sets how
+fast a continuous pull racks. Not yet tested on camera hardware
+([OpenCine #437](https://github.com/erik-sutton95/OpenCine/issues/437)).
 
 ## Tracking release
 

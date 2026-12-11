@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added: focus pull between AF points
+
+- A Focus pull switch in the FOCUS popup puts a Focus Panel on the picture in place of the focus
+  dial, on iOS and Android. Place up to six numbered marks with Add points, drag them, and give
+  each a hold. PULL moves to the next mark on each Next; SEQ runs through every mark with its hold.
+  Video AF-C and AF-F rack at the camera's AF speed; video AF-S switches to AF-F for the pull and
+  back after; photo mode focuses at each mark. Not yet tested on camera hardware (OpenCine #437).
+
+### Added: movie AF speed, tracking and tap focus style
+
+- The FOCUS popup gains AF Speed (-5 slow to +5 fast, with a REC only switch) and Tracking (1 high
+  to 7 low) tabs on iOS and Android. Both gray out during a take, where the camera refuses them.
+- The AF Mode tab adds a Tap focus row: Auto follows the AF mode, Instant focuses at once on every
+  tap, Cinematic lets AF-C and AF-F rack to the point at the camera's AF speed. Not yet tested on
+  camera hardware (OpenCine #436).
+
 ### Added: Focus Punch with the camera's magnifier
 
 - iOS and Android: FOCUS has a Punch tab that drives the camera's own live view magnifier (50 to
