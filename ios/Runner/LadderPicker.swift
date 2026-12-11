@@ -195,6 +195,12 @@ extension NativeAppModel {
         }
         let property = picker.optionProperty(forMode: index)
         if property == .movieWhiteBalance, isPhotographyMode { return .whiteBalance }
+        // A first-generation body lists its stills AF areas on 0x501C, not 0xD05D (#452).
+        if property == .stillFocusMeteringMode,
+            cameraPropertySnapshot.stillFocusAreaProperty == .focusMeteringMode
+        {
+            return .focusMeteringMode
+        }
         return property
     }
 }
