@@ -11,6 +11,7 @@ import com.opencapture.opencine.nikon.FocusPickerPolicy
 import com.opencapture.opencine.nikon.NikonLadderControl
 import com.opencapture.opencine.nikon.NikonMovieAutofocus
 import com.opencapture.opencine.nikon.TouchFocusStyle
+import com.opencapture.opencine.nikon.NikonExposureProgram
 import com.opencapture.opencine.nikon.ShutterPickerPolicy
 import com.opencapture.opencine.nikon.StillPickerLadders
 import com.opencapture.opencine.appkit.MonitorControlModel
@@ -385,8 +386,23 @@ internal fun monitorCaptureSettings(
                             ?.contains("locked", ignoreCase = true) == true
                     ),
         )
-    // iOS CameraDisplayState.preview order: ISO · SHUTTER · IRIS · WB · FOCUS.
-    return listOf(
+    // The program leads the video strip, since it decides who owns ISO, shutter and iris; it hides
+    // in R3D NE, where ISO is manual in every program (OpenCine #428; iOS `videoStripValues`).
+    val modeSetting =
+        if (NikonExposureProgram.showsVideoReadout(codec)) {
+            single(
+                MonitorPickerKind.MODE,
+                strings.resolve(R.string.camera_label_mode),
+                widestValue = "Auto",
+                subtitle = strings.resolve(R.string.camera_subtitle_mode),
+                tile = primary[CommandTileKind.MODE],
+            )
+        } else {
+            null
+        }
+    // iOS CameraDisplayState.preview order: (MODE ·) ISO · SHUTTER · IRIS · WB · FOCUS.
+    return listOfNotNull(
+        modeSetting,
         MonitorCaptureSettingPresentation(
             kind = MonitorPickerKind.ISO,
             label = strings.resolve(R.string.camera_label_iso),

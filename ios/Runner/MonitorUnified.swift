@@ -389,7 +389,7 @@ struct NikonMonitorShell: View {
     private var readouts: [Readout] {
         let values =
             model.isPhotographyMode
-            ? model.cameraPropertySnapshot.photographyCaptureValues : model.shownCameraValues
+            ? model.cameraPropertySnapshot.photographyCaptureValues : model.videoStripValues
         return values.compactMap { value in
             guard
                 let picker = CameraPicker.forValueLabel(

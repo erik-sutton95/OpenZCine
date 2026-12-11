@@ -223,6 +223,48 @@ import Testing
                 ])
     }
 
+    /// OpenCine #428: the Mode tile shows in every codec, not only R3D NE.
+    @Test func theModeTileShowsInEveryCodec() {
+        let model = NativeAppModel()
+        #expect(model.visibleCommandGridOrder == model.commandGridOrder)
+        #expect(model.commandDashboardTiles.contains { $0.kind == .mode })
+    }
+
+    /// OpenCine #428: a take locks the program, and R3D NE in Auto (also a U bank running Auto)
+    /// leaves no ISO to set.
+    @Test func aTakeLocksModeAndR3DNEInAutoLeavesNoISO() {
+        func reason(
+            _ kind: CommandTileKind, _ codec: String, _ mode: String?, bank: String? = nil,
+            recording: Bool = false
+        ) -> String? {
+            NativeAppModel.commandTileUnavailableReason(
+                kind, title: NativeAppModel.commandTitle(kind), codec: codec, exposureMode: mode,
+                userModeProgram: bank, isRecording: recording)
+        }
+        #expect(reason(.mode, "H.265", "M", recording: true) == "Mode: Locked while recording.")
+        #expect(reason(.mode, "R3D NE", "M") == nil)
+        #expect(reason(.iso, "R3D NE", "Auto") == "ISO: Read-only in the camera's current mode.")
+        #expect(reason(.iso, "R3D NE", "U2", bank: "Auto") == reason(.iso, "R3D NE", "Auto"))
+        #expect(reason(.iso, "R3D NE", "M") == nil)
+        #expect(reason(.iso, "H.265", "Auto") == nil)
+        #expect(reason(.shutter, "R3D NE", "Auto", recording: true) == nil)
+    }
+
+    /// OpenCine #428: the video strip leads with the program, except in R3D NE.
+    @Test func theVideoStripLeadsWithModeExceptInR3DNE() {
+        let values = [CameraValue(label: "ISO", value: "800")]
+        let shown = NativeAppModel.videoStripValues(values, codec: "H.265", exposureMode: "A")
+        #expect(shown.map(\.label) == ["MODE", "ISO"])
+        #expect(shown.first?.value == "A")
+        #expect(CameraPicker.forValueLabel("MODE") == .mode)
+        #expect(
+            NativeAppModel.videoStripValues(values, codec: "R3D NE", exposureMode: "A").map(\.label)
+                == ["ISO"])
+        #expect(
+            NativeAppModel.videoStripValues(values, codec: "H.265", exposureMode: nil).first?.value
+                == CameraDisplayState.unavailableValue)
+    }
+
     @Test func videoTilesFollowTheVisibleOrderAndOpenTheirPickers() throws {
         let model = NativeAppModel()
         let tiles = model.commandDashboardTiles
