@@ -12,6 +12,9 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+import enum OpenCineCameraVocabulary.ControlRefusal
+import enum OpenCineCameraVocabulary.ControlUnavailability
+
 #if targetEnvironment(macCatalyst)
     import OpenCineVirtualCamera
 #endif
@@ -25,8 +28,8 @@ struct NikonCommandRequest: Hashable {
 typealias NikonCommandTile = MonitorCommandTile<CommandTileKind, NikonCommandRequest>
 
 /// The DISP 3 order on the visible grid. The shared dashboard reports a drop as a slot of the
-/// tiles it shows; a tile this body hides (the dual-base Mode tile) keeps its place in the stored
-/// order instead of shifting every slot after it.
+/// tiles it shows; a tile a body hides keeps its place in the stored order instead of shifting
+/// every slot after it.
 enum NikonCommandGridOrder {
     static func moving(
         _ kind: CommandTileKind, to index: Int, in order: [CommandTileKind],
@@ -48,17 +51,71 @@ extension NativeAppModel {
     var commandDashboardTiles: [NikonCommandTile] {
         if isPhotographyMode {
             return cameraPropertySnapshot.photographyCaptureValues.map { entry in
-                NikonCommandTile(
-                    title: Self.commandStillsTitle(entry.label), value: entry.value,
+                let title = Self.commandStillsTitle(entry.label)
+                if let property = Self.stillsDialProperty(entry.label), isSetOnCameraDial(property)
+                {
+                    return NikonCommandTile(
+                        title: title, value: entry.value,
+                        unavailableReason: ControlUnavailability.setOnCameraDial.notice(
+                            setting: title))
+                }
+                return NikonCommandTile(
+                    title: title, value: entry.value,
                     request: CameraPicker.forValueLabel(entry.label, photography: true).map {
                         NikonCommandRequest(picker: $0)
                     })
             }
         }
         return visibleCommandGridOrder.map { kind in
-            NikonCommandTile(
-                kind: kind, title: Self.commandTitle(kind), value: commandValue(kind),
+            let title = Self.commandTitle(kind)
+            if let property = Self.videoDialProperty(kind), isSetOnCameraDial(property) {
+                return NikonCommandTile(
+                    kind: kind, title: title, value: commandValue(kind),
+                    unavailableReason: ControlUnavailability.setOnCameraDial.notice(setting: title))
+            }
+            if let reason = commandTileUnavailableReason(kind, title: title) {
+                return NikonCommandTile(
+                    kind: kind, title: title, value: commandValue(kind), unavailableReason: reason)
+            }
+            return NikonCommandTile(
+                kind: kind, title: title, value: commandValue(kind),
                 request: NikonCommandRequest(picker: Self.commandPicker(kind)))
+        }
+    }
+
+    /// Shows a greyed tile's reason; a value set on the camera dial also offers Remote Mode.
+    func explainCommandTile(_ reason: String) {
+        showMonitorNotice(reason)
+        let dialTitles =
+            isPhotographyMode
+            ? cameraPropertySnapshot.photographyCaptureValues.map {
+                Self.commandStillsTitle($0.label)
+            }
+            : visibleCommandGridOrder.map(Self.commandTitle)
+        if let setting = dialTitles.first(where: {
+            ControlUnavailability.setOnCameraDial.notice(setting: $0) == reason
+        }) {
+            remoteModeOffer = RemoteModeOffer(setting: setting)
+        }
+    }
+
+    /// The property a video tile writes that a dial body can keep on its dial.
+    private static func videoDialProperty(_ kind: CommandTileKind) -> PTPPropertyCode? {
+        switch kind {
+        case .mode: .exposureProgramMode
+        case .iso: .movieExposureIndex
+        case .shutter: .movieShutterSpeed
+        default: nil
+        }
+    }
+
+    /// The property a photography tile writes that a dial body can keep on its dial.
+    private static func stillsDialProperty(_ label: String) -> PTPPropertyCode? {
+        switch label {
+        case "MODE": .exposureProgramMode
+        case "ISO": .exposureIndexEx
+        case "SHUTTER": .stillShutterSpeed
+        default: nil
         }
     }
 
@@ -116,7 +173,7 @@ extension NativeAppModel {
             camera: cameraState.cameraName, lens: cameraState.lens)
     }
 
-    private static func commandTitle(_ kind: CommandTileKind) -> String {
+    static func commandTitle(_ kind: CommandTileKind) -> String {
         switch kind {
         case .mode: "Mode"
         case .iso: "ISO"
@@ -1730,6 +1787,94 @@ struct MFDriveVerticalScrub: View {
             }
             .animation(.easeOut(duration: 0.12), value: isDragging)
         }
+    }
+}
+
+/// Power zoom W / T for a PZ lens, the drive speed in the body menu's steps, and the HI-RES switch.
+/// Hold to drive, release to stop: the press lives in gesture state, so a cancelled touch (an
+/// alert, the app leaving the screen) also stops the lens.
+struct PowerZoomRocker: View {
+    @Environment(NativeAppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if model.showsPowerZoom {
+                PowerZoomHoldButton(direction: .tele)
+                Menu {
+                    ForEach(NikonPowerZoom.speeds.reversed(), id: \.self) { speed in
+                        Button(NikonPowerZoom.speedLabel(speed)) { model.powerZoomSpeed = speed }
+                    }
+                } label: {
+                    VStack(spacing: 1) {
+                        Text("SPD").foregroundStyle(LiveDesign.muted)
+                        Text(NikonPowerZoom.speedLabel(model.powerZoomSpeed))
+                            .foregroundStyle(LiveDesign.text)
+                    }
+                    .frame(width: 36, height: 30)
+                }
+                .accessibilityLabel("Power zoom speed \(model.powerZoomSpeed)")
+                PowerZoomHoldButton(direction: .wide)
+            }
+            if model.showsHiResZoom {
+                let on = NikonHiResZoom.isOn(model.cameraPropertySnapshot.hiResZoom)
+                Button {
+                    model.toggleHiResZoom()
+                } label: {
+                    Text("HI-RES")
+                        .font(.system(size: 8, weight: .bold, design: .monospaced))
+                        .foregroundStyle(on ? LiveDesign.accent : LiveDesign.muted)
+                        .frame(width: 40, height: 26)
+                }
+                .buttonStyle(.plain)
+                .opacity(model.isRecording ? 0.55 : 1)
+                .accessibilityLabel("Hi-Res Zoom")
+                .accessibilityValue(on ? "On" : "Off")
+                .accessibilityIdentifier("monitor.hiResZoom")
+            }
+        }
+        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+        .padding(.vertical, 8)
+        .padding(.horizontal, 4)
+        .liquidGlass(in: Capsule())
+        .onDisappear { model.stopPowerZoom() }
+    }
+}
+
+/// One W or T key: drives while pressed.
+private struct PowerZoomHoldButton: View {
+    @Environment(NativeAppModel.self) private var model
+    let direction: NikonPowerZoomDirection
+    @GestureState private var pressed = false
+
+    var body: some View {
+        let held = model.powerZoomHeld == direction
+        Text(direction == .tele ? "T" : "W")
+            .font(.system(size: 14, weight: .bold, design: .rounded))
+            .foregroundStyle(held ? LiveDesign.accent : LiveDesign.text)
+            .frame(width: 40, height: 40)
+            .background(Circle().fill(held ? LiveDesign.accentDim : Color.white.opacity(0.08)))
+            .contentShape(Circle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($pressed) { _, state, _ in state = true }
+            )
+            .onChange(of: pressed) { _, now in
+                if now { model.startPowerZoom(direction) } else { model.stopPowerZoom() }
+            }
+            .accessibilityElement()
+            .accessibilityLabel(direction == .tele ? "Zoom in" : "Zoom out")
+            .accessibilityHint("Hold to drive the power zoom.")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                // VoiceOver cannot hold: a short nudge.
+                model.startPowerZoom(direction)
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    model.stopPowerZoom()
+                }
+            }
+            .accessibilityIdentifier(
+                direction == .tele ? "monitor.powerZoomTele" : "monitor.powerZoomWide")
     }
 }
 

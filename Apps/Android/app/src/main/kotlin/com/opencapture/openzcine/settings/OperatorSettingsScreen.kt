@@ -186,6 +186,7 @@ internal fun OperatorSettingsScreen(
     val cameraInput =
         remember(
             cameraProperties?.codec,
+            cameraProperties?.movieTone,
             cameraProperties?.iso,
             cameraProperties?.baseIso,
             cameraProperties?.captureSelector,
@@ -193,6 +194,7 @@ internal fun OperatorSettingsScreen(
         ) {
             ExposureAssistCameraInput(
                 codec = cameraProperties?.codec,
+                movieTone = cameraProperties?.movieTone,
                 iso = cameraProperties?.iso,
                 baseIso = cameraProperties?.baseIso,
                 // Match the live monitor: while the photo selector is active the zebra

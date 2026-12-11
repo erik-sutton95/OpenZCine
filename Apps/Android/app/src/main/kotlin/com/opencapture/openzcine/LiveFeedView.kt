@@ -8,6 +8,8 @@ import com.opencapture.opencine.runtime.MonitorFramePacingStats
 import com.opencapture.opencine.runtime.monitorPumpFramesWithSourceFrame
 import android.os.Build
 import android.util.Log
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -600,6 +602,35 @@ internal fun LiveFeedView(
 }
 
 /** Visible fail-closed feedback when a future live source is not original SDR. */
+/**
+ * The camera magnifier's state on the picture, so a punched-in frame is never
+ * mistaken for the whole shot. One tap puts the camera back to the entire
+ * display (iOS `FocusPunchBadge`). [badge] comes from [focusPunchBadge].
+ */
+@Composable
+internal fun FocusPunchBadge(
+    badge: String?,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (badge == null) return
+    Box(
+        modifier
+            .monitorMaterial(MonitorMaterial.Compact, ChromeShape)
+            .clickable(onClickLabel = "Show the whole picture", onClick = onExit)
+            .semantics { contentDescription = badge }
+            .testTag("monitor_focus_punch_badge")
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = badge,
+            style = chromeStyle(11f, androidx.compose.ui.text.font.FontWeight.Bold, mono = true),
+            color = LiveDesign.text,
+        )
+    }
+}
+
 @Composable
 internal fun LiveFeedColorModeNotice(
     colorMode: LiveFeedColorMode,
