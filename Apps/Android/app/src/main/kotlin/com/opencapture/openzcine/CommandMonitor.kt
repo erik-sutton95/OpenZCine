@@ -1126,7 +1126,6 @@ internal fun CommandControlDialog(
         error = feedback?.takeIf { it.isError }?.message,
         unavailable = if (interactive) null else stringResource(R.string.camera_controls_unavailable),
         tintLabel = { tint -> WhiteBalanceTint.label(tint.amberBlue ?: 0, tint.greenMagenta) },
-        tintHelp = stringResource(R.string.camera_wb_tint_steps_help) + "\n" +
-            stringResource(R.string.camera_wb_tint_double_tap_help),
+        tintHelp = stringResource(R.string.camera_wb_tint_steps_help),
     )
 }
