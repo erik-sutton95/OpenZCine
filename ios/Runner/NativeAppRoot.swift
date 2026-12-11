@@ -635,6 +635,26 @@ final class NativeAppModel {
         /// Whether this path reaches the camera through the device's data port.
         var isCableLink: Bool { self == .usbC || self == .hdmiCapture }
 
+        /// The shared route this path saves (badges read it, OpenCine #477).
+        var routeKind: RouteKind {
+            switch self {
+            case .cameraAccessPoint: .cameraAccessPoint
+            case .phoneHotspot: .phoneHotspot
+            case .wiFiNetwork: .infrastructureNetwork
+            case .usbC: .usb
+            case .hdmiCapture: .captureDevice
+            }
+        }
+
+        /// What the guide knows of the cable before any prompt. ImageCaptureCore lists a camera
+        /// only after the app has asked for camera control access, and the guide asks nothing
+        /// before a path is chosen (Z3-05), so iOS cannot see a camera on the cable here: USB-C
+        /// keeps its "Best" badge, nothing is preselected, and the hotspot is not "Suggested".
+        static let cableSight: CableSight = .unknown
+
+        /// The badge beside this path's option ("Best").
+        var badge: String? { RouteBadges.badge(routeKind, cable: Self.cableSight) }
+
         /// Whether the app itself joins the camera's own access point on this path.
         ///
         /// The single discriminator for every camera-AP mechanism — the Wi-Fi join and the
@@ -1016,6 +1036,29 @@ final class NativeAppModel {
     var connectionMessage = "Join your camera's Wi‑Fi network, then come back here to connect."
     var connectedIdentity: NativeCameraIdentity?
     var discoveredCameras: [DiscoveredCamera] = []
+
+    /// What the phone sees of its links, the cameras page's line (OpenCine #477): a camera the
+    /// app already sees on the cable (only after ImageCaptureCore access, so never by asking), the
+    /// Wi-Fi by name where iOS gives it, the hotspot once a device joined, cellular only, Local
+    /// Network off. Nil until the first network path update.
+    var phoneLinks: PhoneLinks? {
+        let reachability = InternetReachability.shared
+        guard let links = reachability.links else { return nil }
+        return Self.phoneLinks(
+            usbCameras: discoveredCameras.filter { DiscoveredCamera.isUSBHostKey($0.ip) }.count,
+            path: links, ssid: reachability.connectedSSID,
+            localNetworkDenied: LocalNetworkAccess.shared.answer == .denied)
+    }
+
+    static func phoneLinks(
+        usbCameras: Int, path: InternetReachability.PathLinks, ssid: String?,
+        localNetworkDenied: Bool
+    ) -> PhoneLinks {
+        PhoneLinks(
+            usbCameras: usbCameras, wiFi: path.wiFi ? .joined(name: ssid) : .off,
+            hotspotOn: path.hotspot, cellular: path.cellular,
+            localNetworkOff: localNetworkDenied)
+    }
     var savedCameras: [PTPIPSavedCameraRecord] = []
     /// Multiview: up to four bodies on OpenCine's shared Multiview, beside the single-camera
     /// session. Opened from Your cameras (`beginMultiview`); nil while it is closed.

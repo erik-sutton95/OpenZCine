@@ -788,9 +788,20 @@ struct StartupWizardTransportCard: View {
                             .font(.system(size: 11, weight: .semibold))
                             .frame(width: 14)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(option.optionTitle)
-                                .font(.system(size: 12, weight: .bold, design: .rounded))
-                                .foregroundStyle(MonitorTheme.text)
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(option.optionTitle)
+                                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                                    .foregroundStyle(MonitorTheme.text)
+                                // OpenCine #477: "Best" on USB-C. No preselect on iOS
+                                // (`FirstPairTransportMethod.cableSight`).
+                                if let badge = option.badge {
+                                    Text(badge.uppercased())
+                                        .font(.system(size: 8.5, weight: .bold, design: .rounded))
+                                        .tracking(1.1)
+                                        .foregroundStyle(MonitorTheme.accent)
+                                        .accessibilityLabel(badge)
+                                }
+                            }
                             Text(optionCaption(option))
                                 .font(.system(size: 10, weight: .regular, design: .rounded))
                                 .foregroundStyle(MonitorTheme.muted)

@@ -11,6 +11,9 @@ import com.opencapture.opencine.appkit.MonitorLaunchSplash
 import com.opencapture.opencine.appkit.MonitorAutomaticReportsOffer
 import com.opencapture.opencine.appkit.MonitorReportsOffer
 import com.opencapture.opencine.appkit.MonitorLaunchBrand
+import com.opencapture.openzcine.pairing.PhoneLinksReading
+import com.opencapture.opencine.appkit.PhoneLinks
+import androidx.compose.runtime.produceState
 import android.content.Intent
 import android.graphics.Color
 import android.net.nsd.NsdManager
@@ -1501,8 +1504,23 @@ class MainActivity : ComponentActivity() {
                             onTerms = { legalPage = MonitorLegalPage.TERMS },
                         )
                     }
+                    // OpenCine #477: what the phone sees, one line on the cameras page. Read off the
+                    // main thread (the first network name read waits briefly for the platform), and
+                    // only while no monitor is up: the line lives on the cameras page.
+                    val linkUsbCameras by savedCameraConnector.usbCameras.collectAsState()
+                    val linkHotspotSubnets by savedCameraConnector.hotspotSubnetBases.collectAsState()
+                    val pagesShown = shellState.monitor == null
+                    val phoneLinks by produceState<PhoneLinks?>(null, linkUsbCameras, linkHotspotSubnets, pagesShown) {
+                        while (pagesShown) {
+                            value = withContext(Dispatchers.IO) {
+                                PhoneLinksReading.read(this@MainActivity, linkUsbCameras, linkHotspotSubnets)
+                            }
+                            delay(3_000)
+                        }
+                    }
                     AppShell(
                         model = shell,
+                        phoneLinks = phoneLinks,
                         modifier = if (watcherBrowsePresented) Modifier.clearAndSetSemantics {} else Modifier,
                         brand = ShellBrand("OpenZCine", nearbyNote = "on this network"),
                         actions =
