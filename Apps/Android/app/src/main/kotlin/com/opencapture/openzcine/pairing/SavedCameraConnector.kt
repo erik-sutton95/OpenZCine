@@ -1,5 +1,6 @@
 package com.opencapture.openzcine.pairing
 
+import com.opencapture.opencine.core.ConnectionFailure
 import com.opencapture.opencine.nikon.CameraConnectionFailure
 import com.opencapture.opencine.nikon.NikonBodyWake
 import com.opencapture.opencine.nikon.NikonHosts
@@ -13,6 +14,7 @@ import com.opencapture.openzcine.transport.CameraListDiscovery
 import com.opencapture.openzcine.transport.DiscoveredCamera
 import com.opencapture.openzcine.transport.UsbPtpCamera
 import com.opencapture.openzcine.transport.UsbPtpCameraAccess
+import com.opencapture.openzcine.transport.UsbPtpCameraSource
 import com.opencapture.openzcine.transport.localIPv4Interfaces
 import com.opencapture.openzcine.transport.openOffMain
 import kotlinx.coroutines.CancellationException
@@ -54,8 +56,33 @@ internal sealed interface SavedCameraPhase {
     data class Reconnecting(val title: String) : SavedCameraPhase
 }
 
-/** A reconnect that ended without a camera, with the operator copy the card shows. */
-internal class SavedCameraConnectException(message: String, val wifiOff: Boolean = false) : Exception(message)
+/**
+ * A reconnect that ended without a camera, with the operator copy the card shows and its cause,
+ * which heads the card (`NikonIntegration.headline`, OpenCine #477).
+ */
+internal class SavedCameraConnectException(
+    message: String,
+    val wifiOff: Boolean = false,
+    val reason: ConnectionFailure.Reason =
+        if (wifiOff) ConnectionFailure.Reason.RadioOff(ConnectionFailure.Radio.WIFI) else ConnectionFailure.Reason.Other,
+) : Exception(message)
+
+/** The cause a typed session failure names on the card (OpenCine #477). */
+internal fun CameraConnectionFailure?.reason(): ConnectionFailure.Reason =
+    when (this) {
+        CameraConnectionFailure.REJECTED_INITIATOR,
+        CameraConnectionFailure.PAIRING_CHALLENGE_UNAVAILABLE,
+        CameraConnectionFailure.SAVED_PROFILE_REQUIRED,
+        -> ConnectionFailure.Reason.NotApproved
+        CameraConnectionFailure.TIMEOUT -> ConnectionFailure.Reason.TimedOut
+        CameraConnectionFailure.CONNECTION_CLOSED -> ConnectionFailure.Reason.LinkLost
+        CameraConnectionFailure.CAMERA_SILENT,
+        CameraConnectionFailure.UNREACHABLE,
+        CameraConnectionFailure.NON_NUMERIC_HOST,
+        -> ConnectionFailure.Reason.NotFound
+        CameraConnectionFailure.BUSY -> ConnectionFailure.Reason.HeldElsewhere
+        CameraConnectionFailure.OTHER, null -> ConnectionFailure.Reason.Other
+    }
 
 /**
  * Applies a deliberate monitor action to USB auto-reconnect suppression. A
@@ -223,10 +250,13 @@ internal class SavedCameraConnector(
         try {
             if (record.transport == SavedCameraTransport.USB_C) {
                 val source =
-                    environment.usbCameraSource ?: throw SavedCameraConnectException(copy.text(R.string.pairing_error_usb_unsupported))
+                    environment.usbCameraSource
+                        ?: throw SavedCameraConnectException(
+                            copy.text(R.string.pairing_error_usb_unsupported), reason = ConnectionFailure.Reason.Unsupported,
+                        )
                 val camera =
                     usbCameras.value.firstOrNull { it.access == UsbPtpCameraAccess.READY && it.hostKey == record.host }
-                        ?: throw SavedCameraConnectException(copy.text(R.string.conn_usb_not_ready))
+                        ?: throw usbNotReady(source)
                 when (val opened = source.openOffMain(camera)) {
                     is UsbPtpOpenResult.Opened -> {
                         host = opened.hostKey
@@ -257,7 +287,7 @@ internal class SavedCameraConnector(
                     // Wi-Fi toggled off after the join was staged: the joiner bails in
                     // milliseconds, and the generic copy would be misleading.
                     if (!wifiEnabled()) throw wifiOff()
-                    throw SavedCameraConnectException(copy.text(R.string.conn_ap_join_failed, ssid))
+                    throw SavedCameraConnectException(copy.text(R.string.conn_ap_join_failed, ssid), reason = ConnectionFailure.Reason.JoinFailed)
                 }
                 // The encrypted store is the only place a confirmed key lives: a key that arrived
                 // from the add-setup scan has never been written anywhere else.
@@ -272,7 +302,9 @@ internal class SavedCameraConnector(
                         withTimeoutOrNull(CAMERA_AP_DISCOVER_AFTER_JOIN_MILLIS) {
                             environment.hotspotCameras.first { it.isNotEmpty() }.first().host
                         }
-                            ?: throw SavedCameraConnectException(copy.text(R.string.conn_ap_camera_not_found, ssid))
+                            ?: throw SavedCameraConnectException(
+                                copy.text(R.string.conn_ap_camera_not_found, ssid), reason = ConnectionFailure.Reason.NotFound,
+                            )
                 }
             } else if (discoveryFor(record) == null && record.host !in aliveHosts.value) {
                 // A router or hotspot setup the list does not see is dialled at its stored address
@@ -281,7 +313,9 @@ internal class SavedCameraConnector(
                 _phase.value = SavedCameraPhase.Waking(record.displayTitle)
                 val wake = NikonBodyWake.awaitAnswer(host) { listDiscovery.alive(setOf(it)).isNotEmpty() }
                 if (wake is NikonBodyWake.Outcome.Silent) {
-                    throw SavedCameraConnectException(NikonBodyWake.silentMessage(record.displayTitle))
+                    throw SavedCameraConnectException(
+                        NikonBodyWake.silentMessage(record.displayTitle), reason = ConnectionFailure.Reason.NotFound,
+                    )
                 }
                 _phase.value = SavedCameraPhase.Connecting(record.displayTitle)
             }
@@ -441,11 +475,33 @@ internal class SavedCameraConnector(
      * found is overwhelmingly a phone on the wrong network, so those setups add that hint; access
      * point setups never do, their remedy is the join flow reconnect already runs.
      */
+    /**
+     * Why a saved USB-C setup has no ready body (OpenCine #477). A body still waiting on Android's
+     * USB prompt, or one the operator refused, is an access problem: the prompt is asked again so
+     * Retry connects once it is approved. No body on the cable is a camera the phone can't see.
+     */
+    private fun usbNotReady(source: UsbPtpCameraSource): SavedCameraConnectException {
+        val waiting =
+            usbCameras.value.firstOrNull {
+                it.access == UsbPtpCameraAccess.NEEDS_PERMISSION || it.access == UsbPtpCameraAccess.DENIED
+            }
+        waiting?.let(source::requestPermission)
+        return SavedCameraConnectException(
+            copy.text(R.string.conn_usb_not_ready),
+            reason =
+                if (waiting != null) {
+                    ConnectionFailure.Reason.Permission(ConnectionFailure.Permission.USB)
+                } else {
+                    ConnectionFailure.Reason.NotFound
+                },
+        )
+    }
+
     private fun unreachable(record: SavedCameraRecord, last: CameraConnectionProgress?): SavedCameraConnectException {
         // A body the wake never heard gets the shared copy iOS shows, named like the card. It
         // already names the network cause, so no second hint.
         if (last?.failure == CameraConnectionFailure.CAMERA_SILENT) {
-            return SavedCameraConnectException(NikonBodyWake.silentMessage(record.displayTitle))
+            return SavedCameraConnectException(NikonBodyWake.silentMessage(record.displayTitle), reason = ConnectionFailure.Reason.NotFound)
         }
         val message =
             friendlyCameraConnectionFailure(
@@ -457,6 +513,6 @@ internal class SavedCameraConnector(
                 SavedCameraTransport.INFRASTRUCTURE, SavedCameraTransport.PHONE_HOTSPOT -> " " + copy.text(R.string.conn_wrong_network_hint)
                 SavedCameraTransport.CAMERA_ACCESS_POINT, SavedCameraTransport.USB_C -> ""
             }
-        return SavedCameraConnectException(message + hint)
+        return SavedCameraConnectException(message + hint, reason = last?.failure.reason())
     }
 }

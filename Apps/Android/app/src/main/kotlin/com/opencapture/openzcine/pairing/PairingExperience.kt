@@ -535,6 +535,7 @@ internal object PairingCopy {
                     R.string.pairing_prepare_usb_1,
                     R.string.pairing_prepare_usb_2,
                     R.string.pairing_prepare_usb_3,
+                    R.string.pairing_prepare_usb_4,
                 )
             PairingPath.HDMI_CAPTURE ->
                 listOf(
