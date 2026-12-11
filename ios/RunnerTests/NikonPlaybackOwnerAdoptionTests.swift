@@ -1060,7 +1060,7 @@ extension NikonPlaybackOwnerAdoptionTests {
                 $0.filename == clips[1].filename
             })
         XCTAssertTrue(
-            favored.isFavorited, "The admitted rendered action must reach durable favorite state")
+            favored.isFavorite, "The admitted rendered action must reach durable favorite state")
         let bytes = try XCTUnwrap(fixture.store.catalogBytes(cameraID: clip.cameraID))
         library.close()
         // A retired native accessibility element may itself refuse activation; either way,
