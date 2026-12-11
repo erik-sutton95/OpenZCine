@@ -244,6 +244,21 @@ extension NativeAppModel {
         let year = Calendar.current.component(.year, from: Date())
         let slots = mediaBrowserSource == .camera ? mediaStorageSlots : []
         let session = mediaTetherSession
+        // Looked up before the presentation so its one expression type-checks in time.
+        let following =
+            session != nil && mediaTetherReview.follow.isOn ? localized("Following latest · ") : ""
+        let progress: String
+        if mediaFetchInProgress {
+            progress =
+                mediaFetchListedCount == 0
+                ? localized("Scanning…")
+                : localized("Listing… \(String(mediaFetchListedCount)) found")
+        } else {
+            progress =
+                isConnected && mediaBrowserSource == .camera
+                ? localized("Camera + local cache") : localized("Available on this phone")
+        }
+        let status = following + progress
         return .init(
             projection: pass.result,
             categories: MediaCategoryTab.allCases.map {
@@ -251,14 +266,7 @@ extension NativeAppModel {
             },
             category: mediaCategoryTab.id, layout: mediaBrowserLayout,
             thumbnailSize: mediaThumbnailSize, sortTitle: mediaSortOrder.rawValue.capitalized,
-            status: (session != nil && mediaTetherReview.follow.isOn
-                ? localized("Following latest · ") : "")
-                + (mediaFetchInProgress
-                    ? (mediaFetchListedCount == 0
-                        ? localized("Scanning…")
-                        : localized("Listing… \(String(mediaFetchListedCount)) found"))
-                    : (isConnected && mediaBrowserSource == .camera
-                        ? localized("Camera + local cache") : localized("Available on this phone"))),
+            status: status,
             activeFilterCount: mediaActiveFilterCount,
             filters: .init(
                 formats: options.formats.map(\.rawValue),
@@ -268,8 +276,7 @@ extension NativeAppModel {
                     .init(id: $0, label: MonitorMediaCaptureStamp.dayLabel($0, currentYear: year))
                 },
                 storage: slots.map {
-                    .init(
-                        id: String($0.storageID), label: localized("SLOT \(String($0.slotNumber))"))
+                    .init(id: String($0.storageID), label: mediaSlotChipLabel($0.slotNumber))
                 },
                 formatSelection: Set(mediaFormatFilters.map(\.rawValue)),
                 resolutionSelection: Set(mediaResolutionFilters.map(\.rawValue)),
@@ -292,7 +299,7 @@ extension NativeAppModel {
                 minimumRating: mediaMinimumRating.map(String.init)),
             storage: slots.map {
                 .init(
-                    id: String($0.storageID), title: localized("Slot \(String($0.slotNumber))"),
+                    id: String($0.storageID), title: mediaSlotTitle($0.slotNumber),
                     summary: $0.summaryLine, selected: mediaStorageSlotFilter == $0.storageID)
             })
     }
@@ -375,3 +382,8 @@ struct MediaTetherReview {
         return follow.observe(listing: listing, in: result)
     }
 }
+
+/// Card slot names, looked up outside the gallery presentation so it type-checks in time.
+private func mediaSlotChipLabel(_ number: Int) -> String { localized("SLOT \(String(number))") }
+
+private func mediaSlotTitle(_ number: Int) -> String { localized("Slot \(String(number))") }
