@@ -202,6 +202,39 @@ class CommandMonitorTest {
     }
 
     @Test
+    fun `the picture profile cell reads the video picture control in SDR only`() {
+        fun cell(snapshot: CameraPropertySnapshot) = pictureProfileCell(snapshot, testPhoneStrings)
+
+        val unknown = cell(CameraPropertySnapshot())
+        assertEquals("Picture Profile", unknown.title)
+        assertEquals("\u2014", unknown.value)
+        assertTrue(unknown.muted)
+
+        // Swift already names custom slots ("FILM" is Custom 5) before the wire.
+        val named = cell(CameraPropertySnapshot(moviePictureControl = "FILM"))
+        assertEquals("FILM", named.value)
+        assertFalse(named.muted)
+        assertNull(named.request)
+        assertEquals("Set the Picture Control in the camera's video menu.", named.unavailableReason)
+        assertEquals(
+            "FILM",
+            cell(CameraPropertySnapshot(moviePictureControl = "FILM", movieTone = "SDR")).value,
+        )
+
+        // N-Log, HLG and R3D record without one; a value read before the tone change is stale.
+        for (snapshot in listOf(
+            CameraPropertySnapshot(moviePictureControl = "FILM", movieTone = "N-Log"),
+            CameraPropertySnapshot(moviePictureControl = "FILM", movieTone = "HLG"),
+            CameraPropertySnapshot(moviePictureControl = "FILM", tone = "Log3G10"),
+        )) {
+            val hidden = cell(snapshot)
+            assertEquals("\u2014", hidden.value)
+            assertTrue(hidden.muted)
+            assertEquals("Picture Controls apply only to SDR recording.", hidden.unavailableReason)
+        }
+    }
+
+    @Test
     fun `dashboard preserves raw frame size image area labels`() {
         val presentation =
             commandDashboardPresentation(

@@ -6152,6 +6152,12 @@ final class NativeAppModel {
     /// Every card from the last storage read, by physical slot, for the dashboard's slot cells.
     /// Settable for tests; the storage refresh owns it.
     var cameraSlotCards: [NikonCardSlots.Card] = []
+    /// Stored names of the custom Picture Control slots, per menu (#455). PROFILE and the
+    /// DISP 3 Picture Profile cell show them in place of "Custom n"; a write maps back.
+    var pictureControlNames = NikonPictureControlNames()
+    var moviePictureControlNames = NikonPictureControlNames()
+    /// True for a new session and after a `PictureControlAdjustChanged` event (0xC10B).
+    @ObservationIgnored private var pictureControlNamesStale = true
     /// Last card-slot diagnostic logged, so an unchanged assignment is not logged every refresh.
     private var lastCardSlotDiagnostic: String?
     private var pendingCameraWrites: [PendingCameraWrite] = []
@@ -8562,6 +8568,9 @@ final class NativeAppModel {
         lastAppliedStreamCompression = nil
         lastDescriptorRefreshAt = nil
         lastStorageRefreshAt = nil
+        pictureControlNamesStale = true
+        pictureControlNames = NikonPictureControlNames()
+        moviePictureControlNames = NikonPictureControlNames()
         resetCameraPropertyState(keepingCaptureMode: preserveMonitorSurface)
         // Camera-specific option lists and operator locks must not carry into the next session — a
         // different body (or a fresh re-poll of the same one) advertises its own controls. Cleared
@@ -9277,6 +9286,13 @@ final class NativeAppModel {
             }
         case .devicePropChanged:
             noteCameraAnnouncedPropertyChange(event)
+        case .pictureControlAdjustChanged:
+            // A custom Picture Control was renamed, registered or deleted: read the names again
+            // and the named menu's item, so the new name shows without waiting for the poll.
+            pictureControlNamesStale = true
+            cameraAnnouncedPropertyChanges.note(
+                event.changedPictureControlIsVideo == true
+                    ? .movieActivePicCtrlItem : .activePicCtrlItem)
         case .unknown:
             if let completion = event.openCaptureCompletion {
                 noteOpenCaptureCompletion(completion)
@@ -10933,6 +10949,10 @@ final class NativeAppModel {
                     codec: cameraPropertySnapshot.fileType ?? ""),
                 valueByteCount: 4)
         }
+        if pictureControlNamesStale {
+            pictureControlNamesStale = false
+            await refreshPictureControlNames(session: session)
+        }
         // ONE descriptor group per pass, at a fifth of the group interval — same per-group
         // freshness as the old five-reads-in-a-row burst every full interval, but spread so
         // no single pass steals more than one frame slot (audit finding: wall-clock bursts
@@ -10956,6 +10976,22 @@ final class NativeAppModel {
             }
             descriptorRefreshCursor += 1
         }
+    }
+
+    /// Reads both menus' custom Picture Control names: one list call each, or one call per
+    /// custom slot on older bodies. A body that answers neither keeps the numbered labels.
+    private func refreshPictureControlNames(session: NativeCameraSession) async {
+        let photo = await session.readPictureControlNames(video: false)
+        let video = await session.readPictureControlNames(video: true)
+        guard cameraSession === session else { return }
+        pictureControlNames = photo ?? NikonPictureControlNames()
+        moviePictureControlNames = video ?? NikonPictureControlNames()
+        if photo != nil || video != nil {
+            logConnection(
+                "picture controls named: photo \(pictureControlNames.names.count), "
+                    + "video \(moviePictureControlNames.names.count)")
+        }
+        publishCameraDisplayState()
     }
 
     /// Re-reads the one real camera warning aggregate after an interrupted take, rather than
@@ -14520,7 +14556,7 @@ final class NativeAppModel {
         case .stillMeter: cameraPropertySnapshot.meteringMode ?? ""
         case .stillSize: stillSizeAreaDisplay ?? ""
         case .stillQuality: cameraPropertySnapshot.compression ?? ""
-        case .stillPicture: cameraPropertySnapshot.pictureControl ?? ""
+        case .stillPicture: pictureControlNames.display(cameraPropertySnapshot.pictureControl) ?? ""
         case .ev: cameraPropertySnapshot.movieExposureBias ?? ""
         case .stillEV: cameraPropertySnapshot.exposureBias ?? ""
         default: shownCameraValue(picker.valueLabel) ?? ""
@@ -15480,6 +15516,22 @@ final class NativeAppModel {
         cameraPropertySnapshot.electronicVR
     }
 
+    /// The video menu's Picture Control (`MovieActivePicCtrlItem`), custom slots by their stored
+    /// names. Nil where none applies: N-Log, HLG and R3D record without one, and ZR refuses the
+    /// read there, so a value from before a tone change would be stale.
+    var commandPictureProfileLabel: String? {
+        let tone = commandToneLabel
+        guard tone == NikonMovieTone.sdr.label || tone == "\u{2014}" else { return nil }
+        return moviePictureControlNames.display(cameraPropertySnapshot.moviePictureControl)
+    }
+
+    /// Why the Picture Profile cell is read-only.
+    var commandPictureProfileReason: String {
+        commandPictureProfileLabel == nil && commandToneLabel != "\u{2014}"
+            ? "Picture Controls apply only to SDR recording."
+            : "Set the Picture Control in the camera's video menu."
+    }
+
     /// The active codec's tone as the body reports it (baseline "N-Log"), else the tone a codec
     /// name implies (R3D: Log3G10), else the dash placeholder.
     var commandToneLabel: String {
@@ -16067,8 +16119,11 @@ final class NativeAppModel {
             }
             writes = [PTPCameraPropertyWrite.fileType(raw: mode.raw)]
         } else {
+            // A named custom Picture Control writes as its slot ("MY LOOK" is Custom 3).
+            let encoded =
+                cameraControl == .stillPictureControl ? pictureControlNames.numbered(value) : value
             writes = PTPCameraPropertyWrite.requests(
-                control: cameraControl, label: value, snapshot: cameraPropertySnapshot)
+                control: cameraControl, label: encoded, snapshot: cameraPropertySnapshot)
         }
         guard !writes.isEmpty else {
             connectionMessage =
