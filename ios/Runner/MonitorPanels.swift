@@ -85,7 +85,9 @@ extension NativeAppModel {
             // A two-value setting toggles on a tap; an unknown value opens the picker.
             let modes = pickerModes(for: .audio)
             let options = modes.indices.contains(mode) ? modes[mode].options : []
-            let toggle = current.flatMap { CaptureLadder(current: $0, values: options).toggledValue }
+            let toggle = current.flatMap {
+                CaptureLadder(current: $0, values: options).toggledValue
+            }
             return NikonCommandTile(
                 title: title, value: value,
                 request: NikonCommandRequest(picker: .audio, mode: mode, toggle: toggle),
