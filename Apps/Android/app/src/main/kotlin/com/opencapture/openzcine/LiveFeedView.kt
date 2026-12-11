@@ -7,6 +7,7 @@ import com.opencapture.opencine.runtime.MonitorFrameDecodeWorker
 import com.opencapture.opencine.runtime.MonitorFramePacingStats
 import com.opencapture.opencine.runtime.monitorPumpFramesWithSourceFrame
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,8 @@ import com.opencapture.opencine.nikon.LiveCameraLevel
 import com.opencapture.opencine.nikon.LiveFocusInfo
 import com.opencapture.opencine.nikon.LiveFrame
 import com.opencapture.opencine.nikon.LiveFrameSource
+import com.opencapture.opencine.motion.LevelMode
+import com.opencapture.opencine.motion.LevelReading
 import com.opencapture.openzcine.lut.AndroidLutLibrary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -101,6 +104,9 @@ public class LiveFeedPresentationState {
     private var retainedSourceHeight by mutableIntStateOf(0)
     private var retainedFocus: LiveFocusInfo? by mutableStateOf(null)
     private var retainedLevel: LiveCameraLevel? by mutableStateOf(null)
+    /** The camera's level through core's world level (OpenCine#467), fed every presented frame. */
+    private val worldLevel = LevelReading()
+    private var retainedLevelBubble: LevelMode.Bubble? by mutableStateOf(null)
 
     /** Changes only when source or camera focus-coordinate geometry changes. */
     internal var focusGestureGeometryGeneration: Long by mutableLongStateOf(0L)
@@ -134,6 +140,10 @@ public class LiveFeedPresentationState {
     public val level: LiveCameraLevel?
         get() = retainedLevel
 
+    /** Core's bubble while the camera's lens points near plumb, or null (OpenCine#467). */
+    internal val levelBubble: LevelMode.Bubble?
+        get() = retainedLevelBubble
+
     /** Electrical color contract of the decoded frame currently on screen. */
     internal val colorMode: LiveFeedColorMode
         get() = presentedColorMode
@@ -159,6 +169,8 @@ public class LiveFeedPresentationState {
         if (retainedSourceHeight != bitmap.height) retainedSourceHeight = bitmap.height
         if (retainedFocus != frame.focus) retainedFocus = frame.focus
         if (retainedLevel != frame.level) retainedLevel = frame.level
+        val bubble = cameraLevelBubble(worldLevel, frame.level, SystemClock.elapsedRealtimeNanos() / 1e9)
+        if (retainedLevelBubble != bubble) retainedLevelBubble = bubble
         latestBitmap = bitmap
         // Every delivered frame is drawn. The camera's pull rate is the only limiter, which is
         // what makes the feed as smooth as the body allows.
@@ -182,9 +194,20 @@ public class LiveFeedPresentationState {
         if (retainedSourceHeight != 0) retainedSourceHeight = 0
         if (retainedFocus != null) retainedFocus = null
         if (retainedLevel != null) retainedLevel = null
+        if (retainedLevelBubble != null) retainedLevelBubble = null
         presentedColorMode = LiveFeedColorMode.UNKNOWN
     }
 
+}
+
+/**
+ * Feeds one frame's camera level to core's world level and returns its bubble while the lens
+ * points near plumb (it switches in at 65 degrees and back below 60, as on Pocket), or null. A
+ * frame without a level adds nothing, so the bubble lapses once the camera stops reporting.
+ */
+internal fun cameraLevelBubble(world: LevelReading, level: LiveCameraLevel?, now: Double): LevelMode.Bubble? {
+    if (level != null) world.ingest(rollDeg = level.rollDegrees, tiltDeg = level.pitchDegrees, now = now)
+    return world.mode(now, viewFlip = false) as? LevelMode.Bubble
 }
 
 private data class FocusGestureGeometrySignature(

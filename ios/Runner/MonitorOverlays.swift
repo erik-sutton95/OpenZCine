@@ -3,6 +3,7 @@ import MonitorUI
 import OpenCineCameraControls
 import OpenCineGyroApple
 import OpenCineMedia
+import OpenCineMotion
 import OpenZCineCore
 import SwiftUI
 
@@ -224,10 +225,13 @@ struct FeedLevelView: View {
         let bottomChrome =
             model.monitorIsPortrait && model.livePortraitAspect == .fill
             ? CGFloat(MonitorPortraitLayout.captureBarHeight) : 0
-        // Both styles are the shared level owner's; Nikon declares them both.
+        // Both styles are the shared level owner's; Nikon declares them both. Near plumb the
+        // camera's level turns into core's bubble; the phone's own tilt never does.
         MonitorLevelOverlay(
-            display: style == .gauge
-                ? .gauges(rollDeg: roll, tiltDeg: pitch) : .horizon(rollDeg: roll),
+            display: Self.display(
+                style: style, roll: roll, pitch: pitch,
+                world: usesDeviceFallback ? nil : model.cameraWorldLevel,
+                now: ProcessInfo.processInfo.systemUptime),
             feed: feed,
             viewport: Self.gaugeViewport(visibleBounds, bottomChrome: bottomChrome),
             portrait: model.monitorIsPortrait
@@ -244,6 +248,20 @@ struct FeedLevelView: View {
             device.isPortrait = portrait
         }
         .onDisappear { device.stop() }
+    }
+
+    /// The chosen horizon or gauge, or core's bubble while the camera's lens points near plumb
+    /// (OpenCine#467: `LevelReading` switches in at 65° and back below 60°, as on Pocket). `world` is
+    /// the camera's own level; the phone's tilt fallback passes nil, so a monitor lying flat on a
+    /// table never shows a bubble.
+    static func display(
+        style: AssistConfiguration.Level.Style, roll: Double, pitch: Double, world: LevelReading?,
+        now: TimeInterval
+    ) -> MonitorLevelDisplay {
+        if let world, case .bubble(let x, let y) = world.mode(now: now, viewFlip: false) {
+            return .bubble(xDeg: x, yDeg: y)
+        }
+        return style == .gauge ? .gauges(rollDeg: roll, tiltDeg: pitch) : .horizon(rollDeg: roll)
     }
 
     /// Where the shared gauge seats: the on-screen feed area less any strip overlaying its
