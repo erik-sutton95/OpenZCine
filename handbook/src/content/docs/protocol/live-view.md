@@ -10,15 +10,27 @@ Gen-1 layout confirmed on a Z 7.
 
 ## Start and stop
 
-1. `StartLiveView` (`0x9201`).
-2. Poll `DeviceReady` (`0x90C8`) until OK, about 50 ms apart.
-3. Loop `GetLiveViewImageEx` (`0x9428`) as fast as each transaction completes.
+1. Read `LiveViewProhibitionCondition` (`0xD1A4`, UINT32 bits). `StartLiveView`
+   is sent only while it reads 0. A capture still being processed (bit 15) is
+   read again for up to about 2 s; any other factor refuses at once and names
+   it: sequence error (bit 2), battery exhausted (bit 8), too warm (bit 17),
+   lens or mount adapter (bit 28). An unsupported or failed read never blocks
+   live view.
+2. `StartLiveView` (`0x9201`).
+3. Poll `DeviceReady` (`0x90C8`) about 50 ms apart while it answers
+   `Device_Busy`. OK means frames can be read; any other answer means the body
+   ended live view, so the attempt fails at once instead of polling on.
+4. On the first entry of a session, read `MovieRecProhibitionCondition`
+   (`0xD0A4`) for diagnostics. Before live view runs its value is not fixed, so
+   it is no longer read at connect.
+5. Loop `GetLiveViewImageEx` (`0x9428`) as fast as each transaction completes.
    There is no target frame rate and no pacing sleep.
-4. `EndLiveView` (`0x9202`) whenever the feed is completely hidden: Command
+6. `EndLiveView` (`0x9202`) whenever the feed is completely hidden: Command
    mode or a full-screen panel. It resumes when the operator can see the feed.
 
-If live view will not start, `LiveViewProhibitionCondition` (`0xD1A4`) says
-why. The first frame has a 10 s deadline and later frames 6 s.
+Steps 1, 3 and 4 follow the Nikon MTP spec (ZR, Z 9, Z 6); both apps run them
+through OpenCine `NikonLiveViewEntry`. The first frame has a 10 s deadline and
+later frames 6 s.
 
 ## Frame layout
 

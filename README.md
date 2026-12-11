@@ -264,6 +264,7 @@ included. Details for both are in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES
 
 This project is not affiliated with Nikon. No vendor SDK or proprietary Nikon documentation is
 included in, distributed with, or required by this project. The camera protocol is implemented
-from public sources; see [`docs/nikon-sdk.md`](docs/nikon-sdk.md).
+from the public standards, libgphoto2 and the Nikon MTP specifications, used as a reference; see
+[`docs/nikon-sdk.md`](docs/nikon-sdk.md).
 "Nikon", "Nikon Z", "ZR", and "Z Cinema" are trademarks of Nikon Corporation, used here for
 identification only.
