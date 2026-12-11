@@ -127,6 +127,31 @@ func desqueezedRect(_ full: CGRect, _ desqueeze: NikonDesqueeze) -> CGRect {
     return CGRect(x: full.midX - width / 2, y: full.minY, width: width, height: full.height)
 }
 
+/// The camera magnifier's state on the picture itself, so a punched-in frame is never mistaken
+/// for the whole shot. One tap puts the camera back to the entire display. Hidden during a take.
+struct FocusPunchBadge: View {
+    @Environment(NativeAppModel.self) private var model
+
+    var body: some View {
+        if let badge = model.focusPunchBadge {
+            Button {
+                model.exitFocusPunch()
+            } label: {
+                Text(badge)
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundStyle(LiveDesign.text)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.black.opacity(0.55)))
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 12)
+            .accessibilityLabel("\(badge), tap to show the whole picture")
+            .accessibilityIdentifier("monitor.focusPunchBadge")
+        }
+    }
+}
+
 /// Framing aids that must register pixel-exact with the live image — guides, grid, crosshair, and
 /// level. Drawn as an overlay *on the feed image itself* (like the AF boxes), so they share the feed
 /// rectangle by construction instead of recomputing it. Positioned against the visible feed rect the
@@ -159,20 +184,31 @@ struct FeedAlignedAssists: View {
                         enabled: model.assist.splitComparison, vertical: model.assist.splitVertical,
                         muted: model.splitComparisonMuted
                     ).map {
+                        // Live only: the divider's band takes a drag that moves the split and
+                        // saves it on release. Playback keeps the line where live left it.
                         .init(
                             vertical: $0 == .vertical, originalLabel: SplitComparison.logLabel,
-                            processedLabel: SplitComparison.lutLabel)
+                            processedLabel: SplitComparison.lutLabel,
+                            boundary: model.assist.splitBoundary,
+                            onBoundary: usePlaybackContext
+                                ? nil : { model.assist.splitBoundary = $0 },
+                            onBoundaryEnded: usePlaybackContext
+                                ? nil : { model.assist.persist() })
                     })
                 if visible.contains(.level) {
                     FeedLevelView(
                         style: model.assistConfiguration.level.style, feed: feed,
                         visibleBounds: Self.visibleBounds(
                             contentGlobal: proxy.frame(in: .global), size: proxy.size,
-                            screen: screenBounds))
+                            screen: screenBounds)
+                    )
+                    .allowsHitTesting(false)
                 }
             }
         }
-        .allowsHitTesting(false)
+        // Only the split divider's band takes a touch (the shared marks gate it); everything
+        // else passes through to the picture's focus, zoom and swipe.
+        .allowsHitTesting(!usePlaybackContext && model.assist.splitComparison)
     }
 
     /// The foreground scene's bounds — the on-screen area the over-widened feed content gets
@@ -353,6 +389,7 @@ enum FalseColorReference {
             switch mapping.curve {
             case .redLog3G10: "L3G10"
             case .nikonNLog: "N-Log"
+            case .rec709: "709"
             case .srgb: "sRGB"
             case .hlg: "HLG"
             }

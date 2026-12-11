@@ -34,14 +34,14 @@ restrictions and evidence needed to apply them.
 
 | Evidence | What it establishes |
 | --- | --- |
-| **Cited** | The code, name or dataset layout comes from PIMA 15740 (PTP), CIPA DC-005 (PTP-IP) or the libgphoto2 `ptp.h` catalog. A cited code does not prove the ZR's value encoding. |
+| **Cited** | The code, name or dataset layout comes from PIMA 15740 (PTP), CIPA DC-005 (PTP-IP), the Nikon MTP spec for the body (USB) or the libgphoto2 `ptp.h` catalog. A code cited only from libgphoto2 does not prove the ZR's value encoding, and the Nikon MTP spec does not prove behavior over Wi-Fi. |
 | **Observed** | Behavior recorded against a physical ZR: raw live-view dumps, a real proxy file, a field report with a log, or an owner hardware session. |
 | **Synthetic** | Exercised only against the in-repo fake camera (`FakeZRServer`) or unit tests. It proves the app's encoding and sequencing, not the camera's answer. |
 | **`[verify-on-HW]`** | Marked in source as not yet confirmed on a camera. Codes absent from libgphoto2 carry `[ZR-only · verify-on-HW]`. Not a replay contract. |
 
 The sourcing policy is in
 [`docs/nikon-mtp.md`](https://github.com/erik-sutton95/OpenZCine/blob/main/docs/nikon-mtp.md)
-and the no-vendor-SDK statement in
+and the source list in
 [`docs/nikon-sdk.md`](https://github.com/erik-sutton95/OpenZCine/blob/main/docs/nikon-sdk.md).
 Value tables that libgphoto2 names but does not decode are app-decoded; the
 source marks them `[verify-on-HW]` until a body confirms them.

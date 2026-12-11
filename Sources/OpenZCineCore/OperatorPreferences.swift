@@ -2,6 +2,7 @@ import Foundation
 
 import enum MonitorPresentation.MonitorLevelStyle
 import enum OpenCineMedia.ScopeDisplayScale
+import enum OpenCineNikon.NikonMovieTone
 
 /// Whether view-assist tool visibility applies to the live monitor or media playback.
 public enum ViewAssistContext: String, Codable, Equatable, Sendable {
@@ -856,11 +857,13 @@ public struct AssistConfiguration: Codable, Equatable, Sendable {
     public init(
         level: Level = Level(),
         zebra: Zebra = Zebra(),
-        selectedLUT: LUTSelection = .builtIn(.log3G10Rec709)
+        selectedLUT: LUTSelection = .builtIn(.nLogRec709),
+        lutFollowsRecording: Bool = true
     ) {
         self.level = level
         self.zebra = zebra
         self.selectedLUT = selectedLUT
+        self.lutFollowsRecording = lutFollowsRecording
     }
 
     /// Camera level overlay style (Nikon reads the body's attitude).
@@ -870,12 +873,27 @@ public struct AssistConfiguration: Codable, Equatable, Sendable {
     public var instantReviewSeconds: Int = 5
     public var instantReviewShowsFocusPoint: Bool = true
     public var instantReviewShowsCaptureInfo: Bool = true
-    public var selectedLUT: LUTSelection
+    /// The operator's own look. Writing it is a pick: the LUT stops following the recording.
+    public var selectedLUT: LUTSelection {
+        didSet { lutFollowsRecording = false }
+    }
+    /// Whether the monitoring LUT is the recording's own conversion (``RecordingLUT``) rather than
+    /// ``selectedLUT`` (#426). True on a fresh install and after a deleted pick; a pick clears it.
+    public var lutFollowsRecording: Bool
+
+    /// The look to apply for the active recording, or nil when it needs none (SDR and HLG while
+    /// following). `redLUTs` lets a Log3G10 recording follow RED's own default preset.
+    public func effectiveLUT(
+        tone: NikonMovieTone?, codec: String?, redLUTs: [StoredCustomLUT]
+    ) -> LUTSelection? {
+        lutFollowsRecording
+            ? RecordingLUT.selection(tone: tone, codec: codec, redLUTs: redLUTs) : selectedLUT
+    }
 
     /// The retired `scopes` and `trafficLights` keys are ignored: the app's shared scope panel
     /// stores own those options now, and copied them once on upgrade.
     private enum CodingKeys: String, CodingKey {
-        case level, magnification, zebra, selectedLUT,
+        case level, magnification, zebra, selectedLUT, lutFollowsRecording,
             instantReviewSeconds, instantReviewShowsFocusPoint, instantReviewShowsCaptureInfo
     }
 
@@ -887,9 +905,15 @@ public struct AssistConfiguration: Codable, Equatable, Sendable {
         magnification =
             try c.decodeIfPresent(Magnification.self, forKey: .magnification) ?? Magnification()
         zebra = try c.decodeIfPresent(Zebra.self, forKey: .zebra) ?? Zebra()
-        selectedLUT =
+        let selectedLUT =
             try c.decodeIfPresent(LUTSelection.self, forKey: .selectedLUT)
             ?? .builtIn(.log3G10Rec709)
+        self.selectedLUT = selectedLUT
+        // Before #426 the untouched default was Log3G10 to Rec.709 on every body: that blob
+        // follows the recording; any other look was the operator's pick and stays.
+        lutFollowsRecording =
+            try c.decodeIfPresent(Bool.self, forKey: .lutFollowsRecording)
+            ?? (selectedLUT == .builtIn(.log3G10Rec709))
         instantReviewSeconds =
             try c.decodeIfPresent(Int.self, forKey: .instantReviewSeconds) ?? 5
         instantReviewShowsFocusPoint =
@@ -904,6 +928,7 @@ public struct AssistConfiguration: Codable, Equatable, Sendable {
         try c.encode(magnification, forKey: .magnification)
         try c.encode(zebra, forKey: .zebra)
         try c.encode(selectedLUT, forKey: .selectedLUT)
+        try c.encode(lutFollowsRecording, forKey: .lutFollowsRecording)
         try c.encode(instantReviewSeconds, forKey: .instantReviewSeconds)
         try c.encode(instantReviewShowsFocusPoint, forKey: .instantReviewShowsFocusPoint)
         try c.encode(instantReviewShowsCaptureInfo, forKey: .instantReviewShowsCaptureInfo)

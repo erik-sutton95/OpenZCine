@@ -184,6 +184,47 @@ class RelayWatchControllerTest {
         }
     }
 
+    @Test
+    fun `the watcher declares its revision and holds the host's look across messages`() {
+        LoopbackRelayHost().use { host ->
+            val controller = controller(host)
+            controller.start()
+            val (socket, hello) = host.acceptHello()
+            assertEquals(MonitorRelayWire.REVISION, hello.revision)
+            host.send(socket, MonitorRelayWire.Kind.HELLO,
+                MonitorRelayWire.Hello(MonitorRelayWire.VERSION, "Host", null, revision = 1)
+                    .toJson().toString().toByteArray(Charsets.UTF_8))
+            val cube = FloatArray(24) { it / 23f }
+            host.send(socket, MonitorRelayWire.Kind.LOOK,
+                MonitorRelayWire.Look(null, "Show LUT", 2, cube).encode())
+            val held = runBlocking { withTimeoutOrNull(5_000) { controller.hostLook.first { it.look != null } } }
+            assertEquals(1, held?.revision)
+            assertEquals("Show LUT", held?.look?.name)
+            assertEquals(2, held?.cube?.size)
+            host.send(socket, MonitorRelayWire.Kind.LOOK, byteArrayOf(0, 0, 0, 9))
+            host.send(socket, MonitorRelayWire.Kind.LOOK, MonitorRelayWire.Look.OFF.encode())
+            val off = runBlocking { withTimeoutOrNull(5_000) { controller.hostLook.first { it.look?.isOff == true } } }
+            assertEquals(MonitorRelayWire.Look.OFF, off?.look)
+            runBlocking { controller.stop() }
+        }
+    }
+
+    @Test
+    fun `an older host reads as revision zero`() {
+        LoopbackRelayHost().use { host ->
+            val controller = controller(host)
+            controller.start()
+            val (socket, _) = host.acceptHello()
+            host.send(socket, MonitorRelayWire.Kind.HELLO,
+                MonitorRelayWire.Hello(MonitorRelayWire.VERSION, "Host", null)
+                    .toJson().toString().toByteArray(Charsets.UTF_8))
+            val held = runBlocking { withTimeoutOrNull(5_000) { controller.hostLook.first { it.revision != null } } }
+            assertEquals(0, held?.revision)
+            assertEquals(RelayHostLookStatus.Older, held?.let(RelayHostLookStatus::of))
+            runBlocking { controller.stop() }
+        }
+    }
+
     /**
      * The watcher half of "the confirmation belongs to whoever pressed the button": a
      * control-holding watcher's record press leaves the device as a plain command. Nothing on this

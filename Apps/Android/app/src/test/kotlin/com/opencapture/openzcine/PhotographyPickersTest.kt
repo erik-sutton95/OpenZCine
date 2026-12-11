@@ -4,6 +4,7 @@ import com.opencapture.opencine.vocabulary.LadderWrite
 import com.opencapture.opencine.nikon.CameraControl
 import com.opencapture.opencine.nikon.CameraControlCapabilities
 import com.opencapture.opencine.nikon.CameraIdentity
+import com.opencapture.opencine.nikon.StillPickerLadders
 import com.opencapture.opencine.nikon.CameraPropertyRefreshStatus
 import com.opencapture.opencine.nikon.CameraPropertySnapshot
 import com.opencapture.opencine.nikon.CameraSessionState
@@ -95,7 +96,8 @@ class PhotographyPickersTest {
     fun `landscape photo moves mode drive metering and profile to the status corner`() {
         val tiles = settings()
         val (strip, corner) = com.opencapture.monitorui.MonitorStatusCorner.split(tiles, holdsSetup = true) { it.kind.captureGroup }
-        assertEquals(listOf("ISO", "SHUTTER", "IRIS", "FOCUS", "WB"), strip.map { it.label })
+        // EV is ridden like the exposure triangle, so it stays in the strip (OpenCine #434).
+        assertEquals(listOf("ISO", "SHUTTER", "IRIS", "EV", "FOCUS", "WB"), strip.map { it.label })
         assertEquals(listOf("MODE", "DRIVE", "METER", "PROFILE"), corner.map { it.label })
         val portrait = com.opencapture.monitorui.MonitorStatusCorner.holdsSetup(photo = true, portrait = true,
             statusShown = true, valuesShown = true)
@@ -109,18 +111,46 @@ class PhotographyPickersTest {
         assertEquals(
             listOf(
                 MonitorPickerKind.MODE, MonitorPickerKind.ISO, MonitorPickerKind.SHUTTER,
-                MonitorPickerKind.IRIS, MonitorPickerKind.DRIVE, MonitorPickerKind.FOCUS,
-                MonitorPickerKind.WHITE_BALANCE, MonitorPickerKind.METER,
+                MonitorPickerKind.IRIS, MonitorPickerKind.EV, MonitorPickerKind.DRIVE,
+                MonitorPickerKind.FOCUS, MonitorPickerKind.WHITE_BALANCE, MonitorPickerKind.METER,
                 MonitorPickerKind.PROFILE,
             ),
             tiles.map { it.kind },
         )
         assertEquals(
-            listOf("Auto", "25600", "1/16000", "f/2.8", "Single", "Wide-L", "5560K", "Matrix", "Auto"),
+            listOf("Auto", "25600", "1/16000", "f/2.8", "+5.0", "Single", "Wide-L", "5560K", "Matrix", "Auto"),
             tiles.map { it.widestValue },
         )
-        // Every tile except the caller-supplied WB opens a picker in M.
-        assertTrue(tiles.filter { it.kind != MonitorPickerKind.WHITE_BALANCE }.all { it.picker != null })
+        // Every tile except the caller-supplied WB opens a picker in M; EV opens once the core
+        // has sent its list (it always sends the body's list or its step ladder).
+        assertTrue(
+            tiles.filter { it.kind != MonitorPickerKind.WHITE_BALANCE && it.kind != MonitorPickerKind.EV }
+                .all { it.picker != null },
+        )
+    }
+
+    /** OpenCine #434: the photo EV chip writes 0x5010 and greys only in M with manual ISO. */
+    @Test
+    fun `photo EV writes its own property and greys only in M with manual ISO`() {
+        val listed =
+            snapshot.copy(
+                exposureBias = "\u22120.7",
+                controlCapabilities =
+                    CameraControlCapabilities(stillExposureCompensations = listOf("\u22120.7", "0.0", "+0.7")),
+            )
+        val manual = settings(listed).single { it.kind == MonitorPickerKind.EV }
+        assertEquals("\u22120.7", manual.value)
+        assertTrue(manual.dimmed)
+        assertEquals("EV: No effect in the camera's current mode.", manual.unavailableReason)
+
+        val autoIso = settings(listed.copy(isoAuto = true)).single { it.kind == MonitorPickerKind.EV }
+        assertFalse(autoIso.dimmed)
+        assertNull(autoIso.unavailableReason)
+        val request = assertNotNull(autoIso.picker?.modes?.single()?.request)
+        assertEquals(CameraControl.STILL_EXPOSURE_COMPENSATION, request.control)
+        assertEquals(listOf("\u22120.7", "0.0", "+0.7"), request.options)
+
+        assertFalse(settings(listed.copy(exposureMode = "A")).single { it.kind == MonitorPickerKind.EV }.dimmed)
     }
 
     @Test
@@ -163,6 +193,24 @@ class PhotographyPickersTest {
                 .first { it.kind == MonitorPickerKind.ISO }.picker
         assertNotNull(fullAuto)
         assertTrue(fullAuto.modes[1].disabled)
+    }
+
+    /** OpenCine #433: the photo ISO drum is the body's own list, the ladder only without one. */
+    @Test
+    fun `photo ISO offers the body's own list`() {
+        val listed = listOf("50", "800", "204800")
+        val iso =
+            settings(
+                snapshot.copy(
+                    controlCapabilities = snapshot.controlCapabilities.copy(stillIsoValues = listed),
+                ),
+            ).first { it.kind == MonitorPickerKind.ISO }.picker
+        assertNotNull(iso)
+        assertEquals(listed, iso.modes[1].request.options)
+        assertEquals(
+            StillPickerLadders.ISO_OPTIONS,
+            settings().first { it.kind == MonitorPickerKind.ISO }.picker?.modes?.get(1)?.request?.options,
+        )
     }
 
     @Test
@@ -326,10 +374,25 @@ class PhotographyPickersTest {
     fun `drive picker mirrors the iOS timer tab exclusivity`() {
         val idle = settings().first { it.kind == MonitorPickerKind.DRIVE }.picker
         assertNotNull(idle)
-        assertEquals(listOf("Drive", "Built-in Timer", "App-timer"), idle.modes.map { it.label })
+        assertEquals(
+            listOf("Drive", "Built-in Timer", "App-timer", "Stack", "Interval"),
+            idle.modes.map { it.label },
+        )
         assertFalse(idle.modes[0].disabled)
         assertTrue(idle.modes[1].showsTimerShots)
         assertTrue(idle.modes[2].showsTimerShots)
+        // The Stack tab (#458): the frame drum, 2 to 100, with the stack footer under it.
+        assertTrue(idle.modes[3].showsFocusStack)
+        assertFalse(idle.modes[3].showsTimerShots)
+        assertEquals("5", idle.modes[3].request.currentValue)
+        assertEquals("2", idle.modes[3].request.options.first())
+        assertEquals("100", idle.modes[3].request.options.last())
+        // The Interval tab (#459): the gap drum, 0 s to 1 d, with the sequence footer under it.
+        assertTrue(idle.modes[4].showsInterval)
+        assertFalse(idle.modes[4].showsFocusStack)
+        assertEquals("2 s", idle.modes[4].request.currentValue)
+        assertEquals("0 s", idle.modes[4].request.options.first())
+        assertEquals("1 d", idle.modes[4].request.options.last())
         // Quick and Self-timer never appear in the Drive drum.
         assertFalse("Quick" in idle.modes[0].request.options)
         assertFalse("Self-timer" in idle.modes[0].request.options)
@@ -359,7 +422,10 @@ class PhotographyPickersTest {
         val pickers = settings(unknown).mapNotNull { it.picker } + photographyTopBarPickers(unknown).values
         val seeded =
             pickers.flatMap { picker -> picker.modes.map { "${picker.kind}/${it.label}" to it.request.currentValue } }
-                .filter { (tab, current) -> current.isNotEmpty() && tab != "DRIVE/App-timer" }
+                .filter { (tab, current) ->
+                    current.isNotEmpty() && tab != "DRIVE/App-timer" && tab != "DRIVE/Stack" &&
+                        tab != "DRIVE/Interval"
+                }
         assertEquals(emptyList(), seeded)
     }
 
@@ -377,6 +443,10 @@ class PhotographyPickersTest {
         assertEquals("App-timer", titleFor(2, "10s"))
         assertEquals("Built-in Timer", titleFor(1, "Off"))
         assertEquals("DRIVE", titleFor(0, "Single"))
+        // The Stack tab's frame count is app state, never a drive write.
+        assertEquals(FOCUS_STACK_TAB, titleFor(3, "12"))
+        // So is the Interval tab's gap.
+        assertEquals(INTERVAL_TAB, titleFor(4, "5 s"))
     }
 
     @Test
