@@ -348,10 +348,11 @@ enum PreferencesStore {
                 live: "monitorDisplay.live.v1", clean: "monitorDisplay.clean.v1",
                 command: "monitorDisplay.command.v1",
                 // Settings > Display offers the REC border, Touch AF and device battery
-                // switches (each on by default).
+                // switches (each on by default); the tray's TURN chip holds the picture's turn.
                 recordingBorder: "monitorDisplay.recordingBorder.v1",
                 touchFocus: "monitorDisplay.touchFocus.v1",
-                deviceBattery: "monitorDisplay.deviceBattery.v1"))
+                deviceBattery: "monitorDisplay.deviceBattery.v1",
+                feedRotation: "monitorDisplay.feedRotation.v1"))
         for mode in MonitorDisplayMode.allCases where !display.hasStoredLayout(for: mode) {
             guard let legacy = DispMode(rawValue: mode.rawValue) else { continue }
             let seeded = MonitorDisplayChrome(
@@ -2557,9 +2558,14 @@ final class NativeAppModel {
     /// Only the camera's own stream ever sets this; HDMI capture stays `.landscape`.
     var liveFeedRotation: PTPLiveViewRotation = .landscape
     /// Rotation the monitor applies. Off (``OperatorPreferences/autoRotateFeedEnabled``) keeps
-    /// the picture in the camera's native landscape sensor orientation.
+    /// the picture in the camera's native landscape sensor orientation. The tray's TURN chip
+    /// (the shared rotation override) holds a turn over both, for a body whose report is wrong
+    /// near straight up or down, or an inverted rig (180). The whole feed stack turns with it, so
+    /// tap focus, punch-in and the AF boxes follow.
     var displayedFeedRotation: PTPLiveViewRotation {
-        liveFeedRotation.displayed(autoRotateEnabled: preferences.autoRotateFeedEnabled)
+        liveFeedRotation.displayed(
+            autoRotateEnabled: preferences.autoRotateFeedEnabled,
+            override: operatorSession.feedRotation)
     }
     /// Latest scope bundle, published per throttle tick on the shared sample bus of the
     /// current picture source. A replaced or retired source clears it.

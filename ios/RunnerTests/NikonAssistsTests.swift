@@ -2,6 +2,7 @@ import MonitorPresentation
 import OpenCineAppKit
 import OpenCineApple
 import OpenCineMedia
+import OpenCineNikon
 import XCTest
 
 @testable import OpenZCineCore
@@ -440,6 +441,27 @@ final class NikonAssistsTests: XCTestCase {
         model.assist.splitBoundary = 0.3
         XCTAssertNotNil(model.liveImageEffects.splitComparison)
         XCTAssertEqual(model.liveImageEffects.splitBoundary, 0.3, accuracy: 1e-9)
+    }
+
+    /// #468: the tray's TURN chip holds the live picture over the body's orientation report and
+    /// the Auto-Rotate Feed switch; Auto gives the picture back to the camera.
+    func testTheTurnChipHoldsTheLiveFeedRotation() {
+        let model = NativeAppModel(assist: .restore(storage: defaults))
+        let stored = model.operatorSession.feedRotation
+        defer { model.operatorSession.feedRotation = stored }
+        XCTAssertTrue(model.operatorSession.offersFeedRotationSwitch)
+        model.operatorSession.feedRotation = .auto
+        model.liveFeedRotation = .portraitGripUp
+        XCTAssertEqual(
+            model.displayedFeedRotation,
+            PTPLiveViewRotation.portraitGripUp.displayed(
+                autoRotateEnabled: model.preferences.autoRotateFeedEnabled))
+        model.operatorSession.feedRotation = .upsideDown
+        XCTAssertEqual(model.displayedFeedRotation, .upsideDown, "FLIP for an inverted rig")
+        model.operatorSession.feedRotation = .clockwise
+        model.liveFeedRotation = .landscape
+        XCTAssertEqual(model.displayedFeedRotation, .portraitGripDown)
+        XCTAssertTrue(model.displayedFeedRotation.isVertical)
     }
 
     /// Nikon's own assist entries are typed declarations on the shared list (EV and PLAY for
