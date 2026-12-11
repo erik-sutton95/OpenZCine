@@ -1,18 +1,22 @@
 package com.opencapture.openzcine.multiview
 
 import android.content.SharedPreferences
+import android.graphics.Bitmap
 import com.opencapture.opencine.appkit.MultiviewCameraAction
 import com.opencapture.opencine.appkit.MultiviewNetworkRestore
 import com.opencapture.opencine.appkit.MultiviewStageLayout
 import com.opencapture.opencine.appkit.MultiviewStagePreferences
 import com.opencapture.opencine.appkit.MultiviewStagePreferencesStore
-import com.opencapture.opencine.appkit.pickerFooter
 import com.opencapture.opencine.appkit.enqueueAdd
 import com.opencapture.opencine.appkit.networkRestore
+import com.opencapture.opencine.appkit.pickerFooter
 import com.opencapture.opencine.appkit.pickerRows
 import com.opencapture.opencine.appkit.screenAppeared
 import com.opencapture.opencine.appkit.stageTile
+import com.opencapture.opencine.appkit.toggleFalseColor
 import com.opencapture.opencine.appkit.toggleLUT
+import com.opencapture.opencine.appkit.toolAvailability
+import com.opencapture.opencine.core.AudioLevels
 import com.opencapture.opencine.core.MonotonicInstant
 import com.opencapture.opencine.core.StationHostPath
 import com.opencapture.opencine.core.StationNetwork
@@ -21,12 +25,19 @@ import com.opencapture.opencine.nikon.CameraPropertySnapshot
 import com.opencapture.opencine.nikon.CameraRecordingState
 import com.opencapture.opencine.nikon.CameraSession
 import com.opencapture.opencine.nikon.CameraSessionState
+import com.opencapture.opencine.nikon.LiveAudioMeterChannel
+import com.opencapture.opencine.nikon.LiveAudioMeterLevels
 import com.opencapture.opencine.nikon.LiveFrame
 import com.opencapture.opencine.nikon.LiveFrameTimecode
 import com.opencapture.opencine.nikon.NikonMovieTone
 import com.opencapture.opencine.nikon.NikonMultiviewSavedSetup
 import com.opencapture.opencine.nikon.NikonSighting
+import com.opencapture.openzcine.ExposureAssistCameraInput
+import com.opencapture.openzcine.FeedFalseColorScale
 import com.opencapture.openzcine.FeedLut
+import com.opencapture.openzcine.FeedLutSelection
+import com.opencapture.openzcine.multicam.MulticamFalseColor
+import com.opencapture.openzcine.multicam.MulticamLookRenderer
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,11 +90,12 @@ class ZCineMultiviewHostTest {
             }
         }
 
-        fun frame(recording: Boolean = false) {
+        fun frame(recording: Boolean = false, audio: LiveAudioMeterLevels? = null) {
             pending.trySend(
                 LiveFrame(
                     timestampNanos = 0, jpegData = ByteArray(0), isRecording = recording,
                     timecode = LiveFrameTimecode(on = true, hour = 14, minute = 32, second = 8, frame = 12),
+                    audioLevels = audio,
                 ),
             )
         }
@@ -111,6 +123,8 @@ class ZCineMultiviewHostTest {
         network: Network,
         saved: List<NikonMultiviewSavedSetup> = emptyList(),
         store: MultiviewStagePreferencesStore? = null,
+        lookRenderer: (() -> MulticamLookRenderer)? = null,
+        falseColorScale: () -> FeedFalseColorScale = { FeedFalseColorScale.STOPS },
     ) = ZCineMultiviewEnvironment(
         connect = { host ->
             network.dials += host
@@ -127,6 +141,8 @@ class ZCineMultiviewHostTest {
         clock = { testScheduler.currentTime },
         monotonic = { MonotonicInstant(testScheduler.currentTime.milliseconds) },
         presentationStore = store,
+        lookRenderer = lookRenderer,
+        falseColorScale = falseColorScale,
     )
 
     private fun TestScope.until(what: String, condition: () -> Boolean) {
@@ -139,12 +155,15 @@ class ZCineMultiviewHostTest {
     }
 
     /** A stage with the body "3001" (recording N-Log) live on slot 0 at 192.168.1.20. */
-    private fun TestScope.liveStage(network: Network): Pair<ZCineMultiview, Body> {
+    private fun TestScope.liveStage(
+        network: Network,
+        environment: ZCineMultiviewEnvironment = environment(network),
+    ): Pair<ZCineMultiview, Body> {
         val body = Body("3001", tone = "N-Log")
         body.frame()
         network.bodies["192.168.1.20"] = body
         network.seen = listOf(NikonSighting("192.168.1.20", "ZR", NikonSighting.Source.NETWORK))
-        val stage = ZCineMultiview(environment(network), backgroundScope)
+        val stage = ZCineMultiview(environment, backgroundScope)
         assertFalse(stage.coordinator.screenAppeared(startsSession = true), "no network wizard")
         until("the body is listed") { stage.coordinator.pickerRows().isNotEmpty() }
         val row = stage.coordinator.pickerRows().first()
@@ -203,6 +222,77 @@ class ZCineMultiviewHostTest {
         assertNull(stage.readings(0)?.recordingSeconds, "a Z body reports no take length: the tally reads REC")
         assertNull(stage.autoLook(0), "SDR needs no look")
         stage.coordinator.stop()
+    }
+
+    /** A tile renderer that bakes nothing: the picture keeps the camera frame. */
+    private object NoLook : MulticamLookRenderer {
+        override fun render(frame: Bitmap, selection: FeedLutSelection): Bitmap? = null
+
+        override fun close() {}
+    }
+
+    @Test
+    fun aTileShowsItsToneAndLevelsAndFalseColorReadsItsTone() = runTest {
+        val network = Network()
+        var scaleReads = 0
+        val environment = environment(network, lookRenderer = { NoLook }, falseColorScale = {
+            scaleReads += 1
+            FeedFalseColorScale.IRE
+        })
+        val (stage, body) = liveStage(network, environment)
+        until("the tone is read") { stage.links[0].recordingTone == NikonMovieTone.N_LOG }
+        val tile = assertNotNull(stage.coordinator.stageTile(0))
+        assertEquals("N-Log", tile.tone)
+        assertTrue(tile.formatLine.endsWith(" · N-Log") || tile.formatLine == "N-Log", "the tone ends the format line: ${tile.formatLine}")
+        assertNull(tile.audio, "no meter before the header reports sound")
+
+        body.frame(audio = LiveAudioMeterLevels(LiveAudioMeterChannel(-20.0, -12.0), LiveAudioMeterChannel(-34.0, -30.0)))
+        until("the levels show") { stage.readings(0)?.audio != null }
+        assertEquals(
+            AudioLevels(AudioLevels.Channel(-20.0, -12.0), AudioLevels.Channel(-34.0, -30.0)),
+            stage.coordinator.stageTile(0)?.audio,
+            "the header's dBFS levels, as Live View meters them",
+        )
+        body.frame(audio = LiveAudioMeterLevels(LiveAudioMeterChannel(-9.0, -9.0), LiveAudioMeterChannel(-9.0, -9.0), isDebugFixture = true))
+        until("synthetic bars never meter a tile") { stage.readings(0)?.audio == null }
+
+        val tools = stage.coordinator.toolAvailability
+        assertEquals(setOf(0), tools.falseColorSlots, "a tile with a look renderer paints false color")
+        assertEquals(setOf(0), tools.audioSlots)
+        assertNull(stage.falseColorShown(0))
+        stage.coordinator.toggleFalseColor()
+        assertEquals(
+            MulticamFalseColor(FeedFalseColorScale.IRE, ExposureAssistCameraInput(codec = "N-Log")),
+            stage.falseColorShown(0),
+            "Live View's scale, read with the member's N-Log curve",
+        )
+        body.frame(audio = LiveAudioMeterLevels(LiveAudioMeterChannel(-40.0, -40.0), LiveAudioMeterChannel(-40.0, -40.0)))
+        until("the next frame shows") { stage.readings(0)?.audio?.left?.level == -40.0 }
+        assertEquals(1, scaleReads, "the scale is read once per switch, never per frame")
+        body.properties.value = body.properties.value.copy(movieTone = "SDR")
+        body.frame()
+        until("the new tone reads") { stage.falseColorShown(0)?.camera == ExposureAssistCameraInput(stillsToneMode = "SDR") }
+        stage.coordinator.toggleFalseColor()
+        assertNull(stage.falseColorShown(0), "off shows the camera frame")
+        stage.coordinator.stop()
+    }
+
+    @Test
+    fun withoutALookRendererFalseColorIsNotOfferedButMetersAre() = runTest {
+        val network = Network()
+        val (stage, _) = liveStage(network)
+        val tools = stage.coordinator.toolAvailability
+        assertTrue(tools.falseColorSlots.isEmpty())
+        assertEquals(setOf(0), tools.audioSlots)
+        stage.coordinator.stop()
+    }
+
+    @Test
+    fun falseColorCurvesFollowEachRecordingTone() {
+        assertEquals(ExposureAssistCameraInput(codec = "N-Log"), ZCineMultiview.camera(NikonMovieTone.N_LOG))
+        assertEquals(ExposureAssistCameraInput(codec = "R3D NE"), ZCineMultiview.camera(NikonMovieTone.LOG3G10))
+        assertEquals(ExposureAssistCameraInput(stillsToneMode = "SDR"), ZCineMultiview.camera(NikonMovieTone.SDR))
+        assertEquals(ExposureAssistCameraInput(stillsToneMode = "HLG"), ZCineMultiview.camera(NikonMovieTone.HLG))
     }
 
     @Test

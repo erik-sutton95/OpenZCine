@@ -243,6 +243,8 @@ internal class AppRoot(
             app.getSharedPreferences(ZCineMultiview.PRESENTATION_PREFERENCES, Context.MODE_PRIVATE),
             ZCineMultiview.PRESENTATION_KEY,
         ),
+        // Live View's scale, read each time FALSE repaints so a change there carries over.
+        falseColorScale = { persistedFalseColorScale(app) },
     )
 
     /**

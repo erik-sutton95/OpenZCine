@@ -5276,7 +5276,8 @@ final class NativeAppModel {
                             * (self?.thermalTier ?? .nominal).multicamPollInterval(
                                 isProgram: isProgram, base: 1.0 / 24.0)))
             },
-            lutFileStore: lutFileStore)
+            lutFileStore: lutFileStore,
+            falseColorScale: { [weak self] in self?.assist.falseColorScale.nikonScale ?? .stops })
     }
 
     /// The saved router and hotspot setups Multiview's Add list offers (USB-C and camera
