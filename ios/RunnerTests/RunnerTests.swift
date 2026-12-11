@@ -3780,6 +3780,26 @@ struct NikonExposureProvenanceTests {
         #expect(model.advertisedExposureOptions.isEmpty)
     }
 
+    @Test("A first-generation body's stills AF area reads, lists and writes on 0x501C")
+    func firstGenerationStillsAFAreaUsesTheStandardProperty() {
+        // #452: a Z 5, Z 6, Z 7 or Z 50 reports its photo AF area on FocusMeteringMode.
+        let model = NativeAppModel()
+        model.applyBootstrapObservation(.property(.liveViewSelector, Data([0])))
+        model.applyBootstrapObservation(
+            .property(.focusMeteringMode, Data(ByteCoding.uint16LE(0x0002))))
+        #expect(model.cameraPropertySnapshot.focusArea == "Dynamic")
+        #expect(model.advertisedProperty(.stillFocus, index: 1) == .focusMeteringMode)
+        model.applyPicker(.stillFocus, mode: 1, value: "Pinpoint")
+        #expect(model.cameraPropertySnapshot.focusArea == "Pinpoint")
+        #expect(model.cameraPropertySnapshot.stillFocusAreaProperty == .focusMeteringMode)
+
+        let later = NativeAppModel()
+        later.applyBootstrapObservation(.property(.liveViewSelector, Data([0])))
+        later.applyBootstrapObservation(
+            .property(.stillFocusMeteringMode, Data(ByteCoding.uint16LE(0x8018))))
+        #expect(later.advertisedProperty(.stillFocus, index: 1) == .stillFocusMeteringMode)
+    }
+
     @Test("The camera mode read at connect declares DISP 3, not only a later photo/video flip")
     func connectSelectorDeclaresDisplayModes() {
         // ZIA-004: baseline computed the DISP cycle from the mode; a connect in video offered
