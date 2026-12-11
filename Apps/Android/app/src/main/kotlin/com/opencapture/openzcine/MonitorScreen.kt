@@ -41,6 +41,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -134,6 +136,7 @@ import com.opencapture.monitorui.MonitorStatusPresentation
 import com.opencapture.monitorui.MonitorStorageReadoutFormat
 import com.opencapture.openzcine.bridge.AndroidLinkHealthMonitor
 import com.opencapture.openzcine.bridge.AndroidLiveViewController
+import com.opencapture.opencine.nikon.NikonHiResZoom
 import com.opencapture.opencine.nikon.NikonBodyCaptureFilter
 import com.opencapture.opencine.nikon.NikonBodyCaptureSync
 import com.opencapture.opencine.nikon.NikonOpenCineSession
@@ -372,6 +375,10 @@ internal fun MonitorScreen(
     val mfDriveAtEnd by mfDrive.atEnd.collectAsState()
     val mfDriveNetPulses by mfDrive.netPulses.collectAsState()
     val mfDriveDialFraction by mfDrive.dialFraction.collectAsState()
+    // Power zoom W / T for a PZ lens (iOS `startPowerZoom` / `stopPowerZoom`).
+    val powerZoom = remember(session) { PowerZoomController(session) }
+    val powerZoomHeld by powerZoom.held.collectAsState()
+    val powerZoomSpeed by powerZoom.speed.collectAsState()
     val propertyRefreshStatus by session.propertyRefreshStatus.collectAsState()
     // Hold live view until the full post-connect property burst finishes so
     // AF mode / lens / subject / audio land in ~1–3 s instead of ~30 s of
@@ -611,11 +618,19 @@ internal fun MonitorScreen(
                     cameraPropertyConfirmsSelection(session.cameraProperties.value, control, label)
             },
             refused = { selection, error ->
-                commandControlFeedback = CommandControlFeedback(
-                    appContext.getString(R.string.control_error, selection.request.title,
-                        error.message ?: appContext.getString(R.string.control_change_rejected)),
-                    isError = true,
-                )
+                val control = selection.request.control
+                if (control == CameraControl.HI_RES_ZOOM) {
+                    // The HI-RES switch has no open picker to carry the reason.
+                    commonControl.onNote(NikonHiResZoom.REFUSED_REASON)
+                } else {
+                    // With Hi-Res Zoom on the body holds the AF-area mode and electronic VR; say why.
+                    val locked = NikonHiResZoom.lockedReason(control, session.cameraProperties.value.hiResZoom)
+                    commandControlFeedback = CommandControlFeedback(
+                        appContext.getString(R.string.control_error, selection.request.title,
+                            locked ?: error.message ?: appContext.getString(R.string.control_change_rejected)),
+                        isError = true,
+                    )
+                }
             },
         )
     }
@@ -946,6 +961,7 @@ internal fun MonitorScreen(
     stillCapture.onFailure = { message -> commonControl.onNote(message) }
     // A sustained refusal (retries exhausted) explains itself once per run — the
     // strip stays up so the next gesture tries again.
+    powerZoom.onRefused = { message -> commonControl.onNote(message) }
     mfDrive.onRefusalExhausted = { message ->
         onDriveDiagnostic(AndroidDiagnosticEvent.MF_DRIVE_REFUSED)
         commonControl.onNote(message)
@@ -2189,6 +2205,24 @@ internal fun MonitorScreen(
                 else captured.capture()?.takeIf { currentReferenceReady && activeReferenceCapture === captured }
             }
         } else null
+        // The accessory beside REC. The strip and the rocker absorb taps, so both wait for every panel
+        // to close (iOS `showsMFDriveScrub … && activePanel == nil`).
+        val panelsClosed = !isClean && activeCommandControl == null && !activeCommandStabilization &&
+            activeMonitorPickerKind == null && assists.shared.configureTool == null
+        val connected = sessionState is CameraSessionState.Connected
+        // Operator preference (FOCUS popup toggle, iOS `mfDriveScrubEnabled`), default OFF; off
+        // hides the strip even in an AF focus mode. Video and photo alike.
+        val showsMfStrip = panelsClosed && operatorSettings.mfDriveScrubEnabled.value &&
+            connected && !isDemoSession &&
+            // Mirrors the shared core's `MFDriveEligibility.resolve`: no mode or MF means no dial
+            // (the lens ring owns focus in MF); AF-F mounts it inert below.
+            mfDriveEligibility(cameraProperties.activeFocusMode(photography = isPhotographyMode)) !=
+                MfDriveEligibility.UNAVAILABLE
+        // Power zoom W / T for a PZ lens and the HI-RES switch (iOS `PowerZoomRocker`). A relayed
+        // or injected picture drives nothing.
+        val notDriving = relayedState != null || frameSource != null
+        val showsZoom = panelsClosed && powerZoomVisible(cameraProperties, connected, isDemoSession, notDriving)
+        val showsHiRes = panelsClosed && hiResZoomVisible(cameraProperties, connected, isDemoSession, notDriving)
         key(session) {
             // The instant review covers the whole monitor (iOS): the floating assist palette moves
             // into this window beneath it rather than staying in its popup window above it.
@@ -2208,37 +2242,64 @@ internal fun MonitorScreen(
                             pendingCommandControl, openCommandControl, moveCommandTileTo,
                             link.label, link.bars, hero)
                     },
-                    focusDrive = if (
-                        // Operator preference (FOCUS popup toggle, iOS `mfDriveScrubEnabled`), default OFF; off
-                        // hides the strip even in an AF focus mode. Video and photo alike.
-                        operatorSettings.mfDriveScrubEnabled.value && !isClean &&
-                            sessionState is CameraSessionState.Connected && !isDemoSession &&
-                            // Mirrors the shared core's `MFDriveEligibility.resolve`: no mode or MF means no dial
-                            // (the lens ring owns focus in MF); AF-F mounts it inert below.
-                            mfDriveEligibility(cameraProperties.activeFocusMode(photography = isPhotographyMode)) !=
-                                MfDriveEligibility.UNAVAILABLE &&
-                            // The strip absorbs taps, so it waits for every panel to close (iOS `showsMFDriveScrub
-                            // … && activePanel == nil`).
-                            activeCommandControl == null && !activeCommandStabilization && activeMonitorPickerKind == null &&
-                            assists.shared.configureTool == null
-                    ) { accepts ->
-                        // Re-arm the relative position when the dial (re)appears.
-                        DisposableEffect(Unit) {
-                            mfDrive.resetDial()
-                            onDispose {}
+                    focusDrive = if (showsMfStrip || showsZoom || showsHiRes) { accepts ->
+                        Column(
+                            Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (showsZoom || showsHiRes) {
+                                val hiRes = cameraProperties.hiResZoom
+                                PowerZoomRocker(
+                                    showsZoom = showsZoom,
+                                    showsHiRes = showsHiRes,
+                                    held = powerZoomHeld,
+                                    speed = powerZoomSpeed,
+                                    hiResOn = NikonHiResZoom.isOn(hiRes),
+                                    recording = recording,
+                                    enabled = accepts && commandControlsEnabled,
+                                    onStart = { direction -> powerZoom.start(recordScope, direction) },
+                                    onStop = { powerZoom.stop(recordScope) },
+                                    onSpeed = powerZoom::setSpeed,
+                                    onToggleHiRes = toggle@{
+                                        NikonHiResZoom.unavailableReason(recording)?.let { reason ->
+                                            commonControl.onNote(reason)
+                                            return@toggle
+                                        }
+                                        applyCameraControl(
+                                            CommandControlRequest(
+                                                title = "Hi-Res Zoom",
+                                                control = CameraControl.HI_RES_ZOOM,
+                                                currentValue = hiRes ?: NikonHiResZoom.OFF_LABEL,
+                                                options = cameraProperties.controlCapabilities.options(
+                                                    CameraControl.HI_RES_ZOOM,
+                                                ),
+                                            ),
+                                            NikonHiResZoom.toggled(hiRes),
+                                        )
+                                    },
+                                )
+                            }
+                            if (showsMfStrip) {
+                                // Re-arm the relative position when the dial (re)appears.
+                                DisposableEffect(Unit) {
+                                    mfDrive.resetDial()
+                                    onDispose {}
+                                }
+                                // The shared admission decides whether the lens may move (A3-02): a
+                                // surrendered or read-only monitor shows the strip inert.
+                                MFDriveStrip(
+                                    atEnd = mfDriveAtEnd,
+                                    enabled = accepts && mfDriveEligibility(
+                                        cameraProperties.activeFocusMode(photography = isPhotographyMode),
+                                    ) == MfDriveEligibility.DRIVABLE,
+                                    onDrive = { pulses -> mfDrive.drive(recordScope, pulses) },
+                                    modifier = Modifier.fillMaxWidth().weight(1f),
+                                    netPulses = mfDriveNetPulses,
+                                    dialFraction = mfDriveDialFraction,
+                                )
+                            }
                         }
-                        // The shared admission decides whether the lens may move (A3-02): a surrendered or
-                        // read-only monitor shows the strip inert.
-                        MFDriveStrip(
-                            atEnd = mfDriveAtEnd,
-                            enabled = accepts && mfDriveEligibility(
-                                cameraProperties.activeFocusMode(photography = isPhotographyMode),
-                            ) == MfDriveEligibility.DRIVABLE,
-                            onDrive = { pulses -> mfDrive.drive(recordScope, pulses) },
-                            modifier = Modifier.fillMaxSize(),
-                            netPulses = mfDriveNetPulses,
-                            dialFraction = mfDriveDialFraction,
-                        )
                     } else null,
                     resetFocus = reset, comparison = comparison),
                 modifier = Modifier.fillMaxSize(),

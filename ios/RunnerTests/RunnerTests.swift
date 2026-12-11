@@ -3306,6 +3306,58 @@ extension RunnerTests {
         XCTAssertTrue(CameraPicker.stillFocus.modes[1].options.contains("3D tracking"))
     }
 
+    /// The W / T rocker drives a real PZ lens only: a lens without bit 8, the demo and a relay
+    /// watcher get none. HI-RES shows wherever the body reports the switch.
+    func testPowerZoomRockerShowsOnlyForAPowerZoomLensOnTheCamera() {
+        let pz = PTPCameraPropertySnapshot().applying(
+            property: .lensTypeML, data: Data(ByteCoding.uint64LE(1 << 8)))
+        let plain = PTPCameraPropertySnapshot().applying(
+            property: .lensTypeML, data: Data(ByteCoding.uint64LE(1 << 4)))
+        func shows(
+            _ snapshot: PTPCameraPropertySnapshot, session: Bool = true, demo: Bool = false,
+            relay: Bool = false
+        ) -> Bool {
+            NativeAppModel.showsPowerZoom(
+                snapshot: snapshot, hasSession: session, isDemo: demo, isRelay: relay)
+        }
+        XCTAssertTrue(shows(pz))
+        XCTAssertFalse(shows(plain))
+        XCTAssertFalse(shows(PTPCameraPropertySnapshot()))
+        XCTAssertFalse(shows(pz, session: false))
+        XCTAssertFalse(shows(pz, demo: true))
+        XCTAssertFalse(shows(pz, relay: true))
+
+        let hiRes = PTPCameraPropertySnapshot().applying(property: .hiResZoom, data: Data([0]))
+        XCTAssertTrue(
+            NativeAppModel.showsHiResZoom(
+                snapshot: hiRes, hasSession: true, isDemo: false, isRelay: false))
+        XCTAssertFalse(
+            NativeAppModel.showsHiResZoom(
+                snapshot: PTPCameraPropertySnapshot(), hasSession: true, isDemo: false,
+                isRelay: false))
+        XCTAssertFalse(
+            NativeAppModel.showsHiResZoom(
+                snapshot: hiRes, hasSession: true, isDemo: false, isRelay: true))
+    }
+
+    /// Without a camera nothing drives, and a release with nothing held sends nothing. Hi-Res Zoom
+    /// is a standby switch: a take refuses it with the reason.
+    @MainActor
+    func testPowerZoomNeedsACameraAndHiResZoomWaitsForStandby() {
+        let model = NativeAppModel()
+        model.isMonitorPresented = true
+        model.startPowerZoom(.tele)
+        XCTAssertNil(model.powerZoomHeld)
+        model.stopPowerZoom()
+        XCTAssertNil(model.powerZoomHeld)
+        XCTAssertEqual(model.powerZoomSpeed, NikonPowerZoom.defaultSpeed)
+
+        model.isRecording = true
+        model.toggleHiResZoom()
+        XCTAssertEqual(model.monitorNote, NikonHiResZoom.recordingReason)
+        XCTAssertNil(model.cameraPropertySnapshot.hiResZoom)
+    }
+
     // MARK: - Controls that must be able to act
 
     /// The photography strip's WB tile reads the STILLS white balance. `WhiteBalance` (0x5005) and
