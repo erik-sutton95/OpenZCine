@@ -1,5 +1,6 @@
 package com.opencapture.openzcine.settings
 
+import com.opencapture.opencine.nikon.TouchFocusStyle
 import com.opencapture.monitorui.MonitorLevelStyle
 import com.opencapture.opencine.appkit.MonitorDisplayChrome
 import com.opencapture.opencine.appkit.MonitorDisplayMode
@@ -107,6 +108,16 @@ class OperatorSettingsTest {
         assertFalse(restored.shouldKeepScreenAwake(monitorPresented = true))
         assertFalse(restored.shouldKeepScreenAwake(monitorPresented = false))
         assertFalse(restored.autoRotateFeedEnabled.value)
+    }
+
+    @Test
+    fun `touch focus style defaults to auto, persists, and ignores a malformed value`() {
+        assertEquals(TouchFocusStyle.AUTO, OperatorSettings(store).touchFocusStyle)
+        OperatorSettings(store).touchFocusStyle = TouchFocusStyle.CINEMATIC
+        assertEquals(TouchFocusStyle.CINEMATIC, OperatorSettings(store).touchFocusStyle)
+
+        store.edit().putString("controls.touchFocusStyle.v1", "RACK").apply()
+        assertEquals(TouchFocusStyle.AUTO, OperatorSettings(store).touchFocusStyle)
     }
 
     @Test
