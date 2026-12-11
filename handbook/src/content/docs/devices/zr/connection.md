@@ -27,7 +27,8 @@ join. Keys are kept in the platform keychain or keystore, never in logs.
 
 Stream preset and quality bias are stored per setup. A camera access point
 setup starts at the Fast quality bias, because the camera's own radio fixes its
-bandwidth; every other path starts from the app-wide default.
+bandwidth. A USB-C setup starts at Quality, because the cable has bandwidth to
+spare. Every other path starts from the app-wide default.
 
 ## Connection sequence
 

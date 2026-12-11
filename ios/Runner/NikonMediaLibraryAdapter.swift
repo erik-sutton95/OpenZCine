@@ -104,7 +104,7 @@ import OpenZCineCore
                 thumbnail: String(thumb.dropFirst(root.count)),
                 representations: [representation: String(media.dropFirst(root.count))],
                 favoriteKey: clip.id),
-            favorite: clip.isFavorited,
+            favorite: clip.isFavorite,
             facts: .init(
                 orderKey: clip.captureDate.isEmpty ? clip.filename : clip.captureDate,
                 playbackEligible: clip.mediaKind == .photo

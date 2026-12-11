@@ -19,6 +19,8 @@ import com.opencapture.opencine.media.MonitorDesqueezePreset
 import com.opencapture.opencine.media.MonitorPeakingColor
 import com.opencapture.opencine.media.MonitorPeakingSense
 import com.opencapture.opencine.media.MonitorZebraPaint
+import com.opencapture.opencine.media.MonitorTransfer
+import com.opencapture.opencine.media.MonitorZebraMidtoneTarget
 import com.opencapture.opencine.media.ScopeDisplayScale
 import com.opencapture.opencine.appkit.MonitorAssistState
 import com.opencapture.opencine.appkit.MonitorDisplayMode
@@ -117,14 +119,52 @@ class NikonAssistsTest {
     }
 
     @Test
-    fun `lut toggles on with the default look and off again`() {
+    fun `lut toggles on with the recording's own look and off again`() {
         val state = restore()
-        assertFalse(state.shared.isOn(MonitorAssistTool.LUT))
-        state.shared.toggle(MonitorAssistTool.LUT)
-        assertEquals(FeedLutSelection.BuiltIn(FeedLut.LOG3G10_709), state.live.lut)
+        // #448: the preview starts on. #426: a fresh install follows the recording, N-Log until
+        // the body reports otherwise.
+        assertTrue(state.shared.isOn(MonitorAssistTool.LUT))
+        assertTrue(state.followsRecording)
+        assertEquals(FeedLutSelection.BuiltIn(FeedLut.NLOG_709), state.live.lut)
         state.shared.toggle(MonitorAssistTool.LUT)
         assertNull(state.live.lut)
         assertTrue(state.live.isIdentity)
+        state.shared.toggle(MonitorAssistTool.LUT)
+        assertEquals(FeedLutSelection.BuiltIn(FeedLut.NLOG_709), state.live.lut)
+    }
+
+    /** #426. iOS `testMonitoringLUTFollowsTheReportedRecording`. */
+    @Test
+    fun `a following lut reads the recording and a pick holds on every recording`() {
+        val state = restore()
+        val red = requireNotNull(StoredLutSelection.fromPersisted("RED", "red-000000000002.cube"))
+        for ((tone, expected) in listOf(
+            "SDR" to null, "HLG" to null, "N-Log" to FeedLutSelection.BuiltIn(FeedLut.NLOG_709),
+            "Log3G10" to FeedLutSelection.Stored(red),
+        )) {
+            state.updateRecording(RecordingLutSource(tone, "H.265", red))
+            assertEquals(expected, state.live.lut, tone)
+        }
+        state.updateRecording(RecordingLutSource(null, "R3D NE", null))
+        assertEquals(FeedLutSelection.BuiltIn(FeedLut.LOG3G10_709), state.live.lut)
+        state.selectLut(FeedLutSelection.BuiltIn(FeedLut.MONO))
+        state.updateRecording(RecordingLutSource("SDR", "H.265", null))
+        assertFalse(state.followsRecording)
+        assertEquals(FeedLutSelection.BuiltIn(FeedLut.MONO), state.live.lut)
+        assertFalse(restore().followsRecording)
+        state.followRecording()
+        assertNull(state.live.lut)
+        assertTrue(restore().followsRecording)
+    }
+
+    /** #426: the untouched Log3G10 default of older builds follows; a real pick stays the pick. */
+    @Test
+    fun `older saved looks migrate to following only when they were the old default`() {
+        assist.edit().putString("lut", FeedLut.LOG3G10_709.id).apply()
+        assertTrue(restore().followsRecording)
+        assist.edit().putString("lut", FeedLut.MONO.id).apply()
+        assertFalse(restore().followsRecording)
+        assertEquals(FeedLutSelection.BuiltIn(FeedLut.MONO), restore().lut)
     }
 
     @Test
@@ -180,10 +220,28 @@ class NikonAssistsTest {
         assertTrue(state.live.zebra)
     }
 
+    /** OpenCine #438: the percent, Yellow and the mono background reach the renderer and persist. */
+    @Test
+    fun `peaking percent colour and mono background reach the renderer and persist`() {
+        val state = restore()
+        state.shared.updatePeakingSensitivity(62)
+        state.shared.setPeaking(color = MonitorPeakingColor.YELLOW)
+        state.shared.updatePeakingMonoBackground(true)
+        val configuration = state.shared.feedEffectsConfiguration
+        assertEquals(62, configuration.peakingSensitivityPercent)
+        assertEquals(MonitorPeakingColor.YELLOW, configuration.peakingColor)
+        assertTrue(configuration.peakingMonoBackground)
+        val restored = restore().shared
+        assertEquals(62, restored.peakingSensitivityPercent)
+        assertEquals(MonitorPeakingColor.YELLOW, restored.peakingColor)
+        assertTrue(restored.peakingMonoBackground)
+    }
+
     @Test
     fun `audio meter toggle persists independently of image assists and scopes`() {
         val state = restore()
         assertFalse(state.shared.isOn(MonitorAssistTool.AUDIO))
+        state.shared.toggle(MonitorAssistTool.LUT) // the fresh LUT preview off, so only audio is on
         state.shared.toggle(MonitorAssistTool.AUDIO)
         val restored = restore()
         assertTrue(restored.shared.isOn(MonitorAssistTool.AUDIO))
@@ -238,9 +296,10 @@ class NikonAssistsTest {
             },
         )
 
+        // A pick whose file is gone follows the recording again (#426).
         val unavailable = restore(availableStoredLut = { false })
-        assertEquals(FeedLutSelection.BuiltIn(FeedLut.LOG3G10_709), unavailable.lut)
-        assertEquals(FeedLutSelection.BuiltIn(FeedLut.LOG3G10_709), unavailable.live.lut)
+        assertTrue(unavailable.followsRecording)
+        assertEquals(FeedLutSelection.BuiltIn(FeedLut.NLOG_709), unavailable.live.lut)
     }
 
     @Test
@@ -255,6 +314,16 @@ class NikonAssistsTest {
         val normal = restore()
         assertTrue(normal.live.zebra)
         assertEquals(setOf(ScopeKind.WAVEFORM), scopesShown(normal.shared::isOn))
+    }
+
+    @Test
+    fun `multiview false color reads the scale live view saved and an unmigrated store's older key`() {
+        assertEquals(FeedFalseColorScale.STOPS, persistedFalseColorScale(assist), "an empty store reads the Nikon default")
+        assist.edit().putString("fcScale", FeedFalseColorScale.IRE.id).apply()
+        assertEquals(FeedFalseColorScale.IRE, persistedFalseColorScale(assist), "before Live View migrates the store")
+        val state = restore()
+        state.shared.setFalseColor(nikonFalseColorScales.first { it.feedScale == FeedFalseColorScale.LIMITS })
+        assertEquals(FeedFalseColorScale.LIMITS, persistedFalseColorScale(assist))
     }
 
     @Test
@@ -342,13 +411,80 @@ class NikonAssistsTest {
     }
 
     @Test
-    fun `fresh installs take the Nikon zebra and compensation defaults with the look off`() {
+    fun `fresh installs take the Nikon zebra and compensation defaults with the look on`() {
         // ZAA-227 / ZAA-228: Z shipped 100 IRE highlight zebras and a quarter stop of crush/clip
         // tolerance on both platforms; the shared 99 / 0 are Pocket's.
         val state = restore().shared
         assertEquals(100.0, state.zebraHighlightIRE)
         assertEquals(MonitorCrushClipCompensation.QUARTER, state.crushClipCompensation)
+        assertTrue(state.isOn(MonitorAssistTool.LUT))
+    }
+
+    @Test
+    fun `a fresh install starts with the LUT preview on and an operator's off survives`() {
+        // S02-001 (#448; iOS testAFreshInstallStartsWithTheLUTPreviewOn): a log body's first
+        // picture is graded. The preview is phone side only.
+        val state = restore().shared
+        assertEquals(setOf(MonitorAssistTool.LUT), MonitorAssistTool.entries.filter(state::isOn).toSet())
+        state.toggle(MonitorAssistTool.LUT)
+        assertFalse(restore().shared.isOn(MonitorAssistTool.LUT))
+    }
+
+    @Test
+    fun `an old install's saved effect list keeps its LUT off`() {
+        assist.edit().putString("tokens", "peaking").apply()
+        val state = restore().shared
+        assertTrue(state.isOn(MonitorAssistTool.PEAK))
         assertFalse(state.isOn(MonitorAssistTool.LUT))
+    }
+
+    @Test
+    fun `Match Exposure rides the look it pulls and nothing else`() {
+        // S02-015 (#448; iOS testMatchExposureReachesEveryLookInTheRecordingCurve).
+        val state = restore()
+        assertEquals(0.0, state.live.lutExposureStops)
+        state.shared.updateLutExposure(-1.0)
+        assertEquals(-1.0, state.live.lutExposureStops)
+        state.shared.togglePlayback(MonitorAssistTool.LUT)
+        assertEquals(-1.0, state.feedEffects(state.shared::isPlaybackVisible).lutExposureStops)
+        state.shared.toggle(MonitorAssistTool.LUT)
+        assertNull(state.live.lut)
+        assertEquals(0.0, state.live.lutExposureStops, "no LUT, nothing to pull")
+        assertEquals(-1.0, restore().shared.lutExposureStops)
+    }
+
+    @Test
+    fun `mid grey zebra stripes the recording curve's grey and the level stays the operator's`() {
+        // #470 (iOS testMidGreyZebraStripesTheCurvesGrey).
+        val state = restore().shared
+        state.setZebraMidtone(ire = 70.0)
+        assertEquals(70f, state.feedEffectsConfiguration.midtoneMonitorIre(MonitorTransfer.NLOG))
+        state.updateZebraMidtoneTarget(MonitorZebraMidtoneTarget.MIDDLE_GRAY)
+        val grey = state.feedEffectsConfiguration
+        assertEquals(MonitorZebraMidtoneTarget.MIDDLE_GRAY, grey.zebraMidtoneTarget)
+        for (transfer in listOf(MonitorTransfer.NLOG, MonitorTransfer.LOG3G10)) {
+            assertEquals(
+                MonitorZebraMidtoneTarget.middleGrayIRE(transfer).toFloat(), grey.midtoneMonitorIre(transfer),
+                transfer.name,
+            )
+        }
+        assertTrue(grey.midtoneMonitorIre(MonitorTransfer.NLOG) != grey.midtoneMonitorIre(MonitorTransfer.LOG3G10))
+        assertEquals(70.0, restore().shared.zebraMidtoneIRE, "the level waits for a switch back")
+        assertEquals(MonitorZebraMidtoneTarget.MIDDLE_GRAY, restore().shared.zebraMidtoneTarget)
+    }
+
+    @Test
+    fun `false colour and zebra take turns on the live and playback pictures`() {
+        // #470 (iOS testFalseColourAndZebraTakeTurns): both repaint the picture.
+        val state = restore().shared
+        state.toggle(MonitorAssistTool.FALSE)
+        state.toggle(MonitorAssistTool.ZEBRA)
+        assertFalse(state.isOn(MonitorAssistTool.FALSE))
+        assertTrue(state.isOn(MonitorAssistTool.ZEBRA))
+        state.togglePlayback(MonitorAssistTool.ZEBRA)
+        state.togglePlayback(MonitorAssistTool.FALSE)
+        assertTrue(state.isPlaybackVisible(MonitorAssistTool.FALSE))
+        assertFalse(state.isPlaybackVisible(MonitorAssistTool.ZEBRA))
     }
 
     @Test
@@ -362,7 +498,8 @@ class NikonAssistsTest {
         val restored = restore().shared
         for (tool in listOf(MonitorAssistTool.LUT, MonitorAssistTool.WAVE, MonitorAssistTool.AUDIO, MonitorAssistTool.GUIDES)) {
             assertTrue(restored.isPlaybackVisible(tool), tool.name)
-            assertFalse(restored.isOn(tool), tool.name)
+            // Live keeps its own set: only the fresh LUT preview (#448).
+            assertEquals(tool == MonitorAssistTool.LUT, restored.isOn(tool), tool.name)
         }
     }
 
@@ -473,7 +610,7 @@ class NikonAssistsTest {
     @Test
     fun `fresh installs start from the shared assist defaults`() {
         val state = restore().shared
-        for (tool in MonitorAssistTool.entries) assertFalse(state.isOn(tool), tool.name)
+        for (tool in MonitorAssistTool.entries - MonitorAssistTool.LUT) assertFalse(state.isOn(tool), tool.name)
         assertTrue(state.gridThirds)
         assertFalse(state.gridPhi)
         assertFalse(state.gridDiagonal)

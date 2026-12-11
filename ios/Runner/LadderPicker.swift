@@ -123,7 +123,8 @@ extension NativeAppModel {
         let listed = pickerModes(for: picker)
         let defaultOptions =
             picker == .resolution
-            ? recordingFormatPresentations.map(\.token) : picker.options
+            ? recordingFormatPresentations.map(\.token)
+            : picker == .ev || picker == .stillEV ? evLadder(picker) : picker.options
         let modes =
             listed.isEmpty
             ? [PickerMode(title: picker.valueLabel, options: defaultOptions)] : listed
@@ -162,6 +163,7 @@ extension NativeAppModel {
             default: nil
             }
         state.codec = cameraState.codec
+        state.cameraName = connectedModelName
         state.photography = isPhotographyMode
         state.whiteBalanceMode = cameraPropertySnapshot.wbMode
         state.liveISO = cameraPropertySnapshot.iso.flatMap { $0 > 0 ? Int($0) : nil }
@@ -187,6 +189,10 @@ extension NativeAppModel {
     /// presets, and the drive tab reads the release modes.
     func advertisedProperty(_ picker: CameraPicker, index: Int) -> PTPPropertyCode? {
         if picker == .stillDrive, index == 0 { return .stillCaptureMode }
+        // Movie ISO: the property that lists the active codec's values (OpenCine #433).
+        if picker == .iso {
+            return ISOPickerPolicy.descriptorProperty(codec: cameraPropertySnapshot.fileType ?? "")
+        }
         let property = picker.optionProperty(forMode: index)
         if property == .movieWhiteBalance, isPhotographyMode { return .whiteBalance }
         return property
