@@ -1230,8 +1230,7 @@ internal fun MonitorControlPickerPanel(
         onClose = onDismiss,
         onHold = if (picker.kind == MonitorPickerKind.SHUTTER && writeEnabled) onShutterLongPress else null,
         tintLabel = { tint -> WhiteBalanceTint.label(tint.amberBlue ?: 0, tint.greenMagenta) },
-        tintHelp = stringResource(R.string.camera_wb_tint_steps_help) + "\n" +
-            stringResource(R.string.camera_wb_tint_double_tap_help),
+        tintHelp = stringResource(R.string.camera_wb_tint_steps_help),
         footer = { tab ->
             if (ladderShowsTimerShots(picker, tab) && onAdjustTimerShots != null) {
                 TimerShotsRow(

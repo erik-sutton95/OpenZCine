@@ -1,26 +1,24 @@
 New and changed
 
-- Live stream to YouTube, Twitch, Facebook, Instagram or your own server (Settings > Sharing > Live stream), and Multiview for up to four Z bodies (grid icon in Your cameras). Neither is tested on real hardware yet.
-- Camera presets (Settings > Controls) recall exposure and white balance, GUIDES add Action and Title safe, and the monitor lock holds rotation. Mode shows in every codec, leads the video strip (not in R3D NE) and locks during a take. A new EV chip after IRIS sets exposure compensation in the body's own steps.
-- Refused settings and takes say why (busy, this mode, locked, the camera dial, the card, zoomed in, a slow card): settings in amber, record problems in red; tap a grey tile to see why. A Zf or Z fc offers Remote Mode for dial values.
-- The LUT preview is on from a fresh install, and Exposure under the LUT comparison pulls the picture before the LUT. False colour and zebra take turns, zebra can stripe 18% grey (Mid grey), LIGHTS shows lamps, posts or both, the histogram shades safe crush, mid grey and clip, and scopes get Opacity, pinch to resize and double-tap to reset.
-- The red recording border is back, with Recording Border and Device Battery switches in Settings > Display > Panel. The tool tray adds AF (tap focus), ROT (hold rotation) and TURN (hold the picture's angle); playback ROT turns vertical clips; the LUT split divider drags; Low Power Mode slows only the scopes. A link lost mid-take says the camera is still rolling and reconnects after the take.
-- iPad: the HDMI pill picks a USB HDMI capture device, which runs at the camera's frame rate and recovers after signal loss. Watchers of a shared feed follow the broadcaster's LUT (Settings > Look). Both untested on hardware.
+- Live stream to YouTube, Twitch, Facebook, Instagram or your own server (Settings > Sharing > Live stream), and Multiview for up to four Z bodies (grid icon in Your cameras); watchers of a shared feed follow its LUT. iPad: the HDMI pill picks a USB HDMI capture device. Untested on real hardware.
+- Camera presets (Settings > Controls) recall exposure and white balance, Mode leads the video strip (not in R3D NE) and an EV chip after IRIS sets exposure compensation in the body's own steps. Tint has a Reset button.
+- Refused settings and takes say why: settings in amber, record problems in red; tap a grey tile to see why. A Zf or Z fc offers Remote Mode for dial values.
+- The LUT preview is on from a fresh install, and Exposure pulls the picture before the LUT. False colour and zebra take turns, zebra can stripe 18% grey (Mid grey), LIGHTS shows lamps, posts or both, the histogram shades crush, mid grey and clip, and scopes get Opacity, pinch to resize and double-tap to reset.
+- The red recording border is back (Settings > Display > Panel), and GUIDES add Action and Title safe. The tool tray adds AF, ROT and TURN; playback ROT turns vertical clips; the LUT split divider drags. A link lost mid-take says the camera is still rolling.
 
 Fixes
 
 - SDR and HLG get their own false colour, zebra, scopes and middle grey (an unknown tone reads as N-Log), and in N-Log the highlight zebra can go above 234.
-- The LUT starts on the look the recording needs (N-Log or Log3G10 to Rec.709, RED's default look once downloaded; none for SDR or HLG). Auto in the LUT list returns to it.
+- The LUT starts on the look the recording needs (none for SDR or HLG); Auto in the LUT list returns to it.
 - VoiceOver reads the monitor's header readouts once.
 - Z 5, Z 6, Z 7 and Z 50: the record button no longer falls back to standby during a take.
 - Opening Media on a large card, or after swapping cards, no longer freezes the app.
-- Z 9, Z 8, Z 6III, Z 5II and Zf: ISO offers the body's own range in video and photo, low and Hi values included.
+- Z 9, Z 8, Z 6III, Z 5II and Zf: ISO offers the body's own range, low and Hi values included.
 - Leaving the app while recording no longer stops the camera's own live view.
 
 What to test
 
-- Go live over USB-C, a shared Wi-Fi network or the phone's hotspot (on the camera's own Wi-Fi it should say why it is off), and record in Multiview with two or more bodies.
-- Z 5, Z 6, Z 7 or Z 50: the record button should follow starts and stops from the camera, and a full or write-protected card should dim it with a reason in red. Z 9, Z 8, Z 6III, Z 5II or Zf: ISO should reach the lowest and Hi values. Zf or Z fc: ISO or shutter from the phone should offer Remote Mode. ZR: switch Mode in H.265 and R3D NE, and change EV in A.
-- Recall a preset after changing those values on the camera. With FALSE on, a grey card should read middle grey in SDR, HLG and N-Log, and a Mid grey zebra should stripe it. Bright N-Log with a matching Exposure pull should look normal on the monitor, in Media and on a live stream.
-- A red frame should surround the monitor during a take; Recording Border off hides it. Walk out of Wi-Fi range or leave the app mid-take: the camera should keep rolling, and the monitor should reconnect after the take. Try the tray's AF, ROT and TURN chips, Device Battery and dragging the LUT split divider, and tap playback ROT on a vertical clip.
-- iPad: feed HDMI into a USB capture device, tap the HDMI pill, then unplug and replug the cable: the picture should return. Watch a shared feed on a second device and change the broadcaster's LUT: the watcher should follow.
+- Go live over USB-C, a shared Wi-Fi network or the phone's hotspot, and record in Multiview with two or more bodies. A watcher should follow the broadcaster's LUT. iPad: replug a USB HDMI capture device: the picture should return.
+- Z 5, Z 6, Z 7 or Z 50: the record button should follow the camera, and a full card should dim it with a reason in red. Z 9, Z 8, Z 6III, Z 5II or Zf: ISO should reach the lowest and Hi values. Zf or Z fc: ISO or shutter should offer Remote Mode. ZR: switch Mode in H.265 and R3D NE, and change EV in A.
+- Recall a preset after changing those values on the camera. With FALSE on, a grey card should read middle grey in SDR, HLG and N-Log. Bright N-Log with a matching Exposure pull should look normal.
+- A red frame should surround the monitor during a take. Leave the app mid-take: the camera should keep rolling and the monitor reconnect after it. Try the tray's AF, ROT and TURN chips and drag the LUT split divider.
