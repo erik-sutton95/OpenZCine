@@ -77,14 +77,35 @@ from a second device ends the first device's session.
 
 ## Tiles, layout and tools
 
-Layout (**Grid** or **Center stage**), **FIT/FILL**, the collapsible toolbar,
-DISP and Record sit where they are in Live View, as in OpenPocketCine. Each tile
+**LAYOUT**, **FIT/FILL**, the collapsible toolbar, DISP and Record sit where
+they are in Live View, as in OpenPocketCine. Each tile
 shows the camera's name and model, its battery, its free card space, its timecode
 (**HH:MM:SS**, from the camera's live-view header) and its recording state. A Z
 body reports no take length, so a recording tile reads **REC** without a running
 time (OpenPocketCine shows the camera's own). The selected camera's ISO, shutter,
 white balance and focus mode read along the bottom. Unknown values show a dash;
 nothing is guessed.
+
+### Layouts and tile order
+
+**LAYOUT** opens the layout picker: **Center stage** (one large picture and the
+others in a strip), **Side by side** (two cameras, each 16:9; stacked in
+portrait) and **2 × 2** (one column of four in portrait). The current layout is
+checked. A layout with fewer tiles than the cameras on the stage is shown but
+cannot be chosen. Choosing Side by side with two cameras moves them onto its two
+tiles. If Reconnect last cameras brings back more cameras than the layout shows,
+Multiview changes to 2 × 2 so every camera stays on screen.
+
+To put cameras in A, B, C order, press and hold a tile, then drag it onto another
+tile: the two trade places. The letters follow the tiles, so the camera dragged
+onto the second tile becomes B. Under Center stage, dragging a camera onto the
+large picture makes it the main camera. With VoiceOver or TalkBack, a tile's
+**Move earlier** and **Move later** actions do the same. The order is kept for the
+next Multiview, and Add camera fills the first empty tile in that order.
+
+The 3 × 2 and 4 × 2 grids are in OpenCine for stages with six or eight cameras.
+Multiview on Z stays at four cameras until four bodies are qualified on
+hardware, so the picker does not offer them yet.
 
 **Camera settings** opens the floating settings popup with one tab per camera:
 ISO, shutter, exposure compensation, white balance, focus mode, aperture (where
@@ -142,7 +163,8 @@ session, and sends no record command. Cameras stay on their network and keep
 recording, and they are not moved back anywhere. Use a tile's recording action
 first if you want to stop a take.
 
-The stage's layout, selection and Fit/Fill are kept from the previous Multiview.
+The stage's layout, tile order, selection and Fit/Fill are kept from the previous
+Multiview.
 Cameras are not reconnected when Multiview opens again until you tap
 **Reconnect last cameras** (see [Add a camera](#add-a-camera)).
 
