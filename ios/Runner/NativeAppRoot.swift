@@ -5850,10 +5850,12 @@ final class NativeAppModel {
         pendingStillTerminateQuiet = false
         stillReleaseAwaitingReady = false
         stillReleaseIsOpenShutter = false
+        stillOpenShutterSince = nil
         isStillCapturing = false
         remoteModeHeldForBurst = false
         cancelStillTimer()
         resetFocusStack()
+        resetIntervalSequence()
         instantReviewFetchTask?.cancel()
         instantReviewFetchTask = nil
     }
@@ -8374,7 +8376,9 @@ final class NativeAppModel {
 
     func syncScreenWakePolicy() {
         screenWakeOwner.update(
-            enabled: preferences.keepScreenAwake || liveStream?.isRunning == true,
+            // A sequence or the body's own run keeps the phone awake whatever the preference.
+            enabled: preferences.keepScreenAwake || liveStream?.isRunning == true
+                || isIntervalRunning || cameraOpenCaptureRunning != nil,
             sceneActive: !screenWakeSuppressedForBackground)
     }
 
@@ -8598,6 +8602,8 @@ final class NativeAppModel {
                     applyCameraRecordState(isRecording: recordState == .recording)
                 } else if let completion = event.openCaptureCompletion {
                     noteOpenCaptureCompletion(completion)
+                } else if let skip = event.captureSkip {
+                    noteCaptureSkip(skip)
                 } else {
                     noteCameraAnnouncedPropertyChange(event)
                 }
@@ -8641,6 +8647,8 @@ final class NativeAppModel {
         case .unknown:
             if let completion = event.openCaptureCompletion {
                 noteOpenCaptureCompletion(completion)
+            } else if let skip = event.captureSkip {
+                noteCaptureSkip(skip)
             }
         }
     }
@@ -10972,8 +10980,13 @@ final class NativeAppModel {
     @ObservationIgnored private var focusStackResumeAt: Date?
     /// The body's own focus shift state (GetOpenCaptureInfo); nil when the body has none.
     private(set) var cameraFocusShiftInfo: NikonOpenCaptureInfo?
-    /// This app started the body's focus shift and has not seen it end.
-    private(set) var cameraFocusShiftRunning = false
+    /// The body's own interval timer state; nil when the body has none.
+    private(set) var cameraIntervalTimerInfo: NikonOpenCaptureInfo?
+    /// The body's own run (focus shift or interval timer) this app started and has not seen end.
+    private(set) var cameraOpenCaptureRunning: NikonOpenCaptureSort?
+
+    var cameraFocusShiftRunning: Bool { cameraOpenCaptureRunning == .focusShift }
+    var cameraIntervalTimerRunning: Bool { cameraOpenCaptureRunning == .intervalTimer }
 
     var isFocusStackRunning: Bool { focusStackRun?.isRunning == true }
 
@@ -10981,6 +10994,8 @@ final class NativeAppModel {
     var focusStackBlockedReason: String? {
         if isDemoSession { return nil }
         if cameraFocusShiftRunning { return "The camera's own focus shift is running." }
+        if cameraIntervalTimerRunning { return "The camera's own interval timer is running." }
+        if isIntervalRunning { return "An interval sequence is running." }
         return NikonFocusStackSettings.blockedReason(
             isPhotography: isPhotographyMode, focusMode: cameraPropertySnapshot.stillFocusMode)
     }
@@ -11106,53 +11121,82 @@ final class NativeAppModel {
         focusStackPendingDrive = nil
         focusStackResumeAt = nil
         cameraFocusShiftInfo = nil
-        cameraFocusShiftRunning = false
+        cameraIntervalTimerInfo = nil
+        cameraOpenCaptureRunning = nil
     }
 
     /// Reads the body's own focus shift state for the Stack tab (gen-3 bodies only).
-    func refreshCameraFocusShift() async {
+    func refreshCameraFocusShift() async { await refreshCameraOpenCapture(.focusShift) }
+
+    /// Starts the body's own focus shift with its menu settings (shots, step width, interval).
+    func startCameraFocusShift() { startCameraOpenCapture(.focusShift) }
+
+    /// Asks the body to stop its focus shift; frames taken are kept.
+    func stopCameraFocusShift() { stopCameraOpenCapture(.focusShift) }
+
+    /// Reads the body's own run state for its tab (gen-3 bodies only). A run that reads stopped
+    /// or paused on the body is no longer this app's to stop.
+    func refreshCameraOpenCapture(_ sort: NikonOpenCaptureSort) async {
         guard !isDemoSession, let session = cameraSession,
             session.operationPolicy.supportsOpenCapture
         else {
-            cameraFocusShiftInfo = nil
+            setCameraOpenCaptureInfo(nil, for: sort)
             return
         }
-        let info = await session.openCaptureInfo(.focusShift)
+        let info = await session.openCaptureInfo(sort)
         guard cameraSession === session else { return }
-        cameraFocusShiftInfo = info
-        if let info, !info.isRunning(.focusShift) { cameraFocusShiftRunning = false }
+        setCameraOpenCaptureInfo(info, for: sort)
+        if let info, cameraOpenCaptureRunning == sort, !info.isRunning(sort) {
+            cameraOpenCaptureRunning = nil
+            syncScreenWakePolicy()
+        }
     }
 
-    /// Starts the body's own focus shift with its menu settings (shots, step width, interval).
-    func startCameraFocusShift() {
-        guard !isFocusStackRunning, let session = cameraSession else { return }
+    private func setCameraOpenCaptureInfo(
+        _ info: NikonOpenCaptureInfo?, for sort: NikonOpenCaptureSort
+    ) {
+        switch sort {
+        case .focusShift: cameraFocusShiftInfo = info
+        case .intervalTimer: cameraIntervalTimerInfo = info
+        }
+    }
+
+    /// Starts (or resumes) the body's own run with its menu settings.
+    func startCameraOpenCapture(_ sort: NikonOpenCaptureSort) {
+        guard !isFocusStackRunning, !isIntervalRunning, cameraOpenCaptureRunning == nil,
+            let session = cameraSession
+        else { return }
         Task { @MainActor [weak self] in
             do {
-                let start = try await session.startOpenCapture(.focusShift)
+                let start = try await session.startOpenCapture(sort)
                 guard let self, cameraSession === session else { return }
-                cameraFocusShiftRunning = true
+                cameraOpenCaptureRunning = sort
+                syncScreenWakePolicy()
                 showMonitorNotice(start.message)
             } catch {
                 self?.showMonitorNotice(
-                    (error as? NikonOpenCaptureRefusal)?.message(for: .focusShift)
-                        ?? NikonOpenCaptureSort.focusShift.refusalMessage(rawResponseCode: 0x2002))
+                    (error as? NikonOpenCaptureRefusal)?.message(for: sort)
+                        ?? sort.refusalMessage(rawResponseCode: 0x2002))
                 // A refusal may mean the body already runs one; read what it reports. A start is
                 // not re-read: the body may not report the run the moment it accepts it.
-                await self?.refreshCameraFocusShift()
+                await self?.refreshCameraOpenCapture(sort)
             }
         }
     }
 
-    /// Asks the body to stop its focus shift; frames taken are kept.
-    func stopCameraFocusShift() {
+    /// Asks the body to stop its run; frames taken are kept. The state is read back shortly
+    /// after, in case the body ends the run without an `OpenCaptureComplete`.
+    func stopCameraOpenCapture(_ sort: NikonOpenCaptureSort) {
         guard let session = cameraSession else { return }
         Task { @MainActor [weak self] in
             do {
                 try await session.stopOpenCapture()
+                try? await Task.sleep(for: .milliseconds(1500))
+                await self?.refreshCameraOpenCapture(sort)
             } catch {
                 let refusal = error as? NikonOpenCaptureRefusal
                 self?.showMonitorNotice(
-                    "Stopping the camera focus shift failed"
+                    "Stopping the \(sort.title.lowercased()) failed"
                         + (refusal?.rawResponseCode.map {
                             " (0x\(String(format: "%04X", $0)))."
                         } ?? "."))
@@ -11163,10 +11207,278 @@ final class NativeAppModel {
     /// `OpenCaptureComplete`: the body's run ended. Only a run this app started is announced;
     /// the frames themselves arrived as ObjectAdded events.
     private func noteOpenCaptureCompletion(_ completion: NikonOpenCaptureCompletion) {
-        guard cameraFocusShiftRunning else { return }
-        cameraFocusShiftRunning = false
-        showMonitorNotice(completion.message(for: .focusShift))
-        Task { @MainActor [weak self] in await self?.refreshCameraFocusShift() }
+        guard let sort = cameraOpenCaptureRunning else { return }
+        cameraOpenCaptureRunning = nil
+        syncScreenWakePolicy()
+        showMonitorNotice(completion.message(for: sort))
+        Task { @MainActor [weak self] in await self?.refreshCameraOpenCapture(sort) }
+    }
+
+    /// `CaptureSkip`: the body's interval timer skipped frames of a run this app started.
+    private func noteCaptureSkip(_ skip: NikonCaptureSkip) {
+        guard cameraIntervalTimerRunning else { return }
+        showMonitorNotice(skip.message)
+    }
+
+    // MARK: Interval sequence (#459)
+
+    /// The Interval tab's drum: the gap ladder.
+    nonisolated static let intervalGapOptions = NikonIntervalSettings.waitOptions.map(
+        NikonClockText.duration)
+
+    /// The operator's sequence choices; app state for this session, like the app timer. Saved
+    /// presets keep them across launches.
+    private(set) var intervalSettings = NikonIntervalSettings()
+    /// The sequence being taken, nil when idle. The last one stays until the next Start, so
+    /// the footer can show how it ended.
+    private(set) var intervalRun: NikonIntervalRun?
+    /// The frame the running sequence is releasing; its readiness ends in `finishStillRelease`.
+    @ObservationIgnored private var intervalShotInFlight = false
+    /// The sequence's wait, or the hold of its open exposure.
+    @ObservationIgnored private var intervalTask: Task<Void, Never>?
+    private(set) var intervalPresets: [NikonIntervalPreset] = NikonIntervalPresets.decode(
+        UserDefaults.standard.string(forKey: NativeAppModel.intervalPresetsKey) ?? "")
+    /// The monitor badge shows the countdown to the next frame.
+    var intervalShowsCountdown =
+        UserDefaults.standard.object(forKey: NativeAppModel.intervalCountdownKey) as? Bool ?? true
+    {
+        didSet {
+            UserDefaults.standard.set(intervalShowsCountdown, forKey: Self.intervalCountdownKey)
+        }
+    }
+    /// The monitor badge shows the frames taken.
+    var intervalShowsProgress =
+        UserDefaults.standard.object(forKey: NativeAppModel.intervalProgressKey) as? Bool ?? true
+    {
+        didSet {
+            UserDefaults.standard.set(intervalShowsProgress, forKey: Self.intervalProgressKey)
+        }
+    }
+    /// Red night display: the monitor seen through a red filter, for eyes adapted to the dark.
+    var redNightDisplay = UserDefaults.standard.bool(forKey: NativeAppModel.redNightDisplayKey) {
+        didSet { UserDefaults.standard.set(redNightDisplay, forKey: Self.redNightDisplayKey) }
+    }
+    nonisolated static let intervalPresetsKey = "OpenZCine.IntervalPresets"
+    nonisolated static let intervalCountdownKey = "OpenZCine.IntervalShowsCountdown"
+    nonisolated static let intervalProgressKey = "OpenZCine.IntervalShowsProgress"
+    nonisolated static let redNightDisplayKey = "OpenZCine.RedNightDisplay"
+
+    /// Seconds on the clock the sequence runs on (monotonic, unaffected by the time of day).
+    nonisolated static func intervalClock() -> Double { ProcessInfo.processInfo.systemUptime }
+
+    var isIntervalRunning: Bool { intervalRun?.isRunning == true }
+
+    /// The camera's shutter speed as seconds, for the estimate; nil for Bulb, Time or unknown.
+    var intervalCameraExposure: Double? {
+        cameraPropertySnapshot.shutterSpeed.flatMap {
+            NikonIntervalSettings.exposureSeconds(shutterLabel: $0)
+        }
+    }
+
+    /// The body lists Time among its shutter speeds right now (M only).
+    var intervalOffersTime: Bool {
+        cameraControlOptions[.stillShutterSpeed]?.contains("Time") == true
+    }
+
+    /// Why Start is unavailable now, or nil.
+    var intervalBlockedReason: String? {
+        if isDemoSession { return nil }
+        if isFocusStackRunning { return "A focus stack is running." }
+        if let sort = cameraOpenCaptureRunning { return "\(sort.title) is running." }
+        return intervalSettings.blockedReason(
+            isPhotography: isPhotographyMode, exposureMode: cameraPropertySnapshot.exposureMode,
+            offersTime: intervalOffersTime)
+    }
+
+    /// The drum's pick: the gap or interval.
+    func setIntervalGap(label: String) {
+        guard !isIntervalRunning,
+            let index = Self.intervalGapOptions.firstIndex(of: label)
+        else { return }
+        intervalSettings = intervalSettings.setting(
+            .gap, to: NikonIntervalSettings.waitOptions[index])
+    }
+
+    func stepInterval(_ field: NikonIntervalSettings.Field, by delta: Int) {
+        guard !isIntervalRunning else { return }
+        intervalSettings = intervalSettings.stepping(field, by: delta)
+    }
+
+    func setInterval(shutter: NikonIntervalShutter) {
+        guard !isIntervalRunning else { return }
+        intervalSettings = intervalSettings.with(shutter: shutter)
+    }
+
+    func setInterval(finish: NikonIntervalFinish) {
+        guard !isIntervalRunning else { return }
+        intervalSettings = intervalSettings.with(finish: finish)
+    }
+
+    func setInterval(spacing: NikonIntervalSpacing) {
+        guard !isIntervalRunning else { return }
+        intervalSettings = intervalSettings.with(spacing: spacing)
+    }
+
+    /// Saves the current settings as a preset named after them.
+    func saveIntervalPreset() {
+        guard
+            let preset = NikonIntervalPreset(
+                name: intervalSettings.summary, settings: intervalSettings)
+        else { return }
+        storeIntervalPresets(NikonIntervalPresets.saving(preset, in: intervalPresets))
+        showMonitorNotice("Saved preset \(preset.name).")
+    }
+
+    func applyIntervalPreset(_ preset: NikonIntervalPreset) {
+        guard !isIntervalRunning else { return }
+        intervalSettings = preset.settings
+    }
+
+    func deleteIntervalPreset(named name: String) {
+        storeIntervalPresets(NikonIntervalPresets.removing(named: name, from: intervalPresets))
+    }
+
+    private func storeIntervalPresets(_ presets: [NikonIntervalPreset]) {
+        intervalPresets = presets
+        UserDefaults.standard.set(
+            NikonIntervalPresets.encode(presets), forKey: Self.intervalPresetsKey)
+    }
+
+    /// Starts an app-timed sequence. Bulb and Time first put the body on that shutter speed.
+    func startIntervalSequence() {
+        guard !isIntervalRunning, !isStillCapturing, stillTimerTask == nil else { return }
+        if let reason = intervalBlockedReason {
+            showMonitorNotice(reason)
+            return
+        }
+        guard isDemoSession || cameraSession != nil else {
+            showMonitorNotice("Connect a camera before starting a sequence.")
+            return
+        }
+        if let label = intervalSettings.shutter.shutterLabel, !isDemoSession,
+            cameraPropertySnapshot.shutterSpeed != label
+        {
+            applyPickerValue(label, for: .stillShutter)
+        }
+        var run = NikonIntervalRun(settings: intervalSettings)
+        let first = run.start(at: Self.intervalClock())
+        intervalRun = run
+        syncScreenWakePolicy()
+        performIntervalAction(first)
+    }
+
+    /// Pauses after the exposure in flight, or at once while waiting.
+    func pauseIntervalSequence() {
+        advanceInterval { $0.pause(at: Self.intervalClock()) }
+    }
+
+    func resumeIntervalSequence() {
+        guard intervalRun?.isPaused == true else { return }
+        advanceInterval { $0.resume(at: Self.intervalClock()) }
+    }
+
+    /// Ends the sequence: at once while waiting, by closing an open exposure, or after the
+    /// release in flight. Frames taken are kept.
+    func stopIntervalSequence() {
+        advanceInterval { $0.stop(at: Self.intervalClock()) }
+    }
+
+    private func advanceInterval(_ step: (inout NikonIntervalRun) -> NikonIntervalRun.Action?) {
+        guard var run = intervalRun else { return }
+        let action = step(&run)
+        intervalRun = run
+        performIntervalAction(action)
+    }
+
+    private func performIntervalAction(_ action: NikonIntervalRun.Action?) {
+        switch action {
+        case nil:
+            return
+        case .expose(_, let openSeconds):
+            intervalTask?.cancel()
+            guard let label = intervalSettings.shutter.shutterLabel, !isDemoSession,
+                cameraPropertySnapshot.shutterSpeed != label
+            else {
+                releaseIntervalFrame(openSeconds: openSeconds)
+                return
+            }
+            // The Bulb or Time write is still landing: release once the body reads it back.
+            intervalTask = Task { @MainActor [weak self] in
+                for _ in 0..<20 {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if Task.isCancelled { return }
+                    if self?.cameraPropertySnapshot.shutterSpeed == label { break }
+                }
+                guard let self, intervalRun?.isRunning == true else { return }
+                if cameraPropertySnapshot.shutterSpeed == label {
+                    releaseIntervalFrame(openSeconds: openSeconds)
+                } else {
+                    showMonitorNotice("The camera did not switch to \(label).")
+                    advanceInterval { $0.exposureEnded(succeeded: false, at: Self.intervalClock()) }
+                }
+            }
+        case .wait(let until):
+            intervalTask?.cancel()
+            intervalTask = Task { @MainActor [weak self] in
+                let seconds = until - Self.intervalClock()
+                if seconds > 0 { try? await Task.sleep(for: .seconds(seconds)) }
+                guard !Task.isCancelled else { return }
+                self?.advanceInterval { $0.waitEnded(at: Self.intervalClock()) }
+            }
+        case .close:
+            intervalTask?.cancel()
+            intervalTask = nil
+            closeIntervalExposure()
+        case .paused:
+            intervalTask?.cancel()
+            intervalTask = nil
+        case .finished(let outcome):
+            intervalTask?.cancel()
+            intervalTask = nil
+            intervalShotInFlight = false
+            syncScreenWakePolicy()
+            showMonitorNotice(outcome.message)
+        }
+    }
+
+    /// Releases one sequence frame; an open exposure closes after `openSeconds`.
+    private func releaseIntervalFrame(openSeconds: Double?) {
+        intervalShotInFlight = true
+        isStillCapturing = true
+        if isDemoSession {
+            intervalTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(openSeconds ?? 0.25))
+                self?.finishStillRelease(message: nil)
+            }
+            return
+        }
+        pendingStillCapture = true
+        capturedFocusForReview = liveViewFocus
+        guard let openSeconds else { return }
+        intervalTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(openSeconds))
+            guard !Task.isCancelled else { return }
+            self?.closeIntervalExposure()
+        }
+    }
+
+    /// Ends the sequence's open Bulb or Time exposure at the next safe point.
+    private func closeIntervalExposure() {
+        guard intervalShotInFlight else { return }
+        if isDemoSession {
+            finishStillRelease(message: nil)
+            return
+        }
+        pendingStillTerminate = true
+    }
+
+    /// Clears a sequence on session teardown; the frames already taken stay on the card.
+    private func resetIntervalSequence() {
+        intervalTask?.cancel()
+        intervalTask = nil
+        intervalShotInFlight = false
+        if isIntervalRunning { intervalRun = nil }
+        syncScreenWakePolicy()
     }
 
     /// The drive that was active before the Built-in timer engaged, restored on Off.
@@ -11326,6 +11638,12 @@ final class NativeAppModel {
     /// the release until `shutterButtonReleased`. [verify-on-HW: continuous latch-until-
     /// terminate per body]
     func shutterButtonPressed() {
+        if isIntervalRunning {
+            // A press during a sequence stops it like a press during a stack: at once while
+            // waiting, closing an open exposure, or after the release in flight.
+            stopIntervalSequence()
+            return
+        }
         if isFocusStackRunning {
             // A press during a stack ends it after the frame or step in flight, as a second
             // press ends the app timer.
@@ -12262,6 +12580,8 @@ final class NativeAppModel {
     @ObservationIgnored private var stillReleaseAwaitingReady = false
     /// DeviceReady reported a bulb/time exposure holding the shutter open.
     private(set) var stillReleaseIsOpenShutter = false
+    /// When the open bulb/time exposure began, for the monitor's elapsed clock (#459).
+    private(set) var stillOpenShutterSince: Date?
     @ObservationIgnored private var stillReleaseStartedAt: Date?
     @ObservationIgnored private var lastStillReadyPollAt: Date?
 
@@ -12400,19 +12720,29 @@ final class NativeAppModel {
                 await readAndApplyCameraProperty(session: session, property: .exposureRemaining)
                 // A running stack reviews only its last frame; reviews between frames would
                 // take the channel the next lens step needs.
-                if !isFocusStackRunning { scheduleInstantReview(session: session) }
+                if !isFocusStackRunning, !isIntervalRunning {
+                    scheduleInstantReview(session: session)
+                }
             case .inProgress:
                 stillReleaseIsOpenShutter = false
                 // Self-timer waits up to 20 s and bursts can run long; only give up well
-                // past anything a working release should need.
+                // past anything a working release should need, a long exposure's own time
+                // included (#459).
+                let exposure =
+                    cameraPropertySnapshot.shutterSpeed.flatMap {
+                        NikonIntervalSettings.exposureSeconds(shutterLabel: $0)
+                    } ?? 0
                 if let startedAt = stillReleaseStartedAt,
-                    Date().timeIntervalSince(startedAt) > 45
+                    Date().timeIntervalSince(startedAt) > 45 + exposure
                 {
                     finishStillRelease(
                         message: "The camera did not confirm the still release.")
                 }
             case .openShutterInProgress:
                 stillReleaseIsOpenShutter = true
+                if stillOpenShutterSince == nil {
+                    stillOpenShutterSince = stillReleaseStartedAt ?? Date()
+                }
             case .failed(let code):
                 shutterHold = nil
                 await exitBurstRemoteModeIfNeeded(session: session)
@@ -12434,12 +12764,22 @@ final class NativeAppModel {
         shutterHold = nil
         stillReleaseAwaitingReady = false
         stillReleaseIsOpenShutter = false
+        stillOpenShutterSince = nil
         stillReleaseStartedAt = nil
         isStillCapturing = false
         if focusStackShotInFlight {
             // A stack frame ended: the stack decides what comes next and words any failure.
             focusStackShotInFlight = false
             advanceFocusStack { $0.shotEnded(succeeded: message == nil) }
+            return
+        }
+        if intervalShotInFlight {
+            // A sequence frame ended: a failure is told and retried at the next slot.
+            intervalShotInFlight = false
+            if let message { showMonitorNotice(message) }
+            advanceInterval {
+                $0.exposureEnded(succeeded: message == nil, at: Self.intervalClock())
+            }
             return
         }
         // Every failed release ends here — the refusal, the timeout, and both throw paths — so this
@@ -12966,6 +13306,7 @@ final class NativeAppModel {
                     ? "On" : "Off"
             case 2: return photoTimerLabel
             case 3: return String(focusStackSettings.frames)
+            case 4: return intervalSettings.label(.gap)
             default: break
             }
         }
@@ -13014,6 +13355,8 @@ final class NativeAppModel {
                 setBuiltInTimer(on: value == "On")
             } else if mode == 3 {
                 setFocusStack(frames: Int(value) ?? focusStackSettings.frames)
+            } else if mode == 4 {
+                setIntervalGap(label: value)
             } else {
                 setPhotoTimer(label: value)
             }
@@ -14935,6 +15278,11 @@ enum CameraPicker: String, CaseIterable, Identifiable {
                 PickerMode(
                     title: "Stack", options: NativeAppModel.focusStackFrameOptions,
                     base: String(NikonFocusStackSettings.defaultFrames)),
+                // App-timed interval sequence (#459): the drum is the gap; shutter, finish,
+                // delay, presets, Start and the body's own interval timer sit in the footer.
+                PickerMode(
+                    title: "Interval", options: NativeAppModel.intervalGapOptions,
+                    base: NikonClockText.duration(NikonIntervalSettings().gapSeconds)),
             ]
         case .stillISO:
             // Auto hands sensitivity to the body (the drum tracks its live pick, locked);

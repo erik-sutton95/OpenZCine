@@ -326,7 +326,10 @@ class PhotographyPickersTest {
     fun `drive picker mirrors the iOS timer tab exclusivity`() {
         val idle = settings().first { it.kind == MonitorPickerKind.DRIVE }.picker
         assertNotNull(idle)
-        assertEquals(listOf("Drive", "Built-in Timer", "App-timer", "Stack"), idle.modes.map { it.label })
+        assertEquals(
+            listOf("Drive", "Built-in Timer", "App-timer", "Stack", "Interval"),
+            idle.modes.map { it.label },
+        )
         assertFalse(idle.modes[0].disabled)
         assertTrue(idle.modes[1].showsTimerShots)
         assertTrue(idle.modes[2].showsTimerShots)
@@ -336,6 +339,12 @@ class PhotographyPickersTest {
         assertEquals("5", idle.modes[3].request.currentValue)
         assertEquals("2", idle.modes[3].request.options.first())
         assertEquals("100", idle.modes[3].request.options.last())
+        // The Interval tab (#459): the gap drum, 0 s to 1 d, with the sequence footer under it.
+        assertTrue(idle.modes[4].showsInterval)
+        assertFalse(idle.modes[4].showsFocusStack)
+        assertEquals("2 s", idle.modes[4].request.currentValue)
+        assertEquals("0 s", idle.modes[4].request.options.first())
+        assertEquals("1 d", idle.modes[4].request.options.last())
         // Quick and Self-timer never appear in the Drive drum.
         assertFalse("Quick" in idle.modes[0].request.options)
         assertFalse("Self-timer" in idle.modes[0].request.options)
@@ -366,7 +375,8 @@ class PhotographyPickersTest {
         val seeded =
             pickers.flatMap { picker -> picker.modes.map { "${picker.kind}/${it.label}" to it.request.currentValue } }
                 .filter { (tab, current) ->
-                    current.isNotEmpty() && tab != "DRIVE/App-timer" && tab != "DRIVE/Stack"
+                    current.isNotEmpty() && tab != "DRIVE/App-timer" && tab != "DRIVE/Stack" &&
+                        tab != "DRIVE/Interval"
                 }
         assertEquals(emptyList(), seeded)
     }
@@ -387,6 +397,8 @@ class PhotographyPickersTest {
         assertEquals("DRIVE", titleFor(0, "Single"))
         // The Stack tab's frame count is app state, never a drive write.
         assertEquals(FOCUS_STACK_TAB, titleFor(3, "12"))
+        // So is the Interval tab's gap.
+        assertEquals(INTERVAL_TAB, titleFor(4, "5 s"))
     }
 
     @Test

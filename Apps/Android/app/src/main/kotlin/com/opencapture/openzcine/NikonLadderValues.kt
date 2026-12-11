@@ -43,6 +43,12 @@ internal fun ladderShowsTimerShots(
     tab: LadderTab<NikonLadderControl>,
 ): Boolean = (tab.key as? NikonLadderControl.Value)?.let { picker.modes.getOrNull(it.index)?.showsTimerShots } == true
 
+/** The interval sequence footer rides on the Drive picker's Interval tab (#459). */
+internal fun ladderShowsInterval(
+    picker: MonitorPickerPresentation,
+    tab: LadderTab<NikonLadderControl>,
+): Boolean = (tab.key as? NikonLadderControl.Value)?.let { picker.modes.getOrNull(it.index)?.showsInterval } == true
+
 /** The focus stack footer rides on the Drive picker's Stack tab (#458). */
 internal fun ladderShowsFocusStack(
     picker: MonitorPickerPresentation,

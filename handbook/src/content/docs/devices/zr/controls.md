@@ -158,3 +158,47 @@ the shot count with `GetOpenCaptureInfo` (`0x9447`) and announces the end from
 when that stopped it). The camera refuses it in video mode, at Bulb or Time,
 and with HDR, bracketing, pixel shift or high-speed frame capture on
 `[verify-on-HW]`.
+
+## Interval sequences
+
+The Drive picker's **Interval** tab runs an interval sequence timed by the
+app: a frame, a wait, another frame, and so on. Its drum sets the gap (0 s to
+24 h, default 2 s). The footer holds **Start**, then **Pause** or **Resume**
+and **Stop** with the status ("Next frame in 0:04"), and the settings:
+
+- **Shutter**: Camera (the shutter speed set on the body), Bulb or Time. Bulb
+  and Time need M; Start puts the body on that speed and the app holds each
+  frame open for the **Open** time (0.1 s to 24 h, default 3 min), then closes
+  it. Time is offered only where the body lists it `[verify-on-HW]`.
+- **Finish**: after a number of **Shots** (1 to 1,000,000, default 20), after a
+  **Duration** (0.1 s to 7 days, default 1 h; no frame starts later than that
+  after the first, and paused time does not count), or Until stopped.
+- **Spacing**: Gap measures from the end of one frame to the start of the
+  next; Interval from start to start, and a frame that runs over starts the
+  next one at once.
+- **Start delay**: 0 to 24 h before the first frame.
+- The estimate under Start gives the time the sequence takes and the clip it
+  makes at 30 fps.
+
+Pause waits for the frame in flight; Stop ends at once while waiting, closes an
+open Bulb or Time frame, or waits for a plain release; a shutter press stops it
+too. A failed release is told and tried again at the next frame time; three in
+a row end the sequence. Frames taken stay on the card, and only the last one
+goes to instant review. The phone stays awake while a sequence runs.
+
+**Presets** keep the settings under a name made from them ("Bulb 3 min, 50
+frames, 2 s gap"). The display options choose what the badge at the top of the
+monitor shows (the frames taken, the countdown, or both), and **Red night
+display** turns the monitor red for eyes adapted to the dark (on Android a feed
+drawn on the GPU path stays in colour `[verify-on-HW]`). Outside a sequence the
+same badge shows how long a Bulb or Time exposure has been open.
+
+The body's own interval timer cannot be set over MTP (no property sets the
+interval, shot count or start time), and it refuses Bulb and Time, which is
+why the app times its own sequence. On bodies with the open capture operations
+the tab also offers the **camera interval timer**: `InitiateOpenCaptureV`
+(`0x9445`, CaptureSort `1`) starts it, or resumes a paused one, with the
+camera's menu settings, and `TerminateOpenCaptureV` stops it. The app reads its
+shots and time with `GetOpenCaptureInfo`, says when the body skips frames
+(`CaptureSkip`, `0xC103`) and announces the end from `OpenCaptureComplete`
+`[verify-on-HW]`.

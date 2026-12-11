@@ -136,6 +136,8 @@ internal data class MonitorPickerModePresentation(
     val showsTimerShots: Boolean = false,
     /** Shows the focus stack footer (step, direction, Start Stack) under the drum. */
     val showsFocusStack: Boolean = false,
+    /** Shows the interval sequence footer (settings, Start, the camera's timer) under the drum. */
+    val showsInterval: Boolean = false,
 )
 
 /** Camera-backed picker shown over live view. */
@@ -989,6 +991,8 @@ internal fun MonitorControlPickerPanel(
     onAdjustTimerShots: ((Int) -> Unit)? = null,
     /** The Stack tab's footer (#458), drawn under tabs flagged [MonitorPickerModePresentation.showsFocusStack]. */
     focusStackFooter: (@Composable () -> Unit)? = null,
+    /** The Interval tab's footer (#459), drawn under tabs flagged [MonitorPickerModePresentation.showsInterval]. */
+    intervalFooter: (@Composable () -> Unit)? = null,
     /** Live NEF (RAW) compression readout for the QUALITY dual-drum panel. */
     nefCompression: String? = null,
     /** The body's advertised NEF compressions; empty keeps the conservative ladder (#274). */
@@ -1043,6 +1047,7 @@ internal fun MonitorControlPickerPanel(
                 )
             }
             if (ladderShowsFocusStack(picker, tab)) focusStackFooter?.invoke()
+            if (ladderShowsInterval(picker, tab)) intervalFooter?.invoke()
             if (picker.kind == MonitorPickerKind.FOCUS && onToggleMfScrub != null) {
                 MfScrubToggleRow(enabled = mfScrubEnabled, onToggle = onToggleMfScrub)
             }
