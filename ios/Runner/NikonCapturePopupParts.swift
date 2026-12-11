@@ -494,7 +494,11 @@ func nikonLadderFormats(
         return CaptureFormatChoice(
             value: token, title: token,
             imageArea: format?.imageArea.map { CaptureFormatGroup(id: $0, title: $0) },
-            resolution: format.map { CaptureFormatGroup(id: $0.resolution, title: $0.resolution) },
+            // The exact size is the identity, so two sizes of one class (5376 and 6048 wide are
+            // both "6K") stay apart; it is also the picker's second line.
+            resolution: format.map {
+                CaptureFormatGroup(id: $0.pixelSize, title: $0.resolution, detail: $0.pixelSize)
+            },
             frameRate: format.map { CaptureFormatGroup(id: $0.frameRate, title: $0.frameRate) })
     }
 }
