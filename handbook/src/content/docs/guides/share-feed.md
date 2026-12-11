@@ -42,8 +42,26 @@ encode and a second hop of delay for everyone downstream.
 ## Per-watcher monitoring
 
 Each watcher sees the picture and every View Assist tool, and chooses its own
-scopes, LUT and assists. Those choices stay local to the watcher. A watcher
-cannot change anything on the camera unless it holds control.
+scopes and assists. Those choices stay local to the watcher. A watcher cannot
+change anything on the camera unless it holds control.
+
+## The broadcaster's look
+
+By default a watcher shows the broadcaster's monitoring LUT, so a director or
+client sees what the operator sees without picking a look. **Look** in the
+watcher's Settings chooses:
+
+| Look | What the watcher shows |
+| --- | --- |
+| Follow Host (default) | The broadcaster's LUT as it changes, or no LUT while the broadcaster has it off. An imported LUT travels with the broadcast, so the watcher needs no copy. |
+| Off | The ungraded picture. |
+| This Device | The watcher's own LUT tool and look, as before. |
+
+**Broadcaster's Look** next to it reports what the broadcaster has on. A
+broadcaster on an older OpenZCine cannot share its look: it reads **Not shared
+(older OpenZCine)**, and Follow Host falls back to the watcher's own LUT. An
+older watcher joining a newer broadcaster keeps working and keeps its own LUT.
+The shared look applies to the live picture only, never to playback or exports.
 
 ## Camera control handoff
 

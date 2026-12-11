@@ -320,6 +320,8 @@ internal fun restoreNikonAssists(
                 editor.putString(LUT_KIND_KEY, LUT_STORED)
                     .putString(LUT_CATEGORY_KEY, lut.value.category.name)
                     .putString(LUT_FILE_KEY, lut.value.fileName)
+            // A broadcaster's look is never this device's saved pick.
+            is FeedLutSelection.SharedByHost -> editor
         }
         editor.apply()
     }.also { state ->

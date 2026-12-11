@@ -315,6 +315,13 @@ internal fun MonitorScreen(
      * retention preview seeds as if a camera reported them.
      */
     relayedState: MonitorRelayWire.State? = null,
+    /**
+     * A relay watcher's grade: maps this device's own live LUT to the one the picture renders
+     * (the broadcaster's look under Follow Host, none under Off). Null on an owning monitor.
+     */
+    relayViewerLut: ((FeedLutSelection?) -> FeedLutSelection?)? = null,
+    /** An owning monitor's rendered LUT (null when the LUT tool is off), for the relay host to share. */
+    onLiveLutChanged: (suspend (FeedLutSelection?) -> Unit)? = null,
     onOpenSettings: () -> Unit = {},
     onOpenMedia: () -> Unit = {},
     /** Leaves the held frame for the saved-camera home after a session drop. */
@@ -1650,6 +1657,9 @@ internal fun MonitorScreen(
         val renderedEffects =
             assists.feedEffects { assists.shared.rendersLive(it, effectiveDisplayMode, isPhotographyMode) }
                 .let { if (splitComparisonMuted) it.copy(splitComparison = null) else it }
+                .let { effects -> relayViewerLut?.let { effects.copy(lut = it(effects.lut)) } ?: effects }
+        val latestLutCallback by rememberUpdatedState(onLiveLutChanged)
+        LaunchedEffect(renderedEffects.lut) { latestLutCallback?.invoke(renderedEffects.lut) }
         val renderedAudioMeters =
             assists.shared.rendersLive(MonitorAssistTool.AUDIO, effectiveDisplayMode, isPhotographyMode)
         var liveAudioLevels by

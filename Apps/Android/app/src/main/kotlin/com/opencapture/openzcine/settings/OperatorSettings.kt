@@ -217,6 +217,13 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
             default = com.opencapture.openzcine.core.RelayEncoderProfile.LOW_LATENCY.wireValue,
         )
     /**
+     * What a relay viewer grades the picture with (iOS `relayViewerLook`, the same stored values):
+     * the broadcaster's look by default, or Off, or this device's own LUT. Read back through
+     * [com.opencapture.opencine.relay.RelayViewerLookChoice.fromStored].
+     */
+    public val relayViewerLook: Text =
+        Text("relay.viewer.look", default = com.opencapture.opencine.relay.RelayViewerLookChoice.DEFAULT.storedValue)
+    /**
      * Enables the live-view focus-by-wire scrub strip in video and photo mode (**default off**).
      * Surfaced as a row inside the FOCUS popup rather than Operator Setup, mirroring the iOS
      * shell; off hides the strip even in an AF focus mode.

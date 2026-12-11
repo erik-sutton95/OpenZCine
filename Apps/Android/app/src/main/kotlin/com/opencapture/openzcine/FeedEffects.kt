@@ -2,6 +2,7 @@ package com.opencapture.openzcine
 
 import androidx.compose.runtime.Immutable
 import com.opencapture.monitorui.MonitorZebraUnit
+import com.opencapture.opencine.media.MonitorLUTCube
 import com.opencapture.opencine.media.MonitorPeakingColor
 import com.opencapture.opencine.media.MonitorPeakingSense
 import com.opencapture.opencine.media.MonitorZebraPaint
@@ -43,6 +44,12 @@ sealed interface FeedLutSelection {
 
     /** An operator-selected file retained only in app-private LUT storage. */
     data class Stored(val value: StoredLutSelection) : FeedLutSelection
+
+    /**
+     * A relay viewer following its broadcaster's imported look: the cube the host shared. Live
+     * rendering only, never an operator's saved pick or an export choice.
+     */
+    data class SharedByHost(val name: String, val cube: MonitorLUTCube) : FeedLutSelection
 }
 
 /** False-colour scales. [wireOrdinal] mirrors `FeedEffectsWire.bakedFalseColor`. */

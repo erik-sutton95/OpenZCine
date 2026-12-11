@@ -459,6 +459,7 @@ internal fun MediaBrowseScreen(
         when (selectedLut) {
             is FeedLutSelection.BuiltIn -> selectedLut.value.label
             is FeedLutSelection.Stored -> lutLibrary.displayName(selectedLut.value)
+            is FeedLutSelection.SharedByHost -> null
         }
 
     // The heart is a local flag, as in Pocket and Insta. It never writes the camera's star rating:

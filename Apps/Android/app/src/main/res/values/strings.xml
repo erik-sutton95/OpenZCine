@@ -758,6 +758,17 @@
     <string name="help_link_saved_cameras">Saved setups on this phone. Pair, rename or forget a camera from Your cameras.</string>
     <string name="help_link_transport">Transport is selected on the connection screen; USB-C and Wi-Fi are exclusive for the current session.</string>
     <string name="help_link_held_by">Which device the camera is currently taking commands from.</string>
+    <string name="relay_look">Look</string>
+    <string name="relay_look_follow_host">Follow Host</string>
+    <string name="relay_look_off">Off</string>
+    <string name="relay_look_this_device">This Device</string>
+    <string name="help_relay_look">What this device grades the shared picture with. Follow Host shows the broadcaster\'s monitoring LUT as it changes, or no LUT when the broadcaster has it off. Off shows the ungraded picture. This Device uses this device\'s own LUT tool and look. A broadcaster on an older OpenZCine cannot share its look, so Follow Host falls back to this device\'s own LUT there.</string>
+    <string name="relay_host_look">Broadcaster\'s Look</string>
+    <string name="help_relay_host_look">The monitoring look the broadcasting device has on right now, as it shares it.</string>
+    <string name="relay_host_look_older">Not shared (older OpenZCine)</string>
+    <string name="relay_host_look_waiting">Waiting</string>
+    <string name="relay_host_look_off">Off</string>
+    <string name="relay_host_look_unusable">%1$s (can\'t show here)</string>
     <string name="help_link_stream_preset">Combines Nikon live-view stream size and compression grade into three operator-facing choices.</string>
     <string name="help_link_quality_bias">Steers the selected stream preset toward smaller frames or more image detail.</string>
     <string name="help_controls_auto_rotate_feed">Turns the monitoring image upright when the camera is held on its side or upside down. Off keeps the picture in the camera\'s native orientation. Display only: the recording is never affected.</string>

@@ -1495,6 +1495,26 @@ final class NativeAppModel {
     @ObservationIgnored private var relayPasscodeWasAttempted = false
     /// Whether the broadcaster entertains control requests, from the state payload.
     var relayAllowsControlRequests = true
+    /// What this device grades a watched feed with. Follow Host by default, so a director or
+    /// client who joins sees the operator's look without picking a LUT; remembered.
+    var relayViewerLook = RelayViewerLookChoice(
+        storedValue: UserDefaults.standard.string(forKey: NativeAppModel.relayViewerLookKey))
+    {
+        didSet {
+            UserDefaults.standard.set(
+                relayViewerLook.rawValue, forKey: NativeAppModel.relayViewerLookKey)
+        }
+    }
+    static let relayViewerLookKey = "relay.viewer.look"
+    /// The watched host's relay revision (nil before its hello) and the look it last shared.
+    /// Kept across a rejoin of the same broadcast, so a reconnect does not flash another look.
+    var relayHostRevision: Int?
+    var relayHostLook: MonitorRelayLook?
+    /// Generation of the host's imported cube in `HostSharedLUTStore`.
+    var relayHostLookGeneration = 0
+    /// The look a broadcast last shared, so an unchanged LUT is not rebuilt.
+    @ObservationIgnored private var relaySharedLookKey: String?
+    @ObservationIgnored private var relayLookTracking = UUID()
     /// Why the viewer link is down, shown on the empty feed where the operator is actually
     /// looking. The FPS chip can only say "FAIL"; this carries the reason — a version mismatch,
     /// an unreachable route, a suspended broadcaster — and clears when frames flow again.
@@ -1602,10 +1622,14 @@ final class NativeAppModel {
             relayHostAdvertisesPeerToPeer = advertisesPeerToPeer
             isRelayBroadcasting = true
             broadcastRelayState()
+            relayLookTracking = UUID()
+            relaySharedLookKey = nil
+            trackRelayHostLook()
             updateRelayPresence()
         } else {
             relayHost?.stop(notifyingViewers: "The broadcast ended.")
             relayHost = nil
+            relayLookTracking = UUID()
             relayBroadcastPipeline?.close()
             relayBroadcastPipeline = nil
             relayPeerCount = 0
@@ -1828,6 +1852,7 @@ final class NativeAppModel {
         // Becoming a watcher ends this device's own broadcast (viewers get the ended notice) —
         // it must never advertise a feed it is itself relaying from someone else.
         setRelayBroadcasting(false)
+        if relayJoinTarget?.name != discovery.name { forgetRelayHostLook() }
         relayJoinTarget = discovery
         relayFailureReason = nil
         relayJoinNeedsPasscode = false
@@ -1881,6 +1906,7 @@ final class NativeAppModel {
                     self.connectionMessage = "Can't reach the broadcasting device yet: \(reason)"
                     self.relayFailureReason = reason
                 case .connected(let hostName, let cameraName):
+                    self.relayHostRevision = client.hostRevision
                     self.showsWatcherBrowse = false
                     self.shell.dismissCover()
                     self.isMonitorPresented = true
@@ -1910,6 +1936,13 @@ final class NativeAppModel {
                 }
             }
             client.onRelayState = { [weak self] state in self?.applyRelayState(state) }
+            client.onExtension = { [weak self, weak client] kind, payload in
+                guard let self, let client, self.relayClient === client,
+                    kind == MonitorRelayProtocol.Kind.look.rawValue,
+                    let look = try? MonitorRelayLook.decode(payload)
+                else { return }
+                self.adoptRelayHostLook(look)
+            }
             client.onControlToken = { [weak self] token in
                 guard let self else { return }
                 self.relayHoldsControl = token.holderIsRecipient
@@ -2055,11 +2088,62 @@ final class NativeAppModel {
         relayClientState = .idle
         relayHoldsControl = false
         relayControlHolderName = nil
+        forgetRelayHostLook()
         videoSource = .cameraLiveView
         liveFrameImage = nil
         isMonitorPresented = false
         connection = .disconnected
         applyStartupDestination()
+    }
+
+    /// Holds the look the watched host shared; an imported cube gets a new store generation.
+    private func adoptRelayHostLook(_ look: MonitorRelayLook) {
+        guard look != relayHostLook else { return }
+        let imported = MonitorRelayLookSharing.builtIn(of: look) == nil ? look.cube : nil
+        relayHostLookGeneration = HostSharedLUTStore.shared.adopt(imported)
+        relayHostLook = look
+    }
+
+    private func forgetRelayHostLook() {
+        relayHostRevision = nil
+        relayHostLook = nil
+        relayHostLookGeneration = HostSharedLUTStore.shared.adopt(nil)
+    }
+
+    /// The LUT the live picture renders for `visibleTools`: this device's own, except on a
+    /// watched feed, where the Look setting decides (the host's look by default).
+    func liveLUTSelection(visibleTools: Set<MonitorAssistTool>) -> LUTSelection? {
+        let own = LUTResolution.active(
+            visibleTools: visibleTools, selected: assistConfiguration.selectedLUT)
+        guard videoSource == .relay else { return own }
+        return MonitorRelayLookSharing.viewerLUT(
+            choice: relayViewerLook, hostRevision: relayHostRevision, hostLook: relayHostLook,
+            hostCubeGeneration: relayHostLookGeneration, own: own
+        ).selection
+    }
+
+    /// Shares this device's rendered look with viewers now and whenever it changes, for as
+    /// long as this broadcast runs. Viewers from before shared looks never receive it.
+    private func trackRelayHostLook() {
+        guard isRelayBroadcasting, let relayHost else { return }
+        let token = relayLookTracking
+        let active = withObservationTracking {
+            LUTResolution.active(
+                visibleTools: renderedLiveAssistTools, selected: assistConfiguration.selectedLUT)
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.relayLookTracking == token else { return }
+                self.trackRelayHostLook()
+            }
+        }
+        let key = active.map { LUTCubeCache.versionedKey(forKey: $0.cacheKey) } ?? "off"
+        guard key != relaySharedLookKey else { return }
+        let cube = armedLUT(visibleTools: renderedLiveAssistTools)?.cube.preparedForRenderer()
+        let look = MonitorRelayLookSharing.hostLook(active: active, cube: cube)
+        relaySharedLookKey = key
+        relayHost.publishExtension(
+            kind: MonitorRelayProtocol.Kind.look.rawValue, payload: look.encoded(),
+            minimumRevision: MonitorRelayProtocol.lookRevision)
     }
 
     private func applyRelayState(_ state: MonitorRelayState) {
@@ -15692,6 +15776,8 @@ extension NativeAppModel {
         case .stored(let category, let fileName):
             return lutFileStore.cube(category: category, fileName: fileName)?
                 .preparedForRenderer()
+        case .sharedByHost(_, let generation):
+            return HostSharedLUTStore.shared.cube(generation: generation)
         }
     }
 
