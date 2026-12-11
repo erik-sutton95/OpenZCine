@@ -106,6 +106,8 @@ import com.opencapture.openzcine.diagnostics.AppDiagnostics
 import com.opencapture.openzcine.diagnostics.AndroidSupportLinks
 import com.opencapture.openzcine.diagnostics.SystemSettingsActions
 import com.opencapture.opencine.core.SavedCamera
+import com.opencapture.openzcine.media.LinkSpeedTestTarget
+import com.opencapture.openzcine.media.rememberLinkSpeedSource
 import com.opencapture.openzcine.media.MediaCacheClearResult
 import com.opencapture.openzcine.media.MediaCacheStore
 import com.opencapture.openzcine.relay.RelayCameraSession
@@ -153,6 +155,8 @@ internal fun OperatorSettingsScreen(
     frameioController: FrameioDeliveryController? = null,
     linkHealth: AndroidLinkHealthMonitor? = null,
     activeTransportLabel: String? = null,
+    /** The session Test Link Speed reads from, null where it cannot run (#464). */
+    linkSpeedTarget: LinkSpeedTestTarget? = null,
     onDisconnect: (() -> Unit)? = null,
     systemSettingsActions: SystemSettingsActions,
     onReportProblem: () -> Unit,
@@ -335,6 +339,8 @@ internal fun OperatorSettingsScreen(
         ),
         savedCameras = monitorSavedCameraSummaries(savedCameras),
         savedCamerasHelp = stringResource(R.string.help_link_saved_cameras),
+        // A watcher reads no card over this link.
+        linkSpeed = if (session is RelayCameraSession) null else rememberLinkSpeedSource(linkSpeedTarget),
     )
     val controls = MonitorSettingsControlsSource(settings.recordConfirmationEnabled.value,
         { settings.recordConfirmationEnabled.value = it }, settings.hapticsEnabled.value,

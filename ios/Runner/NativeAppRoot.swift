@@ -3170,6 +3170,12 @@ final class NativeAppModel {
     @ObservationIgnored let mediaDownloadRates = MonitorTransferRates<String>()
     /// The one camera stream running per clip id; a second caller joins it.
     @ObservationIgnored private var mediaDownloadFlights: [String: MediaDownloadFlight] = [:]
+    /// Card read speed this session (#464): finished downloads and Test Link Speed feed it; a new
+    /// camera session starts it over.
+    private(set) var mediaReadSpeed = MediaReadSpeedLog()
+    private(set) var linkSpeedTesting = false
+    /// Why the last Test Link Speed gave no reading, nil after a reading.
+    private(set) var linkSpeedStatus: String?
     /// Clip ids whose last camera stream ended because the camera stopped answering (the link
     /// died mid-transfer), so delivery can say so instead of the generic connection advice.
     @ObservationIgnored private(set) var mediaStreamsLostCamera: Set<String> = []
@@ -5667,7 +5673,11 @@ final class NativeAppModel {
     @ObservationIgnored private let scopeEngine = MonitorAssistEngine(configuration: .nikonMonitor)
     private var cameraSession: NativeCameraSession? {
         didSet {
-            if oldValue !== cameraSession { retireMediaProducer() }
+            if oldValue !== cameraSession {
+                retireMediaProducer()
+                mediaReadSpeed.reset()
+                linkSpeedStatus = nil
+            }
             syncReportingCameraPath()
         }
     }
@@ -16665,11 +16675,14 @@ extension NativeAppModel {
         // flight, so it is protected.
         let cached = mediaClipStore.cachedByteCount(cameraID: bucket, filename: clip.filename)
         await enforceMediaCacheLimit(incomingBytes: total > cached ? total - cached : 0)
+        let started = ContinuousClock.now
+        var resumedAt: UInt64?
         do {
             let offset = try await NikonMediaObjectTransfer.stream(
                 session: session, handle: handle, totalBytes: total, store: mediaClipStore,
                 cameraID: bucket, filename: clip.filename,
                 onProgress: { offset in
+                    if resumedAt == nil { resumedAt = offset }
                     mediaDownloadProgress[clip.id] = Double(offset) / Double(total)
                     // The first report is the resumed offset: the reading starts from it.
                     mediaDownloadRates.record(clip.id, totalBytes: offset)
@@ -16679,6 +16692,13 @@ extension NativeAppModel {
                 return
             }
             endClipProgress(clip.id)
+            // A finished download is a card read over this link (#464).
+            if cameraSession === session {
+                mediaReadSpeed.record(
+                    bytes: offset - min(offset, resumedAt ?? 0),
+                    seconds: started.duration(to: .now).linkSpeedSeconds,
+                    overUSB: session.transportKind == .usb)
+            }
             mediaLibraryLogger.info(
                 "streamed \(clip.filename, privacy: .private(mask: .hash)) (\(offset, privacy: .public) bytes)"
             )
@@ -16696,6 +16716,52 @@ extension NativeAppModel {
             )
         }
         refreshMediaClips()
+    }
+
+    /// Test Link Speed can read the card: connected, not recording, no download running.
+    var canTestLinkSpeed: Bool {
+        isConnected && !isRecording && mediaDownloadProgress.isEmpty
+    }
+
+    /// Test Link Speed (#464): reads the start of the largest listed clip, keeps nothing, and
+    /// folds the reading into `mediaReadSpeed`.
+    func testLinkSpeed() {
+        guard !linkSpeedTesting, canTestLinkSpeed, let session = cameraSession else { return }
+        let clips = mediaClips.filter { $0.handle != nil && $0.sizeBytes < UInt64(UInt32.max) }
+        guard let index = MediaLinkSpeedTest.sourceIndex(sizes: clips.map(\.sizeBytes)),
+            let handle = clips[index].handle
+        else {
+            linkSpeedStatus =
+                clips.isEmpty ? MediaLinkSpeedTest.needsListing : MediaLinkSpeedTest.needsLargerClip
+            return
+        }
+        let objectBytes = clips[index].sizeBytes
+        let overUSB = session.transportKind == .usb
+        linkSpeedTesting = true
+        linkSpeedStatus = nil
+        Task { @MainActor in
+            defer { linkSpeedTesting = false }
+            let clock = ContinuousClock()
+            let origin = clock.now
+            do {
+                let reading = try await NikonLinkSpeedProbe.measure(
+                    handle: handle, objectBytes: objectBytes, overUSB: overUSB,
+                    read: { try await session.getPartialObject($0) },
+                    elapsed: { origin.duration(to: clock.now) })
+                guard cameraSession === session else { return }
+                if mediaReadSpeed.record(
+                    bytes: reading.bytes, seconds: reading.seconds, overUSB: overUSB) == nil
+                {
+                    linkSpeedStatus = MediaLinkSpeedTest.readTooShort
+                }
+            } catch {
+                guard cameraSession === session else { return }
+                linkSpeedStatus = MediaLinkSpeedTest.readFailed
+                mediaLibraryLogger.error(
+                    "testLinkSpeed failed: \(error.localizedDescription, privacy: .private(mask: .hash))"
+                )
+            }
+        }
     }
 
     /// A clip's stream ended and its cached bytes changed: the next cell render reads its file
