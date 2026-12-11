@@ -74,6 +74,64 @@ class CommandMonitorTest {
     }
 
     @Test
+    fun `timecode section appears with the body's settings and locks where the body refuses`() {
+        val connected =
+            CameraSessionState.Connected(CameraIdentity(name = "ZR", model = "ZR", serialNumber = "ZR-01"))
+        fun timecode(snapshot: CameraPropertySnapshot, recording: Boolean = false) =
+            commandDashboardPresentation(
+                snapshot = snapshot,
+                refreshStatus = CameraPropertyRefreshStatus.Ready,
+                sessionState = connected,
+                tileOrder = CommandTileKind.entries.toList(),
+                recording = recording,
+            ).sideSections.firstOrNull { it.kind == CommandSideSectionKind.TIMECODE }
+
+        // A body that never reports Rec TC (the Z50) shows no section.
+        assertNull(timecode(CameraPropertySnapshot()))
+
+        val on =
+            CameraPropertySnapshot(
+                recordTimecode = "On",
+                timecodeCountUp = "Free Run",
+                timecodeDropFrame = "On",
+                timecodeOrigin = "02:30:00:05",
+            )
+        val section = assertNotNull(timecode(on))
+        assertEquals("Timecode", section.title)
+        assertEquals(listOf("Rec TC", "Run", "Drop Frame", "Origin"), section.cells.map { it.title })
+        assertEquals(listOf("On", "Free Run", "On", "02:30:00:05"), section.cells.map { it.value })
+        assertEquals(
+            listOf(
+                CameraControl.RECORD_TIMECODE,
+                CameraControl.TIMECODE_COUNT_UP,
+                CameraControl.TIMECODE_DROP_FRAME,
+                CameraControl.TIMECODE_ORIGIN,
+            ),
+            section.cells.map { assertNotNull(it.request).control },
+        )
+        // The origin drum keeps the body's manual value beside the presets.
+        assertContains(assertNotNull(section.cells[3].request).options, "02:30:00:05")
+
+        // Rec TC off: only Rec TC stays writable.
+        val off = assertNotNull(timecode(on.copy(recordTimecode = "Off")))
+        assertNotNull(off.cells[0].request)
+        assertTrue(off.cells.drop(1).all { it.request == null && it.unavailableReason != null })
+
+        // A take locks every tab.
+        val rolling = assertNotNull(timecode(on, recording = true))
+        assertTrue(rolling.cells.all { it.request == null && it.unavailableReason != null })
+    }
+
+    @Test
+    fun `an origin write is always sent while the other timecode settings confirm by readback`() {
+        val snapshot = CameraPropertySnapshot(recordTimecode = "On", timecodeOrigin = "00:00:00:00")
+        assertTrue(cameraPropertyConfirmsSelection(snapshot, CameraControl.RECORD_TIMECODE, "On"))
+        assertFalse(cameraPropertyConfirmsSelection(snapshot, CameraControl.RECORD_TIMECODE, "Off"))
+        // A reset when the origin already reads 00:00:00:00 still restarts the count.
+        assertFalse(cameraPropertyConfirmsSelection(snapshot, CameraControl.TIMECODE_ORIGIN, "00:00:00:00"))
+    }
+
+    @Test
     fun `dashboard preserves raw frame size image area labels`() {
         val presentation =
             commandDashboardPresentation(

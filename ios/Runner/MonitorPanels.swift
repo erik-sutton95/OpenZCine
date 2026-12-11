@@ -163,6 +163,30 @@ extension NativeAppModel {
             // overlay toggle. Assist, DISP and Guides have no camera connection point, so none.
             MonitorCommandSection(
                 title: "Monitor", cells: [NikonCommandTile(title: "Grid", value: commandGridLabel)]),
+        ] + commandTimecodeSections
+    }
+
+    /// The body's timecode settings, once it reports recording timecode: a body without the
+    /// properties (the Z50) never shows the section. Each tile opens its Timecode tab; a locked
+    /// tab still opens, greyed with its reason.
+    var commandTimecodeSections: [MonitorCommandSection<CommandTileKind, NikonCommandRequest>] {
+        let timecode = cameraPropertySnapshot.timecode
+        guard timecode.recording != nil else { return [] }
+        func tile(_ title: String, _ value: String?, _ mode: Int) -> NikonCommandTile {
+            NikonCommandTile(
+                title: title, value: value ?? "\u{2014}",
+                request: NikonCommandRequest(picker: .timecode, mode: mode),
+                muted: timecodeLockedReason(mode: mode) != nil)
+        }
+        return [
+            MonitorCommandSection(
+                title: "Timecode",
+                cells: [
+                    tile("Rec TC", timecode.recording, 0),
+                    tile("Run", timecode.countUp, 1),
+                    tile("Drop Frame", timecode.dropFrame, 2),
+                    tile("Origin", timecode.origin?.label, 3),
+                ])
         ]
     }
 
