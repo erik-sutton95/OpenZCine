@@ -16633,40 +16633,19 @@ extension NativeAppModel {
         return isClipDownloaded(clip)
     }
 
-    /// Toggles a clip's favorite flag and persists it. The heart and the camera star are one
-    /// signal here (Favorites reads `isFavorite || starRating ≥ 1`): favoriting sets ≥1 star,
-    /// un-favoriting clears it, and — when connected — writes the matching rating to the body so
-    /// the two agree. Best-effort: an offline clip just keeps the local flag until next sync.
+    /// Toggles a clip's local favorite flag and persists it. The heart is a phone-side flag, as
+    /// on Android, Pocket and Insta: it never writes the camera's star rating, which is the
+    /// operator's data on the card (un-hearting used to write 0 and wipe a 2 to 5 star rating).
+    /// Only the star control writes the rating, and a confirmed star write mirrors into this
+    /// flag. Works offline the same way.
     func toggleClipFavorite(_ clip: MediaClip) {
-        _ = toggleClipFavorite(clip, ratingOperation: nil)
-    }
-
-    @discardableResult func toggleClipFavorite(
-        _ clip: MediaClip,
-        ratingOperation: ((Int, MediaClip) async -> Int?)?
-    ) -> Task<Void, Never>? {
         let action = captureMediaLibraryAction([clip])
-        let captured = action?.capturedClip(clip) ?? clip
-        let favorite = !captured.isFavorited
-        var stars = favorite ? max(captured.starRating ?? 0, 1) : 0
-        if action?.canMutate(clip) != false {
-            mediaClipStore.update(cameraID: clip.cameraID, filename: clip.filename) {
-                $0.isFavorite = favorite
-                stars = favorite ? max($0.starRating ?? 0, 1) : 0
-                $0.starRating = stars
-            }
-            if let action { action.publish() } else { refreshMediaClips() }
+        guard action?.canMutate(clip) != false else { return }
+        let favorite = !(action?.capturedClip(clip) ?? clip).isFavorite
+        mediaClipStore.update(cameraID: clip.cameraID, filename: clip.filename) {
+            $0.isFavorite = favorite
         }
-        guard clip.handle != nil else { return nil }
-        return Task {
-            if let ratingOperation {
-                _ = await performCapturedMediaRating(for: clip, action: action) {
-                    await ratingOperation(stars, clip)
-                }
-            } else {
-                _ = await setMediaStarRating(stars, for: clip, action: action)
-            }
-        }
+        if let action { action.publish() } else { refreshMediaClips() }
     }
 
     /// Resolves the operator's currently selected LUT to a colour cube, for baking onto media
