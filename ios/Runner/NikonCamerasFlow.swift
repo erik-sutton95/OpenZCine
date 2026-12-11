@@ -492,34 +492,11 @@ struct NikonConnectPane: View {
                 Label("Connected", systemImage: "checkmark.circle.fill")
                     .font(MonitorTheme.font(13, weight: .semibold))
             default:
-                // After a typed empty infrastructure search: the address on the camera's screen.
-                if model.showsManualCameraHostEntry || model.isManualCameraHostEntryPresented {
-                    manualHostEntry
-                }
+                // A search on the set's Wi-Fi: the address on the camera's screen (#445).
+                NikonCameraAddressEntry()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder private var manualHostEntry: some View {
-        @Bindable var model = model
-        if model.isManualCameraHostEntryPresented {
-            TextField("Camera IP (e.g. 192.168.1.246)", text: $model.manualCameraHostDraft)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.numbersAndPunctuation)
-                .modifier(NikonFieldStyle())
-            Button("Connect to this address") {
-                model.connectToManualCameraHost(model.manualCameraHostDraft)
-            }
-            .buttonStyle(CameraPageButtonStyle(primary: true))
-            .disabled(
-                model.manualCameraHostDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        } else {
-            Button("Enter address from camera") { model.isManualCameraHostEntryPresented = true }
-                .buttonStyle(CameraPageButtonStyle())
-                .accessibilityHint("Opens a field for the IP shown on the camera network menu")
-        }
     }
 
     private func field(_ title: String, _ text: Binding<String>, _ label: String) -> some View {
@@ -540,6 +517,42 @@ struct NikonConnectPane: View {
     private func caption(_ text: String) -> some View {
         Text(text).font(MonitorTheme.font(12)).foregroundStyle(MonitorTheme.muted)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// "Enter camera address" (#445): a quiet link from the start of a search on the set's Wi-Fi,
+/// opening a field for the IP on the camera's network screen. Venue Wi-Fi with client isolation or
+/// mDNS filtering hides the camera from every search; the address still reaches it. Shown while
+/// `showsManualCameraHostEntry` holds or the field is open; nothing otherwise.
+struct NikonCameraAddressEntry: View {
+    @Environment(NativeAppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        if model.isManualCameraHostEntryPresented {
+            VStack(alignment: .leading, spacing: 10) {
+                TextField("Camera IP (e.g. 192.168.1.246)", text: $model.manualCameraHostDraft)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.numbersAndPunctuation)
+                    .modifier(NikonFieldStyle())
+                    .accessibilityLabel("Camera address")
+                Button("Connect to this address") {
+                    model.connectToManualCameraHost(model.manualCameraHostDraft)
+                }
+                .buttonStyle(CameraPageButtonStyle(primary: true))
+                .disabled(
+                    model.manualCameraHostDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        .isEmpty)
+            }
+        } else if model.showsManualCameraHostEntry {
+            Button("Enter camera address") { model.isManualCameraHostEntryPresented = true }
+                .buttonStyle(.plain)
+                .font(MonitorTheme.font(12.5, weight: .semibold))
+                .foregroundStyle(MonitorTheme.accent)
+                .padding(.vertical, 6)
+                .accessibilityHint("Opens a field for the IP shown on the camera's network screen")
+        }
     }
 }
 

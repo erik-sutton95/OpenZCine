@@ -1580,3 +1580,39 @@ private actor StallAfterHandshakeTransport: CameraTransport {
         return Data(bytes)
     }
 }
+
+/// Connect by IP (#445): venue Wi-Fi with client isolation or mDNS filtering hides the camera from
+/// every search, so the address on its network screen is on offer from the first pass. SIMULATED:
+/// no network is touched; the search state is set directly.
+@MainActor
+@Suite("Connect by camera address")
+struct ConnectByCameraAddressTests {
+    @Test("A search on the set's Wi-Fi offers the camera address from its first pass")
+    func offeredFromTheFirstPass() {
+        let model = NativeAppModel()
+        #expect(!model.showsManualCameraHostEntry, "no Wi-Fi search, nothing to offer")
+        let anchor = PTPIPSavedCameraRecord(
+            host: "192.0.2.40", displayName: "SIMULATED ZR", transport: "Wi-Fi", lastSeenAt: nil,
+            presentation: nil, pairedViaCameraAccessPoint: false,
+            path: .infrastructure(networkName: nil))
+        model.pendingSetupIntent = .init(anchor: anchor, kind: .infrastructure)
+        #expect(model.lastInfrastructureMiss == nil)
+        #expect(model.showsManualCameraHostEntry, "before any pass has come back empty")
+        model.lastInfrastructureMiss = .hostsVisibleNoPTP
+        #expect(model.showsManualCameraHostEntry)
+    }
+
+    @Test("The camera's own access point and a denied Local Network hide it")
+    func hiddenWhereATypedAddressCannotHelp() {
+        let model = NativeAppModel()
+        let anchor = PTPIPSavedCameraRecord(
+            host: "192.0.2.41", displayName: "SIMULATED ZR", transport: "Wi-Fi", lastSeenAt: nil,
+            presentation: nil, pairedViaCameraAccessPoint: false,
+            path: .infrastructure(networkName: nil))
+        model.pendingSetupIntent = .init(anchor: anchor, kind: .infrastructure)
+        for miss in [InfrastructureMissReason.onCameraAccessPoint, .localNetworkDenied] {
+            model.lastInfrastructureMiss = miss
+            #expect(!model.showsManualCameraHostEntry, "\(miss)")
+        }
+    }
+}
