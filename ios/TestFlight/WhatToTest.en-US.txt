@@ -4,7 +4,7 @@ New and changed
 - Camera presets in Settings > Controls save and recall exposure and white balance. GUIDES add Action safe and Title safe, and the monitor lock also holds the screen rotation.
 - When the camera refuses a setting or a take, the monitor says why: busy, not allowed in this mode, locked, set on the camera dial, no card, card full or write-protected, zoomed in, or a slow card. Settings show in amber, record problems in red; tap a grey tile to see why. On a Zf or Z fc, Remote Mode lets the app set dial values until you disconnect.
 - The Mode tile shows in every codec and the video strip starts with the exposure program, except in R3D NE. Mode locks during a take. A new EV chip after IRIS sets exposure compensation in photo and video in the body's own steps; it greys in M with manual ISO.
-- The LUT preview is on from a fresh install. Exposure under the LUT comparison pulls or pushes the picture before the LUT, -3 to +3 stops, so N-Log exposed bright looks right. The recording is unchanged.
+- Exposure tools: the LUT preview is on from a fresh install, and Exposure under the LUT comparison pulls or pushes the picture before the LUT (-3 to +3 stops; the recording is unchanged). False colour and zebra take turns, the midtone zebra can stripe the recording's 18% grey (Mid grey), and LIGHTS can show the lamps, the posts or both.
 
 Fixes
 
@@ -21,4 +21,4 @@ What to test
 - Z 5, Z 6, Z 7 or Z 50: start and stop recording from the phone and the camera; the record button should follow. A full or write-protected card should dim it and say why in red. Z 9, Z 8, Z 6III, Z 5II or Zf: ISO should reach the lowest and Hi values.
 - Zf or Z fc: change ISO or shutter from the phone; it should offer Remote Mode, and the change should then go through. ZR: switch Mode between M and Auto in H.265 and R3D NE, and change EV in A in photo and video.
 - Recall a camera preset after changing those values on the camera. Lock the monitor upside down and level the phone: the picture should stay put.
-- Point the camera at a grey card with FALSE on in SDR, HLG and N-Log: it should read middle grey in each. Expose N-Log a stop or two bright and set Exposure under the LUT comparison to the same pull: the graded picture should look normal on the monitor, in Media and on a live stream.
+- Point the camera at a grey card with FALSE on in SDR, HLG and N-Log: it should read middle grey in each. Expose N-Log a stop or two bright and set Exposure under the LUT comparison to the same pull: the graded picture should look normal on the monitor, in Media and on a live stream. Set the midtone zebra to Mid grey on a grey card in N-Log and SDR: the stripes should sit on the card. With zebra on, turning on false colour should switch zebra off.
