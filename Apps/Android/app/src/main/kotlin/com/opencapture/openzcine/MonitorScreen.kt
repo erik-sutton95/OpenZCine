@@ -2495,7 +2495,7 @@ internal fun MonitorScreen(
                     },
                     focusDrive = if (showsMfStrip || showsZoom || showsHiRes) { accepts ->
                         Column(
-                            Modifier.fillMaxSize(),
+                            Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
