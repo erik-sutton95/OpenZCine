@@ -250,11 +250,12 @@ struct MediaBrowserView: View {
             }, deletionMessage: { model.deletionConfirmMessage(for: $0.map(\.payload)) },
             openNotice: { record in
                 let name = record.payload.filename
-                if MediaClipFilename.isNRAW(name) {
-                    return "N-RAW master. This phone cannot play it; record with proxies on to play the take here."
+                let kind =
+                    MediaClipFilename.isNRAW(name)
+                    ? "N-RAW" : MediaClipFilename.isR3D(name) ? "R3D" : nil
+                return kind.map {
+                    "\($0) master. This phone cannot play it; record with proxies on to play the take here."
                 }
-                return MediaClipFilename.isR3D(name)
-                    ? "R3D master. This phone cannot play it; record with proxies on to play the take here." : nil
             })
     }
     private func navigate(_ action: MonitorMediaGalleryNavigation) {
