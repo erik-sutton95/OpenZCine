@@ -228,7 +228,7 @@ extension NativeAppModel {
             else { return nil }
         }
         let snapshot = MonitorReadoutSnapshot(
-            title: kind == .format ? "Format" : "Codec",
+            title: kind == .format ? localized("Format") : localized("Codec"),
             options: kind == .format ? formatTokens : codecLabels,
             selection: kind == .format ? formatTokens[formatIndex] : codec.label)
         let identity = NikonCaptureQuickIdentity(
@@ -446,7 +446,7 @@ struct NikonMonitorShell: View {
         {
             format.append(
                 .init(
-                    id: .picker(photo ? .stillSize : .resolution), title: "Format",
+                    id: .picker(photo ? .stillSize : .resolution), title: localized("Format"),
                     value: photo
                         ? model.stillSizeAreaDisplay ?? "--"
                         : model.isDemoSession || model.videoSource == .relay
@@ -458,7 +458,7 @@ struct NikonMonitorShell: View {
         {
             format.append(
                 .init(
-                    id: .picker(photo ? .stillQuality : .codec), title: "Codec",
+                    id: .picker(photo ? .stillQuality : .codec), title: localized("Codec"),
                     value: photo
                         ? model.cameraPropertySnapshot.stillQualityCompactLabel ?? "--"
                         : model.isDemoSession || model.videoSource == .relay
@@ -475,16 +475,16 @@ struct NikonMonitorShell: View {
             let shots = flipped ? nil : model.cameraPropertySnapshot.shotsRemaining
             let spoken = shots.map(MonitorTextFormat.shotsRemainingAccessibilityLabel)
             storage = .init(
-                id: .storage, title: "Storage",
+                id: .storage, title: localized("Storage"),
                 value: flipped
                     ? model.liveMediaReadout
                     : shots.map(MonitorTextFormat.shotsRemainingCompactLabel) ?? "--",
                 section: .timecode, action: { model.photoPillShowsStorage.toggle() },
                 valueIcon: flipped ? nil : .image,
-                accessibilityLabel: flipped ? nil : spoken ?? "Shots remaining unknown")
+                accessibilityLabel: flipped ? nil : spoken ?? localized("Shots remaining unknown"))
         } else if model.chromeSectionMounts(.storage) {
             storage = .init(
-                id: .storage, title: "Storage", value: model.liveMediaReadout,
+                id: .storage, title: localized("Storage"), value: model.liveMediaReadout,
                 section: .storage, action: model.toggleMediaReadout)
         } else {
             storage = nil
@@ -494,7 +494,8 @@ struct NikonMonitorShell: View {
         let color: Readout? =
             !photo && model.chromeSectionMounts(.color)
             ? .init(
-                id: .color, title: "Color", value: model.movieToneReadout ?? "--", section: .color,
+                id: .color, title: localized("Color"), value: model.movieToneReadout ?? "--",
+                section: .color,
                 accessibilityIdentifier: "monitor.capture.color")
             : nil
         return .init(
@@ -504,7 +505,7 @@ struct NikonMonitorShell: View {
             signalBars: fps ? model.liveSignalBars : nil, fpsSection: .fps,
             portraitFormat: !photo && model.chromeSectionMounts(.format)
                 ? .init(
-                    id: .picker(.resolution), title: "Format",
+                    id: .picker(.resolution), title: localized("Format"),
                     value: model.isDemoSession || model.videoSource == .relay
                         ? model.cameraState.resolutionFrameRate : recordingLabel ?? "--",
                     section: .format) : nil,
@@ -526,7 +527,7 @@ struct NikonMonitorShell: View {
             chrome: picker.usesLadderSheet ? .sharedSheet : .content,
             title: picker.sharedCaptureSheet?.headerLabel
                 ?? (picker == .stabilization
-                    ? "VR / E-VR"
+                    ? localized("VR / E-VR")
                     : picker == .codec ? model.codecColorChoices.title : picker.valueLabel),
             subtitle: picker.sharedCaptureSheet?.subtitle ?? model.pickerSubtitle(for: picker))
     }
@@ -605,7 +606,7 @@ struct NikonMonitorShell: View {
         .init(
             stores: model.scopePanels.operatorStores,
             looks: .init(
-                scaleHelp: "The reported source selects its exposure curve.",
+                scaleHelp: localized("The reported source selects its exposure curve."),
                 rec709LookCurve: { _ in nil }),
             haptics: .init(isEnabled: { [weak model] in
                 model?.preferences.hapticsEnabled == true
@@ -939,8 +940,9 @@ private struct HDMISourcePill: View {
 enum NikonPhotoReleaseAccessibility {
     /// An open bulb or time exposure ends on the next release, so it is spoken as such.
     static func label(openShutter: Bool, capturing: Bool, timerRunning: Bool) -> String {
-        if openShutter { return "End exposure" }
-        return timerRunning ? "Timer running" : capturing ? "Capturing" : "Shutter"
+        if openShutter { return localized("End exposure") }
+        return timerRunning
+            ? localized("Timer running") : capturing ? localized("Capturing") : localized("Shutter")
     }
 
     /// The release is a button, as in the baseline.
@@ -1053,7 +1055,7 @@ struct SplitComparisonKey: View {
         // here carries this for the same reason.
         .minTapTarget()
         .accessibilityLabel("50/50 comparison")
-        .accessibilityValue(model.splitComparisonMuted ? "Hidden" : "Shown")
+        .accessibilityValue(model.splitComparisonMuted ? localized("Hidden") : localized("Shown"))
     }
 }
 
@@ -1068,17 +1070,20 @@ func nikonCameraStatusNotice(
         return nil
     case _ where internetHopActive:
         return MonitorOperatorPictureNotice(
-            title: "Reconnecting to camera…",
-            detail: "Returning from the internet hop and looking for the camera network.",
+            title: localized("Reconnecting to camera…"),
+            detail: localized(
+                "Returning from the internet hop and looking for the camera network."),
             progress: true)
     case .preparingLiveView:
         // The post-connect property read holds live view back (baseline and Android wording).
-        return MonitorOperatorPictureNotice(title: "Reading camera settings…", progress: true)
+        return MonitorOperatorPictureNotice(
+            title: localized("Reading camera settings…"), progress: true)
     case .pairing, .reconnecting:
         return MonitorOperatorPictureNotice(
-            title: "Connecting…", detail: "Searching for the camera and restoring live view.",
+            title: localized("Connecting…"),
+            detail: localized("Searching for the camera and restoring live view."),
             progress: true)
     case .disconnected, .scanning:
-        return MonitorOperatorPictureNotice(title: "No camera")
+        return MonitorOperatorPictureNotice(title: localized("No camera"))
     }
 }

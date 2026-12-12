@@ -1,0 +1,2162 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    " (%@ files)" : {
+
+    },
+    " This device is on the camera's own Wi-Fi. Leave that network and " : {
+
+    },
+    "%@ RED LUTs added" : {
+
+    },
+    "%@ active" : {
+
+    },
+    "%@ cached files could not be removed." : {
+
+    },
+    "%@ captures" : {
+
+    },
+    "%@ devices" : {
+
+    },
+    "%@ files" : {
+
+    },
+    "%@ is connected." : {
+
+    },
+    "%@ is read-only on this camera" : {
+
+    },
+    "%@ is running." : {
+
+    },
+    "%@ marks. Run pulls through them with each hold." : {
+
+    },
+    "%@ marks. Run pulls to mark 1; Next pulls to each after." : {
+
+    },
+    "%@ of %@ files · incl. RAW + copies" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@ files · incl. RAW + copies"
+          }
+        }
+      }
+    },
+    "%@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "%@ · nearby" : {
+
+    },
+    "%@, tap to show the whole picture" : {
+
+    },
+    "%@/%@ shape=%@ name=%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@/%2$@ shape=%3$@ name=%4$@"
+          }
+        }
+      }
+    },
+    "%@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$@"
+          }
+        }
+      }
+    },
+    "%@: The change did not reach the camera." : {
+
+    },
+    "%@: connect the camera's HDMI output to it and start." : {
+
+    },
+    "%@GB / %@GB free" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@GB / %2$@GB free"
+          }
+        }
+      }
+    },
+    "%@GB free" : {
+
+    },
+    "%@ms" : {
+
+    },
+    "%@s" : {
+
+    },
+    "%lld" : {
+
+    },
+    "-5 slow · +5 fast" : {
+
+    },
+    "1 RED LUT added" : {
+
+    },
+    "1 cached file could not be removed." : {
+
+    },
+    "1 capture" : {
+
+    },
+    "1 device" : {
+
+    },
+    "1 file" : {
+
+    },
+    "1 high · 7 low" : {
+
+    },
+    "50/50" : {
+
+    },
+    "50/50 comparison" : {
+
+    },
+    ": %@ shots." : {
+
+    },
+    "A device watching this feed is asking to drive the camera. Granting it does not move the camera link: this device keeps that and runs the other one's commands on its behalf, so you can take control back instantly." : {
+
+    },
+    "A focus stack is running." : {
+
+    },
+    "A set router or house Wi‑Fi" : {
+
+    },
+    "AF Mode" : {
+
+    },
+    "AF Speed" : {
+
+    },
+    "AF did not focus, still not captured." : {
+
+    },
+    "AF mode" : {
+
+    },
+    "AF mode · area · subject" : {
+
+    },
+    "AF-C and AF-F rack to the point at the camera's AF speed." : {
+
+    },
+    "ASK FOR CONTROL" : {
+
+    },
+    "AUDIO" : {
+
+    },
+    "Accessory setup failed." : {
+
+    },
+    "Accessory setup is unavailable." : {
+
+    },
+    "Add points, then tap the picture to place marks." : {
+
+    },
+    "Allow" : {
+
+    },
+    "Allow permissions" : {
+
+    },
+    "Allowed" : {
+
+    },
+    "Almost connected…" : {
+
+    },
+    "Always" : {
+
+    },
+    "An interval sequence is running." : {
+
+    },
+    "Angle" : {
+
+    },
+    "Angle / speed" : {
+
+    },
+    "Answers: %lld, cancels: %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Answers: %1$lld, cancels: %2$lld"
+          }
+        }
+      }
+    },
+    "Aperture" : {
+
+    },
+    "Applies the AF speed only while recording; standby focuses at normal speed." : {
+
+    },
+    "Area" : {
+
+    },
+    "Area · size" : {
+
+    },
+    "Atten" : {
+
+    },
+    "Audio" : {
+
+    },
+    "Auto" : {
+
+    },
+    "Auto Off" : {
+
+    },
+    "Auto On" : {
+
+    },
+    "Auto USB Connect" : {
+
+    },
+    "Auto off" : {
+
+    },
+    "Auto on" : {
+
+    },
+    "Auto · 1-20" : {
+
+    },
+    "Automatic picks the device's best 16:9 mode and runs the camera's own frame rate when the device offers it, so every camera frame arrives once without repeats or tearing. Choose a mode to override it; the choice is remembered for this device. A mode the camera's HDMI output cannot fill shows the device's own \"No Signal\" card or a slower picture." : {
+
+    },
+    "Available on this phone" : {
+
+    },
+    "Averages the live view against the frames either side of it to reduce sensor noise, which is worth having on a dim high-ISO set. It only removes grain that CHANGES between frames (the blocky structure of a compressed stream stays put), and it holds two frames back to see ahead, so the picture lags the camera slightly. The recording is never affected." : {
+
+    },
+    "Back" : {
+
+    },
+    "Back to scan" : {
+
+    },
+    "Before you connect" : {
+
+    },
+    "Best wireless quality" : {
+
+    },
+    "Bonjour sees every presence again — multicast filtering cleared" : {
+
+    },
+    "Broadcast this feed and manage its watchers." : {
+
+    },
+    "Broadcaster's Look" : {
+
+    },
+    "Built-in Timer" : {
+
+    },
+    "CACHING %@" : {
+
+    },
+    "CODEC" : {
+
+    },
+    "Cable Link" : {
+
+    },
+    "Cached" : {
+
+    },
+    "Camera %@" : {
+
+    },
+    "Camera + local cache" : {
+
+    },
+    "Camera AP" : {
+
+    },
+    "Camera IP (e.g. 192.168.1.246)" : {
+
+    },
+    "Camera Wi-Fi SSID" : {
+
+    },
+    "Camera Wi-Fi key" : {
+
+    },
+    "Camera address" : {
+
+    },
+    "Camera control is unavailable." : {
+
+    },
+    "Camera control speaks standard PTP over USB and PTP-IP over Wi-Fi; no vendor SDK is bundled or required." : {
+
+    },
+    "Camera focus shift" : {
+
+    },
+    "Camera in use" : {
+
+    },
+    "Camera interval timer" : {
+
+    },
+    "Camera magnifier" : {
+
+    },
+    "Camera unavailable" : {
+
+    },
+    "Camera viewfinder" : {
+
+    },
+    "Camera's Access Point" : {
+
+    },
+    "Cameras below were found directly" : {
+
+    },
+    "Cameras paired through the connection screen." : {
+
+    },
+    "Can't drive focus in MF. Set the camera to an AF focus mode to scrub focus from the app." : {
+
+    },
+    "Cancel" : {
+
+    },
+    "Cancel Stack" : {
+
+    },
+    "Cancel keeps the frames taken so far." : {
+
+    },
+    "Capture Device" : {
+
+    },
+    "Capture Format" : {
+
+    },
+    "Capture Frames" : {
+
+    },
+    "Capture Info" : {
+
+    },
+    "Capture device ready" : {
+
+    },
+    "Capturing" : {
+
+    },
+    "Change the recording format on the camera." : {
+
+    },
+    "Charcoal field-monitor chrome with gold accents, tuned for low reflection on set." : {
+
+    },
+    "Check Wi‑Fi" : {
+
+    },
+    "Check the cable" : {
+
+    },
+    "Checking whether this camera already knows your phone…" : {
+
+    },
+    "Child removed" : {
+
+    },
+    "Choose how to connect" : {
+
+    },
+    "Choose the edge color that stays readable over your typical scene." : {
+
+    },
+    "CineStop marks exposure relative to 18% gray. Video and IRE read the monitor signal. Limits paints shadow and highlight warnings. The camera supplies the source curve and clip calibration." : {
+
+    },
+    "Close" : {
+
+    },
+    "Close stabilization" : {
+
+    },
+    "Closes the scanner without joining" : {
+
+    },
+    "Codec" : {
+
+    },
+    "Color" : {
+
+    },
+    "Combines Nikon live-view stream size and compression grade into three operator-facing choices." : {
+
+    },
+    "Confirm the pairing request from %@, then tap Pair." : {
+
+    },
+    "Confirm the pairing request on the camera, then tap Pair." : {
+
+    },
+    "Connect" : {
+
+    },
+    "Connect my camera" : {
+
+    },
+    "Connect now" : {
+
+    },
+    "Connect the cable" : {
+
+    },
+    "Connect the cable, confirm the camera's prompt, and allow camera access on this device when asked." : {
+
+    },
+    "Connect the camera to rate this clip" : {
+
+    },
+    "Connect the capture device" : {
+
+    },
+    "Connect the capture device to this iPad, then the camera's HDMI output into it." : {
+
+    },
+    "Connect through Apple's Lightning to USB camera adapter. A USB-C to Lightning cable can't host the camera." : {
+
+    },
+    "Connect to this address" : {
+
+    },
+    "Connect when plugged in" : {
+
+    },
+    "Connected" : {
+
+    },
+    "Connecting…" : {
+
+    },
+    "Connection" : {
+
+    },
+    "Connection guides, camera controls, media workflows, and troubleshooting." : {
+
+    },
+    "Continue" : {
+
+    },
+    "Continue to RED's page" : {
+
+    },
+    "Copy the SSID and key exactly as they appear on the camera screen." : {
+
+    },
+    "Corrects an anamorphic squeeze on this monitor only. The recording and the scopes are never de-squeezed." : {
+
+    },
+    "Could not lock shutter control on camera." : {
+
+    },
+    "Could not open that clip." : {
+
+    },
+    "Could not unlock shutter control on camera." : {
+
+    },
+    "Couldn't Share Diagnostics" : {
+
+    },
+    "Couldn't drive focus just now. Try again (%@)." : {
+
+    },
+    "Couldn't identify the camera Wi‑Fi network." : {
+
+    },
+    "Couldn't open RED's archive (%@). Please try again." : {
+
+    },
+    "Couldn't reach the camera. %@ and try again." : {
+
+    },
+    "Create a local report with recent app events and Apple diagnostics. Review it before sharing." : {
+
+    },
+    "DRIVE" : {
+
+    },
+    "Debug: saves raw live-view frames to the app container, one a second, for the focus-peaking test corpus. Start it, dismiss this panel, then rack focus slowly end to end." : {
+
+    },
+    "Decrease %@" : {
+
+    },
+    "Decrease Kelvin by 10" : {
+
+    },
+    "Delete" : {
+
+    },
+    "Delete %@ (%@) from the camera card?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Delete %1$@ (%2$@) from the camera card?"
+          }
+        }
+      }
+    },
+    "Delete %@ from the camera card?" : {
+
+    },
+    "Delete clip from camera?" : {
+
+    },
+    "Demo cinema mode (press P for photo)." : {
+
+    },
+    "Demo photography mode (press P for cinema)." : {
+
+    },
+    "Demo session" : {
+
+    },
+    "Devices currently receiving this feed. They see the picture and every view-assist tool, and cannot change anything on the camera unless handed control." : {
+
+    },
+    "Direction" : {
+
+    },
+    "Director's iPad" : {
+
+    },
+    "Disconnected" : {
+
+    },
+    "Discovery is filtered" : {
+
+    },
+    "Download RED's official looks. You'll accept RED's terms." : {
+
+    },
+    "Download from RED" : {
+
+    },
+    "Drive" : {
+
+    },
+    "Drop Frame" : {
+
+    },
+    "Duration" : {
+
+    },
+    "EV" : {
+
+    },
+    "EXPORTED" : {
+
+    },
+    "Each frame uses the camera's shutter speed." : {
+
+    },
+    "Electronic VR" : {
+
+    },
+    "End exposure" : {
+
+    },
+    "Enter Wi‑Fi Details" : {
+
+    },
+    "Enter camera address" : {
+
+    },
+    "Enter manually" : {
+
+    },
+    "Enter the camera's IP address, or join its Wi‑Fi network first." : {
+
+    },
+    "Enter the complete SSID and an 8–63 character Wi-Fi key." : {
+
+    },
+    "Every tap focuses at once, like a half-press." : {
+
+    },
+    "Exposure compensation" : {
+
+    },
+    "Exposure program" : {
+
+    },
+    "FOCUS" : {
+
+    },
+    "FOCUS %@ was rejected by the camera (still %@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "FOCUS %1$@ was rejected by the camera (still %2$@)."
+          }
+        }
+      }
+    },
+    "FOCUS %@ was rejected by the camera." : {
+
+    },
+    "FOCUS is %@ (requested %@)." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "FOCUS is %1$@ (requested %2$@)."
+          }
+        }
+      }
+    },
+    "FOCUS set to %@." : {
+
+    },
+    "Failed" : {
+
+    },
+    "Feed Noise Reduction" : {
+
+    },
+    "Find and pair" : {
+
+    },
+    "Find and stream from your camera over Wi‑Fi." : {
+
+    },
+    "Find another device's broadcast in the camera list." : {
+
+    },
+    "Find on this network" : {
+
+    },
+    "Find them under the RED tab in the LUT picker." : {
+
+    },
+    "Float" : {
+
+    },
+    "Focus" : {
+
+    },
+    "Focus Point" : {
+
+    },
+    "Focus pull needs a connected camera." : {
+
+    },
+    "Focus pull runs on the phone connected to the camera." : {
+
+    },
+    "Focus stack" : {
+
+    },
+    "Following latest · " : {
+
+    },
+    "Follows the AF mode: AF-S focuses once, AF-C and AF-F chase the point." : {
+
+    },
+    "Follows the recording: %@" : {
+
+    },
+    "Format" : {
+
+    },
+    "Frame rate" : {
+
+    },
+    "Frames each timer release takes." : {
+
+    },
+    "Frames to take." : {
+
+    },
+    "Full camera control" : {
+
+    },
+    "GIVE BACK CONTROL" : {
+
+    },
+    "Get both on one network" : {
+
+    },
+    "Grid" : {
+
+    },
+    "Gyro: IBIS OFF" : {
+
+    },
+    "Gyro: IBIS restored" : {
+
+    },
+    "Gyro: stabilization change was not confirmed" : {
+
+    },
+    "HDMI" : {
+
+    },
+    "HDMI %@" : {
+
+    },
+    "HDMI Input" : {
+
+    },
+    "HDMI capture" : {
+
+    },
+    "HDMI capture streaming from %@." : {
+
+    },
+    "HDMI settings" : {
+
+    },
+    "HI-RES" : {
+
+    },
+    "HLG" : {
+
+    },
+    "Heavier battery use" : {
+
+    },
+    "Held By" : {
+
+    },
+    "Hi-Res Zoom" : {
+
+    },
+    "Hidden" : {
+
+    },
+    "Hide child" : {
+
+    },
+    "High Base" : {
+
+    },
+    "High base" : {
+
+    },
+    "High zebra warns when bright detail approaches clipping after the active log curve is compensated." : {
+
+    },
+    "Higher sensitivity catches finer edges but can get noisy on detailed scenes." : {
+
+    },
+    "Hold to drive the power zoom." : {
+
+    },
+    "Holding mark %@ of %@. Next skips the hold." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Holding mark %1$@ of %2$@. Next skips the hold."
+          }
+        }
+      }
+    },
+    "How far the lens moves between frames (1, 2, 4, 8, 16 or 32)." : {
+
+    },
+    "How long each frame stays open." : {
+
+    },
+    "How long the captured frame stays up after a release. ∞ keeps it until tapped. A held burst reviews its last frame once the run ends." : {
+
+    },
+    "IBIS" : {
+
+    },
+    "IPAD ONLY" : {
+
+    },
+    "IRE" : {
+
+    },
+    "IRIS" : {
+
+    },
+    "ISO" : {
+
+    },
+    "ISO base" : {
+
+    },
+    "ISO set to Auto." : {
+
+    },
+    "ISO set to Manual." : {
+
+    },
+    "Image" : {
+
+    },
+    "Image Quality" : {
+
+    },
+    "Image Size" : {
+
+    },
+    "Import a .cube file to add your own look." : {
+
+    },
+    "In use" : {
+
+    },
+    "Increase %@" : {
+
+    },
+    "Increase Kelvin by 10" : {
+
+    },
+    "Input" : {
+
+    },
+    "Interval" : {
+
+    },
+    "Interval sequence" : {
+
+    },
+    "Iris" : {
+
+    },
+    "JPEG · HEIF" : {
+
+    },
+    "JPG" : {
+
+    },
+    "Join" : {
+
+    },
+    "Join camera Wi-Fi" : {
+
+    },
+    "Join the camera Wi‑Fi network to continue." : {
+
+    },
+    "Join the camera's Wi-Fi" : {
+
+    },
+    "Joining the camera's Wi‑Fi needs Wi‑Fi turned on. Enable it in Control Center or Settings, then try again." : {
+
+    },
+    "Kelvin" : {
+
+    },
+    "Kelvin / preset / tint" : {
+
+    },
+    "LINE" : {
+
+    },
+    "LIVE" : {
+
+    },
+    "LOG reads the source signal. 709 reads the built-in Rec.709 monitor look, independently of the selected creative LUT." : {
+
+    },
+    "Landing mark %@ of %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Landing mark %1$@ of %2$@."
+          }
+        }
+      }
+    },
+    "Leave the camera's Wi‑Fi" : {
+
+    },
+    "Legacy chooser" : {
+
+    },
+    "Less freedom to move" : {
+
+    },
+    "Lightning" : {
+
+    },
+    "Listing… %@ found" : {
+
+    },
+    "Live" : {
+
+    },
+    "Live feed from another device" : {
+
+    },
+    "Load" : {
+
+    },
+    "Loading from camera…" : {
+
+    },
+    "Local Network" : {
+
+    },
+    "Lock controls" : {
+
+    },
+    "Look" : {
+
+    },
+    "Looking for %@ on this network. On the camera: Network menu → Connect to computer → pair with this network's profile." : {
+
+    },
+    "Lost contact with the camera. Try connecting again." : {
+
+    },
+    "Low Base" : {
+
+    },
+    "Low base" : {
+
+    },
+    "METER" : {
+
+    },
+    "MIC" : {
+
+    },
+    "MODE" : {
+
+    },
+    "Magnifies only the chroma trace; the graticule stays at unity. The vectorscope reads the camera signal through the built-in display tone map, whatever LUT is on." : {
+
+    },
+    "Make sure code %@ matches on %@, then tap Pair." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Make sure code %1$@ matches on %2$@, then tap Pair."
+          }
+        }
+      }
+    },
+    "Manual" : {
+
+    },
+    "Manual IP" : {
+
+    },
+    "Meter" : {
+
+    },
+    "Metering" : {
+
+    },
+    "Metering pattern" : {
+
+    },
+    "Midtone zebra marks the chosen monitoring level after curve compensation." : {
+
+    },
+    "Mode" : {
+
+    },
+    "Monitor" : {
+
+    },
+    "Most freedom" : {
+
+    },
+    "Most stable" : {
+
+    },
+    "NEAR" : {
+
+    },
+    "Needs an iPad" : {
+
+    },
+    "Nikon camera" : {
+
+    },
+    "No LUT (SDR/HLG)" : {
+
+    },
+    "No camera" : {
+
+    },
+    "No camera access" : {
+
+    },
+    "No camera commands are connected." : {
+
+    },
+    "No custom LUTs yet" : {
+
+    },
+    "No frame starts later than this after the first." : {
+
+    },
+    "No shared feeds on this network. Check that sharing is on and both devices can reach each other. Allow Local Network if asked." : {
+
+    },
+    "Not available on this camera" : {
+
+    },
+    "Not connected" : {
+
+    },
+    "Not now" : {
+
+    },
+    "Not shared (older OpenZCine)" : {
+
+    },
+    "Nothing to join from here. Get the camera onto the same network this device is on, and it will appear in the next step." : {
+
+    },
+    "OFF" : {
+
+    },
+    "OK" : {
+
+    },
+    "ON" : {
+
+    },
+    "Observe ON" : {
+
+    },
+    "Off" : {
+
+    },
+    "Offer movie choices" : {
+
+    },
+    "On" : {
+
+    },
+    "On camera" : {
+
+    },
+    "On iPhone" : {
+
+    },
+    "On mark %@ of %@. Next pulls on." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "On mark %1$@ of %2$@. Next pulls on."
+          }
+        }
+      }
+    },
+    "Open" : {
+
+    },
+    "Open %@" : {
+
+    },
+    "Open Support" : {
+
+    },
+    "Open stabilization" : {
+
+    },
+    "Open the camera list" : {
+
+    },
+    "OpenZCine" : {
+
+    },
+    "OpenZCine can't leave the camera Wi‑Fi from this surface. Reconnect from Your " : {
+
+    },
+    "OpenZCine couldn't leave the camera Wi‑Fi for an internet route." : {
+
+    },
+    "Opens a field for the IP shown on the camera's network screen" : {
+
+    },
+    "Opens fields for the camera network name and key" : {
+
+    },
+    "Origin" : {
+
+    },
+    "Overlay the AF box the shot focused with on the review." : {
+
+    },
+    "PROFILE" : {
+
+    },
+    "PTP / PTP-IP" : {
+
+    },
+    "PUNCH %@" : {
+
+    },
+    "Pair" : {
+
+    },
+    "Pair with camera?" : {
+
+    },
+    "Pairing" : {
+
+    },
+    "Pairing accepted. Finishing setup…" : {
+
+    },
+    "Pairing cancelled." : {
+
+    },
+    "Pairing complete. Tap “Confirm” on the camera, and we'll reconnect automatically." : {
+
+    },
+    "Pairing saved. If the camera shows a prompt, tap Continue, and we'll reconnect automatically." : {
+
+    },
+    "Pairing with the camera…" : {
+
+    },
+    "Pairing with your camera…" : {
+
+    },
+    "Panel closed" : {
+
+    },
+    "Passcode" : {
+
+    },
+    "Pause" : {
+
+    },
+    "Phone Hotspot" : {
+
+    },
+    "Phone's Hotspot" : {
+
+    },
+    "Pick one to load it." : {
+
+    },
+    "Picture" : {
+
+    },
+    "Picture Controls apply only to SDR recording." : {
+
+    },
+    "Picture Profile" : {
+
+    },
+    "Picture Source" : {
+
+    },
+    "Picture control" : {
+
+    },
+    "Picture only, full quality" : {
+
+    },
+    "Picture only, unsupported here" : {
+
+    },
+    "Please try again." : {
+
+    },
+    "Plug in the cable, allow camera access, then find your camera." : {
+
+    },
+    "Plug the camera into this device with a USB-C cable." : {
+
+    },
+    "Point your phone at the camera's Connection wizard screen showing the SSID and key." : {
+
+    },
+    "Point your phone at the camera's SSID & key screen to join it, no typing." : {
+
+    },
+    "Poor" : {
+
+    },
+    "Power zoom speed %lld" : {
+
+    },
+    "Prepare the camera and capture device" : {
+
+    },
+    "Prepare your camera" : {
+
+    },
+    "Preparing" : {
+
+    },
+    "Preparing image…" : {
+
+    },
+    "Preparing…" : {
+
+    },
+    "Preset" : {
+
+    },
+    "Presets" : {
+
+    },
+    "Privacy Policy" : {
+
+    },
+    "Profile" : {
+
+    },
+    "Pulling to mark %@ of %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Pulling to mark %1$@ of %2$@."
+          }
+        }
+      }
+    },
+    "Pulls focus between up to six AF points you place on the picture. Replaces the " : {
+
+    },
+    "Put both on the same network, then find the camera." : {
+
+    },
+    "Putting AF-S back." : {
+
+    },
+    "QUAL" : {
+
+    },
+    "QUALITY" : {
+
+    },
+    "Quality Bias" : {
+
+    },
+    "Queued %@ %@ for the next live-view safe point." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Queued %1$@ %2$@ for the next live-view safe point."
+          }
+        }
+      }
+    },
+    "Queued %@ %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Queued %1$@ %2$@."
+          }
+        }
+      }
+    },
+    "Queued AUDIO %@ for the next live-view safe point." : {
+
+    },
+    "Queued AUDIO %@." : {
+
+    },
+    "Queued Color %@ for the next live-view safe point." : {
+
+    },
+    "Queued Color %@." : {
+
+    },
+    "Queued FOCUS %@ for the next live-view safe point." : {
+
+    },
+    "Queued FOCUS %@." : {
+
+    },
+    "Queued Image Size %@ for the next live-view safe point." : {
+
+    },
+    "Queued Image Size %@." : {
+
+    },
+    "Queued RAW recording %@ for the next live-view safe point." : {
+
+    },
+    "Queued RAW recording %@." : {
+
+    },
+    "Queued timecode %@ for the next live-view safe point." : {
+
+    },
+    "Queued timecode %@." : {
+
+    },
+    "R3D" : {
+
+    },
+    "RAW" : {
+
+    },
+    "RAW · JPEG/HEIF" : {
+
+    },
+    "RAW+J" : {
+
+    },
+    "READY" : {
+
+    },
+    "REC only" : {
+
+    },
+    "REC2020" : {
+
+    },
+    "REC709" : {
+
+    },
+    "RED %@" : {
+
+    },
+    "RED IPP2 LUTs" : {
+
+    },
+    "RED's download was not a readable zip archive. Please try again." : {
+
+    },
+    "RESOLUTION" : {
+
+    },
+    "REVOKE CONTROL" : {
+
+    },
+    "RGB" : {
+
+    },
+    "Rack in %@…" : {
+
+    },
+    "Raise trace intensity for the separated channel lanes." : {
+
+    },
+    "Raise trace intensity when the chroma plot is hard to read." : {
+
+    },
+    "Raise trace intensity when the preview is dark or low contrast." : {
+
+    },
+    "Rating not saved: camera refused (%@)." : {
+
+    },
+    "Rating not saved: the camera didn't respond." : {
+
+    },
+    "Read the OpenZCine terms of use." : {
+
+    },
+    "Reading camera settings…" : {
+
+    },
+    "Rec TC" : {
+
+    },
+    "Rec TC · run · drop frame · origin" : {
+
+    },
+    "Reconnecting" : {
+
+    },
+    "Reconnecting to camera…" : {
+
+    },
+    "Reconnecting to the camera…" : {
+
+    },
+    "Reconnecting to your saved camera over USB-C…" : {
+
+    },
+    "Reconnecting to your saved camera…" : {
+
+    },
+    "Recording codec" : {
+
+    },
+    "Relay" : {
+
+    },
+    "Release mode" : {
+
+    },
+    "Removes cached clip files, thumbnails, and camera indexes for every camera. The on-device library is left intact. Connected, the gallery reloads from the camera; favorites of remote-only shots are rebuilt only if those shots are still on the card." : {
+
+    },
+    "Removes the feed incident and session reports stored on this phone." : {
+
+    },
+    "Report" : {
+
+    },
+    "Report a Problem" : {
+
+    },
+    "Request" : {
+
+    },
+    "Request a Feature" : {
+
+    },
+    "Requested" : {
+
+    },
+    "Required to reach your camera over Wi‑Fi. Allow it to continue." : {
+
+    },
+    "Reset" : {
+
+    },
+    "Reset TC" : {
+
+    },
+    "Resolution Framerate" : {
+
+    },
+    "Restart" : {
+
+    },
+    "Resume" : {
+
+    },
+    "Retire source" : {
+
+    },
+    "Returning from the internet hop and looking for the camera network." : {
+
+    },
+    "Review Duration" : {
+
+    },
+    "Run" : {
+
+    },
+    "Run %@: %@/%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Run %1$@: %2$@/%3$@"
+          }
+        }
+      }
+    },
+    "Run %@: saved %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Run %1$@: saved %2$@"
+          }
+        }
+      }
+    },
+    "Running on the camera. Stop keeps the frames taken so far." : {
+
+    },
+    "Runs the camera's own focus shift with its menu settings" : {
+
+    },
+    "Runs until you stop it." : {
+
+    },
+    "Runs, or resumes, the camera's own interval timer with its menu settings" : {
+
+    },
+    "SHUTTER" : {
+
+    },
+    "SIMULATED" : {
+
+    },
+    "SIMULATED decision" : {
+
+    },
+    "SIMULATED independent stabilization" : {
+
+    },
+    "SIMULATED live view did not start." : {
+
+    },
+    "SIMULATED other phone" : {
+
+    },
+    "SIZE" : {
+
+    },
+    "SLOT %@" : {
+
+    },
+    "SPD" : {
+
+    },
+    "STAB" : {
+
+    },
+    "STARTING" : {
+
+    },
+    "Save keeps these settings under their own name." : {
+
+    },
+    "Scan SSID & key" : {
+
+    },
+    "Scan Wi‑Fi Details" : {
+
+    },
+    "Scanned from the camera screen. Edit it if it misread." : {
+
+    },
+    "Scanning" : {
+
+    },
+    "Scanning…" : {
+
+    },
+    "Searching for cameras on your Wi‑Fi…" : {
+
+    },
+    "Searching for the camera and restoring live view." : {
+
+    },
+    "Searching nearby networks for your camera…" : {
+
+    },
+    "Searching this network for your camera…" : {
+
+    },
+    "Sens" : {
+
+    },
+    "Sensitivity" : {
+
+    },
+    "Sensitivity · dual base" : {
+
+    },
+    "Sensitivity · input · wind · attenuator" : {
+
+    },
+    "Set the Picture Control in the camera's video menu." : {
+
+    },
+    "Set up the network" : {
+
+    },
+    "Sets the count back to 00:00:00:00." : {
+
+    },
+    "Setting up your camera for the first time…" : {
+
+    },
+    "Setting up your camera over USB-C for the first time…" : {
+
+    },
+    "Settings" : {
+
+    },
+    "Setup unavailable" : {
+
+    },
+    "Share diagnostics" : {
+
+    },
+    "Short confirmation pulses for critical switches and setting changes." : {
+
+    },
+    "Shots" : {
+
+    },
+    "Shots remaining unknown" : {
+
+    },
+    "Show a compact color key over live view while False Color is active." : {
+
+    },
+    "Show decision" : {
+
+    },
+    "Show parent decision" : {
+
+    },
+    "Show small RGB edge blocks for crushed and clipped channels." : {
+
+    },
+    "Show the shot's ISO, shutter, iris, and quality under the review." : {
+
+    },
+    "Shown" : {
+
+    },
+    "Shows a manual focus dial beside the picture." : {
+
+    },
+    "Shows the camera's exposure reading in the monitor. The recording is unchanged." : {
+
+    },
+    "Shows the picture in black and white while peaking is on, so the edges stand out. Your LUT stays selected." : {
+
+    },
+    "Shutter" : {
+
+    },
+    "Shutter control locked on camera." : {
+
+    },
+    "Shutter control unlocked on camera." : {
+
+    },
+    "Shutter mode" : {
+
+    },
+    "Sign in once here and the share sheet's Frame.io option unlocks everywhere. On the camera's Wi‑Fi, signing in hops to home Wi‑Fi or cellular, signs in, then reconnects the camera. Logging out removes the stored sign-in and remembered project." : {
+
+    },
+    "Simplest, nothing to set up" : {
+
+    },
+    "Single" : {
+
+    },
+    "Six steps each way, of 0.5 (A-B) and 0.25 (G-M), like the camera body." : {
+
+    },
+    "Size" : {
+
+    },
+    "Slot %@" : {
+
+    },
+    "Source Code" : {
+
+    },
+    "Speed" : {
+
+    },
+    "Stabilization" : {
+
+    },
+    "Stable" : {
+
+    },
+    "Stack" : {
+
+    },
+    "Stacking %@" : {
+
+    },
+    "Start" : {
+
+    },
+    "Start Stack" : {
+
+    },
+    "Start an idea in the project’s feature-request discussion category." : {
+
+    },
+    "Start delay" : {
+
+    },
+    "Starting the session…" : {
+
+    },
+    "Starting…" : {
+
+    },
+    "Steers the selected stream preset toward smaller frames or more image detail." : {
+
+    },
+    "Still capture failed (0x%@)." : {
+
+    },
+    "Still capture failed: %@" : {
+
+    },
+    "Still capture status failed: %@" : {
+
+    },
+    "Still looking for your camera. Turn on Connect to PC and stay on the same Wi‑Fi." : {
+
+    },
+    "Still searching your network for cameras…" : {
+
+    },
+    "Stop" : {
+
+    },
+    "Stop keeps the frames taken so far." : {
+
+    },
+    "Stops of crush/clip tolerance before a channel indicator glows. Shared with histogram traffic lights." : {
+
+    },
+    "Stops of crush/clip tolerance before a traffic light glows. Shared with the goal-post meter." : {
+
+    },
+    "Storage" : {
+
+    },
+    "Stream Preset" : {
+
+    },
+    "Subject" : {
+
+    },
+    "Support" : {
+
+    },
+    "Switch between native 0-255 encoded codes and a 0-100 monitoring IRE scale." : {
+
+    },
+    "Switch card slots while the camera is not recording." : {
+
+    },
+    "Switching networks" : {
+
+    },
+    "Switching networks…" : {
+
+    },
+    "Switching to AF-F for the pull." : {
+
+    },
+    "T" : {
+
+    },
+    "TC" : {
+
+    },
+    "Take the camera back. This device holds the link, so it never has to ask." : {
+
+    },
+    "Takes %@ frames, moving the lens %@ between" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Takes %1$@ frames, moving the lens %2$@ between"
+          }
+        }
+      }
+    },
+    "Taking control of the camera…" : {
+
+    },
+    "Tap focus" : {
+
+    },
+    "Tap the palette button to show or hide the centre crosshair." : {
+
+    },
+    "Terms of Use" : {
+
+    },
+    "That device is running a different version of OpenZCine. Update both to connect." : {
+
+    },
+    "That passcode wasn't accepted. Check it with the broadcasting device." : {
+
+    },
+    "The USB link got stuck. Unplug the cable, plug it back in, and try again." : {
+
+    },
+    "The app sets Bulb (M) and holds each frame open." : {
+
+    },
+    "The app sets Time (M) and holds each frame open." : {
+
+    },
+    "The attached USB capture device, the format it is sending, and what the signal claims to be (primaries/transfer/matrix). If the picture shows the device's own \"No Signal\" card while this still reads a healthy rate, the camera's HDMI output resolution is one the device cannot lock onto. 4K is the usual culprit, and 1080p is the safe choice. Set the camera to a clean output too, or its overlays arrive as part of the picture. And if the image looks flat or green-tinted next to the camera's own live view, the camera is sending its recording gamma (N-Log/HLG) over HDMI. Apply your monitoring LUT, or set the camera's HDMI output to SDR." : {
+
+    },
+    "The broadcaster" : {
+
+    },
+    "The camera did not confirm the still release." : {
+
+    },
+    "The camera didn't accept the connection. Check Connect to PC and try again." : {
+
+    },
+    "The camera didn't answer in time. Check it is on and on this network, then try again." : {
+
+    },
+    "The camera didn't respond in time. %@ and try again." : {
+
+    },
+    "The camera ended the connection. Try again." : {
+
+    },
+    "The camera has not said which card it records to." : {
+
+    },
+    "The camera now shows its Wi‑Fi SSID and key. Scan that screen with your phone and OpenZCine joins the camera's network for you, no typing." : {
+
+    },
+    "The camera records video to this card." : {
+
+    },
+    "The camera's own focus shift is running." : {
+
+    },
+    "The camera's own interval timer is running." : {
+
+    },
+    "The current connection state reported by this device." : {
+
+    },
+    "The drum is the gap from the end of one frame to the next." : {
+
+    },
+    "The drum is the time from the start of one frame to the next." : {
+
+    },
+    "The monitor shows the frames taken." : {
+
+    },
+    "The monitor shows the time to the next frame." : {
+
+    },
+    "The monitoring look the broadcasting device has on right now, as it shares it." : {
+
+    },
+    "The noise filter turned itself off after the camera sent something it could not take. Reconnecting the camera gives it another go." : {
+
+    },
+    "The reported source selects its exposure curve." : {
+
+    },
+    "This device" : {
+
+    },
+    "This device is on %@'s own Wi-Fi, so there is no network setup to add yet. Join the network you want this setup to use. We keep looking, and the camera appears once you are both on it." : {
+
+    },
+    "This device is on the camera's own Wi‑Fi, which doesn't pass traffic between devices, so the broadcast can't reach it here. Switch to your regular Wi‑Fi, then join." : {
+
+    },
+    "This device is watching another device's broadcast. Sharing is done from the broadcasting device. Re-sharing a received feed would stack a second encode and a second hop of delay on everyone downstream." : {
+
+    },
+    "This network blocks device discovery (multicast/mDNS is filtered), so devices can be unstable or missing here. OpenZCine is reaching them directly instead. For reliable discovery, disable multicast filtering and multicast minimum-rate limits on the router." : {
+
+    },
+    "This saved setup is no longer available." : {
+
+    },
+    "Timecode" : {
+
+    },
+    "Timecode origin set to %@." : {
+
+    },
+    "Timecode reset to 00:00:00:00." : {
+
+    },
+    "Timed out waiting for the camera Wi‑Fi network. Try again." : {
+
+    },
+    "Timer running" : {
+
+    },
+    "Tint" : {
+
+    },
+    "Tone" : {
+
+    },
+    "Tracking" : {
+
+    },
+    "Transport is selected on the connection screen; USB-C and Wi-Fi are exclusive for the current session." : {
+
+    },
+    "Travel camera" : {
+
+    },
+    "Try again" : {
+
+    },
+    "Turn on your hotspot" : {
+
+    },
+    "Turns the monitor red for eyes adapted to the dark." : {
+
+    },
+    "Turns the monitoring image upright when the camera is held on its side or upside down. Off keeps the picture in the camera's native orientation. Display only. The recording is never affected." : {
+
+    },
+    "U Mode" : {
+
+    },
+    "Unavailable in AF-F. The camera refocuses continuously in this mode." : {
+
+    },
+    "Units" : {
+
+    },
+    "Unlock controls" : {
+
+    },
+    "Uploading to Frame.io" : {
+
+    },
+    "Use HDMI capture" : {
+
+    },
+    "Use These Details" : {
+
+    },
+    "Use minus 10 and plus 10 beside the selected value to fine-adjust" : {
+
+    },
+    "VR" : {
+
+    },
+    "VR / E-VR" : {
+
+    },
+    "VR / e-VR" : {
+
+    },
+    "VR · electronic VR" : {
+
+    },
+    "View the OpenZCine project and contribute on GitHub." : {
+
+    },
+    "W" : {
+
+    },
+    "WAITING" : {
+
+    },
+    "WB" : {
+
+    },
+    "Wait before the first frame." : {
+
+    },
+    "Wait for camera" : {
+
+    },
+    "Wait for the camera" : {
+
+    },
+    "Waiting" : {
+
+    },
+    "Waiting for an internet connection before opening %@." : {
+
+    },
+    "Waiting for the capture device" : {
+
+    },
+    "Waiting to open %@" : {
+
+    },
+    "Watch" : {
+
+    },
+    "Watch this device's feed" : {
+
+    },
+    "Watching" : {
+
+    },
+    "Watching %@." : {
+
+    },
+    "Watching another device?" : {
+
+    },
+    "We downloaded RED's file but couldn't read any LUTs from it." : {
+
+    },
+    "We downloaded RED's file but it didn't contain any .cube LUTs." : {
+
+    },
+    "We found %lld LUT(s) in RED's archive, but none could be validated. Try again, or reinstall if the shared engine is unavailable." : {
+
+    },
+    "We'll open RED's real download page. Accept their terms there, then start the download, " : {
+
+    },
+    "What this device grades the shared picture with. Follow Host shows the broadcaster's monitoring LUT as it changes, or no LUT when the broadcaster has it off. Off shows the ungraded picture. This Device uses this device's own LUT tool and look. A broadcaster on an older OpenZCine cannot share its look, so Follow Host falls back to this device's own LUT there." : {
+
+    },
+    "When the sequence ends by itself." : {
+
+    },
+    "Where the monitor's image comes from. HDMI shows the camera's clean output through a USB capture device (full rate, no live-view compression) while exposure, focus, record and the media browser keep working over the camera link. The AF boxes, the camera's audio meter and its timecode travel inside the live-view stream, so they leave with it." : {
+
+    },
+    "Which attached capture device feeds the picture. Automatic uses the first one attached. A chosen device that is unplugged stays chosen, and the picture waits for it." : {
+
+    },
+    "Which device the camera is currently taking commands from." : {
+
+    },
+    "Which way the lens walks from where it is focused now." : {
+
+    },
+    "White Bal" : {
+
+    },
+    "White Balance" : {
+
+    },
+    "Wind" : {
+
+    },
+    "Wireless" : {
+
+    },
+    "Wi‑Fi is off" : {
+
+    },
+    "Your cameras" : {
+
+    },
+    "Zoom in" : {
+
+    },
+    "Zoom out" : {
+
+    },
+    "assist-%@" : {
+
+    },
+    "e-VR OFF" : {
+
+    },
+    "e-VR ON" : {
+
+    },
+    "e-VR is unavailable in RAW codecs" : {
+
+    },
+    "focus reset: complete — header still shows tracking " : {
+
+    },
+    "focus reset: complete — tracking cleared on header " : {
+
+    },
+    "header=nil" : {
+
+    },
+    "iPad only" : {
+
+    },
+    "iPhone hotspot is active. Waiting for your camera to appear…" : {
+
+    },
+    "on this network" : {
+
+    },
+    "only while recording" : {
+
+    },
+    "picker-%@" : {
+
+    },
+    "portrait." : {
+
+    },
+    "presence answers where Bonjour is blind — multicast filtering detected" : {
+
+    },
+    "restored %@" : {
+
+    },
+    "session:" : {
+
+    },
+    "settings unchanged" : {
+
+    },
+    "the camera" : {
+
+    },
+    "this photo" : {
+
+    },
+    "trackingAF=%@, latched=%@, " : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "trackingAF=%1$@, latched=%2$@, "
+          }
+        }
+      }
+    },
+    "your camera" : {
+
+    },
+    "∞" : {
+
+    }
+  },
+  "version" : "1.0"
+}

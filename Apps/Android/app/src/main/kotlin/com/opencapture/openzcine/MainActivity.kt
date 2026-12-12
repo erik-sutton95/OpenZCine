@@ -1,9 +1,12 @@
 package com.opencapture.openzcine
 
+import androidx.compose.ui.res.stringResource
 import com.opencapture.opencine.appkitnative.MonitorReferenceStore
 
 import com.opencapture.opencine.platform.WifiLowLatencyLock
 import com.opencapture.opencine.appkit.retainedMonitorRoot
+import android.content.Context
+import com.opencapture.opencine.appkit.AppLanguageStore
 import com.opencapture.opencine.appkit.MonitorActivityLaunch
 import com.opencapture.opencine.appkit.rememberMonitorLaunchSplash
 import com.opencapture.opencine.appkit.MonitorKeepScreenAwake
@@ -28,7 +31,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -218,6 +220,11 @@ class MainActivity : ComponentActivity() {
 
     /** Holds the solid system SplashScreen until the first Compose frame; the root brands from then on. */
     private val launch = MonitorActivityLaunch()
+
+    /** S13-001: before Android 13 the in-app language applies here; from 13 the system applies it. */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguageStore.wrap(newBase))
+    }
 
     /** The session and its owners, kept across recreation (an undeclared configuration change). */
     internal lateinit var root: AppRoot
@@ -1764,8 +1771,8 @@ class MainActivity : ComponentActivity() {
                             host = watcherBrowseHost,
                             modifier = Modifier.fillMaxSize().background(MonitorPalette.background)
                                 .windowInsetsPadding(WindowInsets.safeDrawing),
-                            networkInstructions = "Join the same regular Wi-Fi as the sharing device. Leave the camera's own Wi-Fi before watching; it may block traffic between devices.",
-                            emptyMessage = "No shared feeds on this network. Check that sharing is on and both devices can reach each other. Allow Local Network if asked.",
+                            networkInstructions = stringResource(R.string.ui_join_the_same_regular_wi_fi),
+                            emptyMessage = stringResource(R.string.ui_no_shared_feeds_on_this_network),
                         )
                     }
                     LaunchedEffect(nikonPort, multiview == null) { nikonPort.multiviewOpen = multiview != null }

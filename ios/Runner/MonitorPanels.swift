@@ -157,24 +157,25 @@ extension NativeAppModel {
         }
         return [
             MonitorCommandSection(
-                title: "Image",
+                title: localized("Image"),
                 cells: [
-                    NikonCommandTile(title: "Tone", value: commandToneLabel),
+                    NikonCommandTile(title: localized("Tone"), value: commandToneLabel),
                     // The video Picture Control (0xD237), custom slots by their stored names.
                     NikonCommandTile(
-                        title: "Picture Profile", value: commandPictureProfileLabel ?? "\u{2014}",
+                        title: localized("Picture Profile"),
+                        value: commandPictureProfileLabel ?? "\u{2014}",
                         unavailableReason: commandPictureProfileReason,
                         muted: commandPictureProfileLabel == nil),
                 ]),
             MonitorCommandSection(
-                title: "Focus",
+                title: localized("Focus"),
                 cells: [
                     focus("Mode", shownCameraValue("FOCUS") ?? "\u{2014}", 0),
                     focus("Area", focusArea, 1),
                     focus("Subject", focusSubject, 2),
                 ]),
             MonitorCommandSection(
-                title: "Audio",
+                title: localized("Audio"),
                 cells: [
                     audio(
                         "Sens", commandMicrophoneSensLabel, 0,
@@ -192,8 +193,8 @@ extension NativeAppModel {
             // overlay toggle. Assist, DISP and Guides have no camera connection point, so none.
             // Then one cell per card: its free space, the video card marked.
             MonitorCommandSection(
-                title: "Monitor",
-                cells: [NikonCommandTile(title: "Grid", value: commandGridLabel)]
+                title: localized("Monitor"),
+                cells: [NikonCommandTile(title: localized("Grid"), value: commandGridLabel)]
                     + commandCardSlotTiles),
         ] + commandTimecodeSections
     }
@@ -212,7 +213,7 @@ extension NativeAppModel {
         }
         return [
             MonitorCommandSection(
-                title: "Timecode",
+                title: localized("Timecode"),
                 cells: [
                     tile("Rec TC", timecode.recording, 0),
                     tile("Run", timecode.countUp, 1),
@@ -239,10 +240,10 @@ extension NativeAppModel {
             return NikonCommandTile(
                 title: title, value: entry.free,
                 unavailableReason: entry.isActive
-                    ? "The camera records video to this card."
+                    ? localized("The camera records video to this card.")
                     : isRecording
-                        ? "Switch card slots while the camera is not recording."
-                        : "The camera has not said which card it records to.",
+                        ? localized("Switch card slots while the camera is not recording.")
+                        : localized("The camera has not said which card it records to."),
                 amber: entry.isActive)
         }
     }
@@ -257,14 +258,14 @@ extension NativeAppModel {
 
     static func commandTitle(_ kind: CommandTileKind) -> String {
         switch kind {
-        case .mode: "Mode"
-        case .iso: "ISO"
-        case .shutter: "Shutter"
-        case .iris: "Iris"
-        case .whiteBalance: "White Bal"
-        case .resolutionFramerate: "Resolution Framerate"
-        case .codec: "Codec"
-        case .ibis: "VR / e-VR"
+        case .mode: localized("Mode")
+        case .iso: localized("ISO")
+        case .shutter: localized("Shutter")
+        case .iris: localized("Iris")
+        case .whiteBalance: localized("White Bal")
+        case .resolutionFramerate: localized("Resolution Framerate")
+        case .codec: localized("Codec")
+        case .ibis: localized("VR / e-VR")
         }
     }
 
@@ -297,15 +298,15 @@ extension NativeAppModel {
     /// Grid title for a photography strip label (the video tiles' casing).
     private static func commandStillsTitle(_ label: String) -> String {
         switch label {
-        case "MODE": "Mode"
-        case "ISO": "ISO"
-        case "SHUTTER": "Shutter"
-        case "IRIS": "Iris"
-        case "DRIVE": "Drive"
-        case "FOCUS": "Focus"
-        case "WB": "White Bal"
-        case "METER": "Meter"
-        case "PROFILE": "Profile"
+        case "MODE": localized("Mode")
+        case "ISO": localized("ISO")
+        case "SHUTTER": localized("Shutter")
+        case "IRIS": localized("Iris")
+        case "DRIVE": localized("Drive")
+        case "FOCUS": localized("Focus")
+        case "WB": localized("White Bal")
+        case "METER": localized("Meter")
+        case "PROFILE": localized("Profile")
         default: label
         }
     }
@@ -379,14 +380,15 @@ enum NikonStabilizationSettings {
                     codecReason =
                         MonitorTextFormat.isRawCodec(
                             PTPCameraPropertyDecoders.fileType(actualCodec.raw))
-                        ? "e-VR is unavailable in RAW codecs" : nil
+                        ? localized("e-VR is unavailable in RAW codecs") : nil
                 } else {
                     codecReason = "e-VR is unavailable until the camera codec is known"
                 }
             } else {
                 codecReason = nil
             }
-            let reason = readOnly ? "\(row.title) is read-only on this camera" : codecReason
+            let reason =
+                readOnly ? localized("\(row.title) is read-only on this camera") : codecReason
             return IndependentSettingRow(
                 id: row.id, title: row.title, options: row.options, current: row.current,
                 request: reason == nil && !row.options.isEmpty ? row.id : nil,
@@ -401,12 +403,12 @@ enum NikonStabilizationSettings {
         let raw = MonitorTextFormat.isRawCodec(codec)
         return [
             .init(
-                id: .movieVR, title: "VR", options: vrOptions ?? ["OFF", "ON", "SPORT"],
+                id: .movieVR, title: localized("VR"), options: vrOptions ?? ["OFF", "ON", "SPORT"],
                 current: currentVR, request: .movieVR, unavailableReason: nil),
             .init(
                 id: .electronicVR, title: "e-VR", options: ["OFF", "ON"], current: currentEVR,
                 request: raw ? nil : .electronicVR,
-                unavailableReason: raw ? "e-VR is unavailable in RAW codecs" : nil),
+                unavailableReason: raw ? localized("e-VR is unavailable in RAW codecs") : nil),
         ]
     }
 }
@@ -462,14 +464,15 @@ struct DrumSideAdjust {
     var onPlus: () -> Void
     var minusTitle: String = "−10"
     var plusTitle: String = "+10"
-    var minusAccessibilityLabel: String = "Decrease Kelvin by 10"
-    var plusAccessibilityLabel: String = "Increase Kelvin by 10"
+    var minusAccessibilityLabel: String = localized("Decrease Kelvin by 10")
+    var plusAccessibilityLabel: String = localized("Increase Kelvin by 10")
     /// Filled treatment for a side that IS the current camera value (the active bit depth).
     /// Kelvin's steps are relative nudges, so neither side is ever "selected" there.
     var minusSelected: Bool = false
     var plusSelected: Bool = false
     /// Accessibility hint for the drum carrying the pair.
-    var hint: String = "Use minus 10 and plus 10 beside the selected value to fine-adjust"
+    var hint: String = localized(
+        "Use minus 10 and plus 10 beside the selected value to fine-adjust")
 }
 
 /// The photo Quality picker: two side-by-side drums — RAW on/off and the JPEG/HEIF tier —
@@ -542,18 +545,20 @@ struct QualityPickerPanel: View {
     private var contents: some View {
         VStack(alignment: .leading, spacing: 14) {
             if !embedded {
-                PickerHeader(label: "QUALITY", subtitle: CameraPicker.stillQuality.subtitle) {
+                PickerHeader(
+                    label: localized("QUALITY"), subtitle: CameraPicker.stillQuality.subtitle
+                ) {
                     model.dismissActivePanel()
                 }
             }
             HStack(alignment: .top, spacing: 16) {
-                column(caption: "RAW") {
+                column(caption: localized("RAW")) {
                     MonitorValueDrum(
                         options: Self.rawOptions, selection: $rawSelection,
                         haptics: model.preferences.hapticsEnabled)
                     nefRows
                 }
-                column(caption: "JPEG · HEIF") {
+                column(caption: localized("JPEG · HEIF")) {
                     MonitorValueDrum(
                         options: Self.tierOptions, selection: $tierSelection,
                         haptics: model.preferences.hapticsEnabled)
@@ -636,7 +641,7 @@ struct QualityPickerPanel: View {
         {
             config = decoded
         }
-        rawSelection = config.rawEnabled ? "On" : "Off"
+        rawSelection = config.rawEnabled ? localized("On") : localized("Off")
         tierSelection = config.tier.rawValue
         lastApplied = config.compressionLabel ?? ""
     }
@@ -720,10 +725,15 @@ struct DrumSideAdjustButton: View {
             optionalReference: falseColorReference,
             title: { $0.referenceScaleLabel },
             scaleHelp:
-                "CineStop marks exposure relative to 18% gray. Video and IRE read the monitor signal. Limits paints shadow and highlight warnings. The camera supplies the source curve and clip calibration.",
+                localized(
+                    "CineStop marks exposure relative to 18% gray. Video and IRE read the monitor signal. Limits paints shadow and highlight warnings. The camera supplies the source curve and clip calibration."
+                ),
             readHelp:
-                "LOG reads the source signal. 709 reads the built-in Rec.709 monitor look, independently of the selected creative LUT.",
-            referenceHelp: "Show a compact color key over live view while False Color is active.",
+                localized(
+                    "LOG reads the source signal. 709 reads the built-in Rec.709 monitor look, independently of the selected creative LUT."
+                ),
+            referenceHelp: localized(
+                "Show a compact color key over live view while False Color is active."),
             compact: compact, selectionFeedback: selectionFeedback,
             readFeedback: selectionFeedback, referenceFeedback: selectionFeedback,
             onReferenceEnabled: { model.setAssist(.falseColor, visible: true, context: context) })
@@ -741,13 +751,17 @@ struct DrumSideAdjustButton: View {
             unit: Binding(
                 get: { model.assistConfiguration.zebra.unit },
                 set: { model.assistConfiguration.zebra.unit = $0 }),
-            title: { $0 == .native ? "0-255" : "IRE" }, unitsTitle: "Units",
+            title: { $0 == .native ? "0-255" : localized("IRE") }, unitsTitle: localized("Units"),
             unitsHelp:
-                "Switch between native 0-255 encoded codes and a 0-100 monitoring IRE scale.",
+                localized(
+                    "Switch between native 0-255 encoded codes and a 0-100 monitoring IRE scale."),
             highlightHelp:
-                "High zebra warns when bright detail approaches clipping after the active log curve is compensated.",
+                localized(
+                    "High zebra warns when bright detail approaches clipping after the active log curve is compensated."
+                ),
             midtoneHelp:
-                "Midtone zebra marks the chosen monitoring level after curve compensation.",
+                localized(
+                    "Midtone zebra marks the chosen monitoring level after curve compensation."),
             highlight: zebraZone(highlight: true), midtone: zebraZone(highlight: false),
             midtoneTarget: Binding(
                 get: { model.assist.zebraMidtoneTarget },
@@ -810,7 +824,8 @@ struct DrumSideAdjustButton: View {
                     options.wrappedValue.brightness = MonitorWaveformOptions.clampedBrightness($0)
                 }),
             guides: options.guides, title: { $0.rawValue },
-            brightnessHelp: "Raise trace intensity when the preview is dark or low contrast.",
+            brightnessHelp: localized(
+                "Raise trace intensity when the preview is dark or low contrast."),
             compact: compact, modeFeedback: selectionFeedback, guideFeedback: selectionFeedback,
             opacity: scopeOpacity)
     }
@@ -825,7 +840,7 @@ struct DrumSideAdjustButton: View {
                     options.wrappedValue.brightness = MonitorParadeOptions.clampedBrightness($0)
                 }),
             guides: options.guides, title: { $0.rawValue },
-            brightnessHelp: "Raise trace intensity for the separated channel lanes.",
+            brightnessHelp: localized("Raise trace intensity for the separated channel lanes."),
             compact: compact, modeFeedback: selectionFeedback, guideFeedback: selectionFeedback,
             opacity: scopeOpacity)
     }
@@ -841,8 +856,11 @@ struct DrumSideAdjustButton: View {
                         $0)
                 }),
             zoomHelp:
-                "Magnifies only the chroma trace; the graticule stays at unity. The vectorscope reads the camera signal through the built-in display tone map, whatever LUT is on.",
-            brightnessHelp: "Raise trace intensity when the chroma plot is hard to read.",
+                localized(
+                    "Magnifies only the chroma trace; the graticule stays at unity. The vectorscope reads the camera signal through the built-in display tone map, whatever LUT is on."
+                ),
+            brightnessHelp: localized(
+                "Raise trace intensity when the chroma plot is hard to read."),
             compact: compact, zoomFeedback: selectionFeedback, opacity: scopeOpacity)
     }
 
@@ -865,9 +883,11 @@ struct DrumSideAdjustButton: View {
         MonitorHistogramMenu(
             trafficLights: model.scopePanels.histogram.optionsBinding.trafficLights,
             compensation: compensation,
-            trafficHelp: "Show small RGB edge blocks for crushed and clipped channels.",
+            trafficHelp: localized("Show small RGB edge blocks for crushed and clipped channels."),
             compensationHelp:
-                "Stops of crush/clip tolerance before a traffic light glows. Shared with the goal-post meter.",
+                localized(
+                    "Stops of crush/clip tolerance before a traffic light glows. Shared with the goal-post meter."
+                ),
             compact: compact, trafficFeedback: selectionFeedback,
             guides: model.scopePanels.histogram.optionsBinding.guides, opacity: scopeOpacity)
     }
@@ -876,7 +896,9 @@ struct DrumSideAdjustButton: View {
         MonitorCrushClipMenu(
             compensation: compensation,
             help:
-                "Stops of crush/clip tolerance before a channel indicator glows. Shared with histogram traffic lights.",
+                localized(
+                    "Stops of crush/clip tolerance before a channel indicator glows. Shared with histogram traffic lights."
+                ),
             compact: compact, showTopDivider: false,
             display: Binding(
                 get: { model.scopePanels.trafficLights.display },
@@ -909,10 +931,14 @@ struct DrumSideAdjustButton: View {
                 }
             },
             sensitivityHelp:
-                "Higher sensitivity catches finer edges but can get noisy on detailed scenes.",
-            colorHelp: "Choose the edge color that stays readable over your typical scene.",
+                localized(
+                    "Higher sensitivity catches finer edges but can get noisy on detailed scenes."),
+            colorHelp: localized(
+                "Choose the edge color that stays readable over your typical scene."),
             monoBackgroundHelp:
-                "Shows the picture in black and white while peaking is on, so the edges stand out. Your LUT stays selected.",
+                localized(
+                    "Shows the picture in black and white while peaking is on, so the edges stand out. Your LUT stays selected."
+                ),
             compact: compact, feedback: selectionFeedback)
     }
 
@@ -942,8 +968,8 @@ struct NikonLUTPicker: View {
         var match: String? {
             switch self {
             case .all: nil
-            case .rec709: "REC709"
-            case .rec2020: "REC2020"
+            case .rec709: localized("REC709")
+            case .rec2020: localized("REC2020")
             }
         }
     }
@@ -1002,17 +1028,18 @@ struct NikonLUTPicker: View {
         let red = storedLibrary(
             .red, files: filteredRedLUTs,
             empty: .init(
-                title: "RED IPP2 LUTs",
+                title: localized("RED IPP2 LUTs"),
                 hint: availability.blockedReason
-                    ?? "Download RED's official looks. You'll accept RED's terms.",
+                    ?? localized("Download RED's official looks. You'll accept RED's terms."),
                 action: .init(
-                    title: "Download from RED",
+                    title: localized("Download from RED"),
                     systemImage: availability.isAvailable ? "arrow.down.circle" : "wifi.slash",
                     perform: { model.redDownloadHost = downloadHost })))
         let custom = storedLibrary(
             .custom, files: model.customLUTs,
             empty: .init(
-                title: "No custom LUTs yet", hint: "Import a .cube file to add your own look."))
+                title: localized("No custom LUTs yet"),
+                hint: localized("Import a .cube file to add your own look.")))
         return [builtInLibrary, red, custom]
     }
 
@@ -1204,11 +1231,11 @@ enum SettingsInternetDestination: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .support: "Support"
-        case .featureRequest: "Request a Feature"
-        case .sourceCode: "Source Code"
-        case .privacyPolicy: "Privacy Policy"
-        case .termsOfUse: "Terms of Use"
+        case .support: localized("Support")
+        case .featureRequest: localized("Request a Feature")
+        case .sourceCode: localized("Source Code")
+        case .privacyPolicy: localized("Privacy Policy")
+        case .termsOfUse: localized("Terms of Use")
         }
     }
 
@@ -1295,7 +1322,8 @@ struct OperatorSettingsPanel: View {
             safeArea: insets,
             phase: isConnected
                 ? "\(model.cameraState.cameraName) · \(transportLabel)" : model.linkHealthDetail,
-            isLive: isConnected, sharingSubtitle: "Broadcast this feed and manage its watchers.",
+            isLive: isConnected,
+            sharingSubtitle: localized("Broadcast this feed and manage its watchers."),
             close: {
                 model.settingsAccount.retire()
                 model.settingsSupport.retire()
@@ -1323,14 +1351,17 @@ struct OperatorSettingsPanel: View {
                         model.assistConfiguration.zebra = AssistConfiguration.defaults.zebra
                     }),
                 exposureHelp:
-                    "Shows the camera's exposure reading in the monitor. The recording is unchanged.",
+                    localized(
+                        "Shows the camera's exposure reading in the monitor. The recording is unchanged."
+                    ),
                 lookLabel: lookLabel,
                 lookCatalog: { AnyView(NikonLUTPicker(embedded: false).environment(model)) }),
             controls: .init(
                 recordConfirmation: preferenceBinding(\.recordConfirmationEnabled),
                 haptics: .init(
                     value: preferenceBinding(\.hapticsEnabled),
-                    help: "Short confirmation pulses for critical switches and setting changes."),
+                    help: localized(
+                        "Short confirmation pulses for critical switches and setting changes.")),
                 keepAwake: .init(
                     value: preferenceBinding(\.keepScreenAwake),
                     help: MonitorSettingsCopy.keepScreenAwake),
@@ -1340,7 +1371,9 @@ struct OperatorSettingsPanel: View {
                     autoRotate: .init(
                         enabled: preferenceBinding(\.autoRotateFeedEnabled),
                         help:
-                            "Turns the monitoring image upright when the camera is held on its side or upside down. Off keeps the picture in the camera's native orientation. Display only. The recording is never affected."
+                            localized(
+                                "Turns the monitoring image upright when the camera is held on its side or upside down. Off keeps the picture in the camera's native orientation. Display only. The recording is never affected."
+                            )
                     ))),
             display: .init(
                 hdr: .init(
@@ -1350,18 +1383,24 @@ struct OperatorSettingsPanel: View {
             cache: .init(
                 source: model.captureOperatorMediaCacheSource(),
                 clearHelp:
-                    "Removes cached clip files, thumbnails, and camera indexes for every camera. The on-device library is left intact. Connected, the gallery reloads from the camera; favorites of remote-only shots are rebuilt only if those shots are still on the card.",
+                    localized(
+                        "Removes cached clip files, thumbnails, and camera indexes for every camera. The on-device library is left intact. Connected, the gallery reloads from the camera; favorites of remote-only shots are rebuilt only if those shots are still on the card."
+                    ),
                 limit: Binding(
                     get: { model.mediaCacheLimit }, set: { model.mediaCacheLimit = $0 })
             ),
             account: accountSource, support: supportSource,
             information: .init(
-                theme: "Charcoal", protocolName: "PTP / PTP-IP",
+                theme: "Charcoal", protocolName: localized("PTP / PTP-IP"),
                 version: MonitorSettingsAppInformation.version(),
                 themeHelp:
-                    "Charcoal field-monitor chrome with gold accents, tuned for low reflection on set.",
+                    localized(
+                        "Charcoal field-monitor chrome with gold accents, tuned for low reflection on set."
+                    ),
                 protocolHelp:
-                    "Camera control speaks standard PTP over USB and PTP-IP over Wi-Fi; no vendor SDK is bundled or required.",
+                    localized(
+                        "Camera control speaks standard PTP over USB and PTP-IP over Wi-Fi; no vendor SDK is bundled or required."
+                    ),
                 versionHelp: MonitorSettingsCopy.versionHelp(app: "OpenZCine")),
             gyro: .init(
                 enabled: Binding(
@@ -1384,7 +1423,10 @@ struct OperatorSettingsPanel: View {
             .withRawVideo(
                 MonitorSettingsToggle(
                     value: Binding(get: { model.showRawVideo }, set: { model.showRawVideo = $0 }),
-                    help: MonitorSettingsToggle.rawVideoHelp))
+                    help: MonitorSettingsToggle.rawVideoHelp)
+            )
+            // S13-001: System Default or a language the app ships, from the next launch.
+            .withLanguage(MonitorSettingsLanguageSource(store: AppLanguageStore()))
     }
 
     private func settingsFeedback() {
@@ -1409,14 +1451,16 @@ struct OperatorSettingsPanel: View {
         .init(
             transport: transportLabel,
             transportHelp:
-                "Transport is selected on the connection screen; USB-C and Wi-Fi are exclusive for the current session.",
+                localized(
+                    "Transport is selected on the connection screen; USB-C and Wi-Fi are exclusive for the current session."
+                ),
             phase: model.connection.label,
-            phaseHelp: "The current connection state reported by this device.",
+            phaseHelp: localized("The current connection state reported by this device."),
             network: nil, networkHelp: "", signalBars: model.liveSignalBars,
             saved: model.savedCameras.map {
                 .init(id: $0.host, name: $0.displayName, detail: $0.host)
             },
-            savedHelp: "Cameras paired through the connection screen.",
+            savedHelp: localized("Cameras paired through the connection screen."),
             processing: .init(
                 upscaler: Binding(
                     get: { FeedUpscaleSwitch.shared.upscaler },
@@ -1460,9 +1504,11 @@ struct OperatorSettingsPanel: View {
                 let missing = "Chosen device (not connected)"
                 rows.append(
                     choice(
-                        id: "picture.captureSelection", title: "HDMI Input",
+                        id: "picture.captureSelection", title: localized("HDMI Input"),
                         help:
-                            "Which attached capture device feeds the picture. Automatic uses the first one attached. A chosen device that is unplugged stays chosen, and the picture waits for it.",
+                            localized(
+                                "Which attached capture device feeds the picture. Automatic uses the first one attached. A chosen device that is unplugged stays chosen, and the picture waits for it."
+                            ),
                         options: [automatic] + devices.map(\.name)
                             + (chosenMissing ? [missing] : []),
                         value: chosenMissing
@@ -1478,9 +1524,11 @@ struct OperatorSettingsPanel: View {
             if !modes.isEmpty {
                 rows.append(
                     choice(
-                        id: "picture.captureMode", title: "Capture Format",
+                        id: "picture.captureMode", title: localized("Capture Format"),
                         help:
-                            "Automatic picks the device's best 16:9 mode and runs the camera's own frame rate when the device offers it, so every camera frame arrives once without repeats or tearing. Choose a mode to override it; the choice is remembered for this device. A mode the camera's HDMI output cannot fill shows the device's own \"No Signal\" card or a slower picture.",
+                            localized(
+                                "Automatic picks the device's best 16:9 mode and runs the camera's own frame rate when the device offers it, so every camera frame arrives once without repeats or tearing. Choose a mode to override it; the choice is remembered for this device. A mode the camera's HDMI output cannot fill shows the device's own \"No Signal\" card or a slower picture."
+                            ),
                         options: [automatic] + modes.map(\.operatorLabel),
                         value: model.hdmiCaptureMode?.operatorLabel ?? automatic
                     ) { value in
@@ -1496,9 +1544,11 @@ struct OperatorSettingsPanel: View {
         if selectableVideoSources.count > 1, model.monitorAvailability.offersSourceSwitch {
             source.append(
                 choice(
-                    id: "picture.source", title: "Picture Source",
+                    id: "picture.source", title: localized("Picture Source"),
                     help:
-                        "Where the monitor's image comes from. HDMI shows the camera's clean output through a USB capture device (full rate, no live-view compression) while exposure, focus, record and the media browser keep working over the camera link. The AF boxes, the camera's audio meter and its timecode travel inside the live-view stream, so they leave with it.",
+                        localized(
+                            "Where the monitor's image comes from. HDMI shows the camera's clean output through a USB capture device (full rate, no live-view compression) while exposure, focus, record and the media browser keep working over the camera link. The AF boxes, the camera's audio meter and its timecode travel inside the live-view stream, so they leave with it."
+                        ),
                     options: selectableVideoSources.map(\.title), value: model.videoSource.title
                 ) { value in
                     if let kind = selectableVideoSources.first(where: { $0.title == value }) {
@@ -1510,9 +1560,11 @@ struct OperatorSettingsPanel: View {
             #if targetEnvironment(macCatalyst)
                 source.append(
                     .init(
-                        id: "picture.captureSelection", title: "HDMI / USB Input",
+                        id: "picture.captureSelection", title: localized("HDMI / USB Input"),
                         help:
-                            "Choose the attached capture device. A missing selected device stays disconnected; the app never switches to another camera automatically.",
+                            localized(
+                                "Choose the attached capture device. A missing selected device stays disconnected; the app never switches to another camera automatically."
+                            ),
                         value: .native(
                             AnyView(
                                 Menu {
@@ -1528,7 +1580,7 @@ struct OperatorSettingsPanel: View {
                                             model.macCaptureDevices.first {
                                                 $0.id == model.macCaptureDeviceID
                                             }?.name
-                                                ?? "Choose a device")
+                                                ?? localized("Choose a device"))
                                         Image(systemName: "chevron.up.chevron.down")
                                             .font(.system(size: 11, weight: .semibold))
                                             .foregroundStyle(.secondary)
@@ -1536,9 +1588,11 @@ struct OperatorSettingsPanel: View {
                                 }.monitorMenuStyle()))))
                 source.append(
                     choice(
-                        id: "picture.captureRate", title: "Capture Format",
+                        id: "picture.captureRate", title: localized("Capture Format"),
                         help:
-                            "Requests the exact advertised 1080p mode. An unsupported mode reports an error so you can select another rate.",
+                            localized(
+                                "Requests the exact advertised 1080p mode. An unsupported mode reports an error so you can select another rate."
+                            ),
                         options: ["1080p30", "1080p60"], value: "1080p\(model.macCaptureFrameRate)"
                     ) {
                         model.selectMacCaptureFrameRate($0 == "1080p30" ? 30 : 60)
@@ -1548,24 +1602,29 @@ struct OperatorSettingsPanel: View {
             #endif
             source.append(
                 .init(
-                    id: "picture.capture", title: "Capture Device",
+                    id: "picture.capture", title: localized("Capture Device"),
                     help:
-                        "The attached USB capture device, the format it is sending, and what the signal claims to be (primaries/transfer/matrix). If the picture shows the device's own \"No Signal\" card while this still reads a healthy rate, the camera's HDMI output resolution is one the device cannot lock onto. 4K is the usual culprit, and 1080p is the safe choice. Set the camera to a clean output too, or its overlays arrive as part of the picture. And if the image looks flat or green-tinted next to the camera's own live view, the camera is sending its recording gamma (N-Log/HLG) over HDMI. Apply your monitoring LUT, or set the camera's HDMI output to SDR.",
+                        localized(
+                            "The attached USB capture device, the format it is sending, and what the signal claims to be (primaries/transfer/matrix). If the picture shows the device's own \"No Signal\" card while this still reads a healthy rate, the camera's HDMI output resolution is one the device cannot lock onto. 4K is the usual culprit, and 1080p is the safe choice. Set the camera to a clean output too, or its overlays arrive as part of the picture. And if the image looks flat or green-tinted next to the camera's own live view, the camera is sending its recording gamma (N-Log/HLG) over HDMI. Apply your monitoring LUT, or set the camera's HDMI output to SDR."
+                        ),
                     value: .reported(model.hdmiCaptureState.shortStatus)))
         }
         if model.videoSource == .relay {
             source.append(
                 .init(
-                    id: "picture.heldBy", title: "Held By",
-                    help: "Which device the camera is currently taking commands from.",
+                    id: "picture.heldBy", title: localized("Held By"),
+                    help: localized("Which device the camera is currently taking commands from."),
                     value: .reported(
                         model.relayHoldsControl
-                            ? "This device" : model.relayControlHolderName ?? "The broadcaster")))
+                            ? localized("This device")
+                            : model.relayControlHolderName ?? localized("The broadcaster"))))
             source.append(
                 choice(
-                    id: "picture.relayLook", title: "Look",
+                    id: "picture.relayLook", title: localized("Look"),
                     help:
-                        "What this device grades the shared picture with. Follow Host shows the broadcaster's monitoring LUT as it changes, or no LUT when the broadcaster has it off. Off shows the ungraded picture. This Device uses this device's own LUT tool and look. A broadcaster on an older OpenZCine cannot share its look, so Follow Host falls back to this device's own LUT there.",
+                        localized(
+                            "What this device grades the shared picture with. Follow Host shows the broadcaster's monitoring LUT as it changes, or no LUT when the broadcaster has it off. Off shows the ungraded picture. This Device uses this device's own LUT tool and look. A broadcaster on an older OpenZCine cannot share its look, so Follow Host falls back to this device's own LUT there."
+                        ),
                     options: RelayViewerLookChoice.allCases.map(\.operatorLabel),
                     value: model.relayViewerLook.operatorLabel
                 ) { label in
@@ -1575,22 +1634,27 @@ struct OperatorSettingsPanel: View {
                 })
             source.append(
                 .init(
-                    id: "picture.hostLook", title: "Broadcaster's Look",
+                    id: "picture.hostLook", title: localized("Broadcaster's Look"),
                     help:
-                        "The monitoring look the broadcasting device has on right now, as it shares it.",
+                        localized(
+                            "The monitoring look the broadcasting device has on right now, as it shares it."
+                        ),
                     value: .reported(relayHostLookStatus)))
         }
         if !source.isEmpty {
-            groups.append(.init(id: "picture.source", title: "Picture Source", properties: source))
+            groups.append(
+                .init(id: "picture.source", title: localized("Picture Source"), properties: source))
         }
         groups.append(
             .init(
-                id: "picture", title: "Picture",
+                id: "picture", title: localized("Picture"),
                 properties: [
                     choice(
-                        id: "picture.stream", title: "Stream Preset",
+                        id: "picture.stream", title: localized("Stream Preset"),
                         help:
-                            "Combines Nikon live-view stream size and compression grade into three operator-facing choices.",
+                            localized(
+                                "Combines Nikon live-view stream size and compression grade into three operator-facing choices."
+                            ),
                         options: LiveViewStreamPreset.allCases.map(\.rawValue),
                         value: model.preferences.streamPreset.rawValue
                     ) {
@@ -1599,9 +1663,11 @@ struct OperatorSettingsPanel: View {
                         }
                     },
                     choice(
-                        id: "picture.quality", title: "Quality Bias",
+                        id: "picture.quality", title: localized("Quality Bias"),
                         help:
-                            "Steers the selected stream preset toward smaller frames or more image detail.",
+                            localized(
+                                "Steers the selected stream preset toward smaller frames or more image detail."
+                            ),
                         options: LiveViewQualityBias.allCases.map(\.settingsLabel),
                         value: model.preferences.qualityBias.settingsLabel
                     ) { value in
@@ -1614,10 +1680,10 @@ struct OperatorSettingsPanel: View {
                 ]))
         groups.append(
             .init(
-                id: "connection", title: "Connection",
+                id: "connection", title: localized("Connection"),
                 properties: [
                     .init(
-                        id: "connection.autoUSB", title: "Auto USB Connect",
+                        id: "connection.autoUSB", title: localized("Auto USB Connect"),
                         help: Self.autoUSBConnectHelp,
                         value: .toggle(
                             .init(
@@ -1637,16 +1703,20 @@ struct OperatorSettingsPanel: View {
             if let reason = LiveDenoiseSwitch.decoderReportsUnavailable {
                 processing.append(
                     .init(
-                        id: "processing.denoise", title: "Feed Noise Reduction",
+                        id: "processing.denoise", title: localized("Feed Noise Reduction"),
                         help:
-                            "The noise filter turned itself off after the camera sent something it could not take. Reconnecting the camera gives it another go.",
+                            localized(
+                                "The noise filter turned itself off after the camera sent something it could not take. Reconnecting the camera gives it another go."
+                            ),
                         value: .reported(reason)))
             } else {
                 processing.append(
                     .init(
-                        id: "processing.denoise", title: "Feed Noise Reduction",
+                        id: "processing.denoise", title: localized("Feed Noise Reduction"),
                         help:
-                            "Averages the live view against the frames either side of it to reduce sensor noise, which is worth having on a dim high-ISO set. It only removes grain that CHANGES between frames (the blocky structure of a compressed stream stays put), and it holds two frames back to see ahead, so the picture lags the camera slightly. The recording is never affected.",
+                            localized(
+                                "Averages the live view against the frames either side of it to reduce sensor noise, which is worth having on a dim high-ISO set. It only removes grain that CHANGES between frames (the blocky structure of a compressed stream stays put), and it holds two frames back to see ahead, so the picture lags the camera slightly. The recording is never affected."
+                            ),
                         value: .toggle(
                             .init(
                                 value: Binding(
@@ -1658,9 +1728,11 @@ struct OperatorSettingsPanel: View {
         #if DEBUG
             processing.append(
                 .init(
-                    id: "processing.capture", title: "Capture Frames",
+                    id: "processing.capture", title: localized("Capture Frames"),
                     help:
-                        "Debug: saves raw live-view frames to the app container, one a second, for the focus-peaking test corpus. Start it, dismiss this panel, then rack focus slowly end to end.",
+                        localized(
+                            "Debug: saves raw live-view frames to the app container, one a second, for the focus-peaking test corpus. Start it, dismiss this panel, then rack focus slowly end to end."
+                        ),
                     value: .native(AnyView(LiveViewCaptureControl()))))
         #endif
         return processing
@@ -1670,7 +1742,9 @@ struct OperatorSettingsPanel: View {
         .init(
             enabled: model.videoSource != .relay,
             unavailableHelp:
-                "This device is watching another device's broadcast. Sharing is done from the broadcasting device. Re-sharing a received feed would stack a second encode and a second hop of delay on everyone downstream.",
+                localized(
+                    "This device is watching another device's broadcast. Sharing is done from the broadcasting device. Re-sharing a received feed would stack a second encode and a second hop of delay on everyone downstream."
+                ),
             sharing: Binding(
                 get: { model.isRelayBroadcasting }, set: { model.setRelayBroadcasting($0) }),
             passcode: Binding(
@@ -1697,10 +1771,11 @@ struct OperatorSettingsPanel: View {
                 priority:
                     "Low latency is the tightest glass-to-glass path, the stance for pulling focus. Quality trades about four frames (~130 ms) for a steadier, better-looking stream: longer keyframe spacing spends the bitrate where it shows, and a deeper per-watcher window rides out network jitter instead of dropping. Changing it mid-broadcast briefly restarts the stream; watchers rejoin on their own."
             ),
-            browseHelp: "Find another device's broadcast in the camera list.",
+            browseHelp: localized("Find another device's broadcast in the camera list."),
             browse: model.showSavedCameras,
             passcodeChanged: { model.setRelayWatcherPasscode($0) },
-            watchers: model.captureOperatorSettingsWatchers(), unavailableTitle: "Watching",
+            watchers: model.captureOperatorSettingsWatchers(),
+            unavailableTitle: localized("Watching"),
             unavailableValue: model.cameraState.cameraName,
             additionalGroups: platformSharingGroups)
     }
@@ -1710,12 +1785,15 @@ struct OperatorSettingsPanel: View {
             guard let host = DesktopModuleHost.current else { return [] }
             return [
                 .init(
-                    id: "sharing.virtualCamera", title: "Webcam Output",
+                    id: "sharing.virtualCamera", title: localized("Webcam Output"),
                     properties: [
                         .init(
-                            id: "sharing.virtualCamera.enabled", title: "Send to OpenCine input",
+                            id: "sharing.virtualCamera.enabled",
+                            title: localized("Send to OpenCine input"),
                             help:
-                                "Shares clean video with the monitor LUT with webcam apps. Monitor overlays stay here.",
+                                localized(
+                                    "Shares clean video with the monitor LUT with webcam apps. Monitor overlays stay here."
+                                ),
                             value: .toggle(
                                 .init(
                                     value: Binding(
@@ -1723,8 +1801,8 @@ struct OperatorSettingsPanel: View {
                                         set: { host.output.setEnabled($0) }),
                                     help: "", feedback: settingsFeedback))),
                         .init(
-                            id: "sharing.virtualCamera.status", title: "Status",
-                            help: "The current camera input state.",
+                            id: "sharing.virtualCamera.status", title: localized("Status"),
+                            help: localized("The current camera input state."),
                             value: .reported(host.output.statusText)),
                     ])
             ]
@@ -1750,7 +1828,9 @@ struct OperatorSettingsPanel: View {
         .init(
             title: "Frame.io",
             help:
-                "Sign in once here and the share sheet's Frame.io option unlocks everywhere. On the camera's Wi‑Fi, signing in hops to home Wi‑Fi or cellular, signs in, then reconnects the camera. Logging out removes the stored sign-in and remembered project.",
+                localized(
+                    "Sign in once here and the share sheet's Frame.io option unlocks everywhere. On the camera's Wi‑Fi, signing in hops to home Wi‑Fi or cellular, signs in, then reconnects the camera. Logging out removes the stored sign-in and remembered project."
+                ),
             model: model.settingsAccount, actions: accountActions,
             readState: {
                 if model.isFrameioConnected { return .signedIn }
@@ -1816,42 +1896,49 @@ struct OperatorSettingsPanel: View {
                 }), available: ReliabilityDiagnostics.reporting.isAvailable,
             automaticHelp: MonitorSettingsCopy.automaticReports,
             unavailableHelp: Self.reliabilityUnavailableHelp,
-            sourceHelp: "View the OpenZCine project and contribute on GitHub.",
-            termsHelp: "Read the OpenZCine terms of use.",
+            sourceHelp: localized("View the OpenZCine project and contribute on GitHub."),
+            termsHelp: localized("Read the OpenZCine terms of use."),
             model: model.settingsSupport, actions: supportActions,
             links: [
                 browserDestination(.support).map {
                     .init(
                         destination: $0,
                         help:
-                            "Connection guides, camera controls, media workflows, and troubleshooting.",
-                        actionTitle: "Open", accessibilityLabel: "Open Support")
+                            localized(
+                                "Connection guides, camera controls, media workflows, and troubleshooting."
+                            ),
+                        actionTitle: localized("Open"),
+                        accessibilityLabel: localized("Open Support"))
                 },
                 browserDestination(.featureRequest).map {
                     .init(
                         destination: $0,
-                        help: "Start an idea in the project’s feature-request discussion category.",
-                        actionTitle: "Request", accessibilityLabel: "Request a Feature")
+                        help: localized(
+                            "Start an idea in the project’s feature-request discussion category."),
+                        actionTitle: localized("Request"),
+                        accessibilityLabel: localized("Request a Feature"))
                 },
             ].compactMap { $0 }, privacy: browserDestination(.privacyPolicy),
             source: browserDestination(.sourceCode), terms: browserDestination(.termsOfUse),
-            reportTitle: "Report a Problem", reportActionTitle: "Report",
+            reportTitle: localized("Report a Problem"), reportActionTitle: localized("Report"),
             diagnosticsHelp:
-                "Create a local report with recent app events and Apple diagnostics. Review it before sharing.",
+                localized(
+                    "Create a local report with recent app events and Apple diagnostics. Review it before sharing."
+                ),
             report: { model.isBugReportPresented = true },
             shareReport: { AnyView(MonitorActivityShareSheet(items: [$0])) },
             deleteStoredReports: { ReliabilityDiagnostics.incidents.deleteStoredIncidents {} },
             deleteReportsHelp:
-                "Removes the feed incident and session reports stored on this phone.",
+                localized("Removes the feed incident and session reports stored on this phone."),
             legal: .z)
     }
     /// The watched host's look as the Link tab reports it.
     private var relayHostLookStatus: String {
         if let revision = model.relayHostRevision, revision < MonitorRelayProtocol.lookRevision {
-            return "Not shared (older OpenZCine)"
+            return localized("Not shared (older OpenZCine)")
         }
-        guard let look = model.relayHostLook else { return "Waiting" }
-        guard let name = look.name else { return "Off" }
+        guard let look = model.relayHostLook else { return localized("Waiting") }
+        guard let name = look.name else { return localized("Off") }
         return MonitorRelayLookSharing.isUsable(look) ? name : "\(name) (can't show here)"
     }
     private var lookLabel: String {
@@ -1874,16 +1961,16 @@ struct OperatorSettingsPanel: View {
         let band = MonitorLinkHealthBand(score: model.linkHealth)
         let bandName =
             switch band {
-            case .stable: "Stable"
-            case .watch: "Watch"
-            case .poor: "Poor"
+            case .stable: localized("Stable")
+            case .watch: localized("Watch")
+            case .poor: localized("Poor")
             }
         return "\(model.linkHealthDetail) · \(bandName)"
     }
     private var transportLabel: String {
-        if model.isDemoSession { return "Demo session" }
-        guard isConnected else { return "Not connected" }
-        return "\(model.activeTransportLabel ?? "Wi-Fi") active"
+        if model.isDemoSession { return localized("Demo session") }
+        guard isConnected else { return localized("Not connected") }
+        return localized("\(model.activeTransportLabel ?? "Wi-Fi") active")
     }
 }
 
@@ -1950,7 +2037,8 @@ struct MFDriveVerticalScrub: View {
         .allowsHitTesting(!model.mfDriveScrubIsInert)
         .accessibilityHint(
             model.mfDriveScrubIsInert
-                ? "Unavailable in AF-F. The camera refocuses continuously in this mode." : ""
+                ? localized("Unavailable in AF-F. The camera refocuses continuously in this mode.")
+                : ""
         )
         .contentShape(Rectangle())
         .gesture(
@@ -2054,7 +2142,7 @@ struct PowerZoomRocker: View {
                 .buttonStyle(.plain)
                 .opacity(model.isRecording ? 0.55 : 1)
                 .accessibilityLabel("Hi-Res Zoom")
-                .accessibilityValue(on ? "On" : "Off")
+                .accessibilityValue(on ? localized("On") : localized("Off"))
                 .accessibilityIdentifier("monitor.hiResZoom")
             }
         }
@@ -2088,7 +2176,7 @@ private struct PowerZoomHoldButton: View {
                 if now { model.startPowerZoom(direction) } else { model.stopPowerZoom() }
             }
             .accessibilityElement()
-            .accessibilityLabel(direction == .tele ? "Zoom in" : "Zoom out")
+            .accessibilityLabel(direction == .tele ? localized("Zoom in") : localized("Zoom out"))
             .accessibilityHint("Hold to drive the power zoom.")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction {
@@ -2121,7 +2209,9 @@ private struct PowerZoomHoldButton: View {
                         .foregroundStyle(LiveDesign.muted)
                         .lineLimit(1)
                 }
-                MonitorSettingsActionPill(title: status == nil ? "Start" : "Restart") {
+                MonitorSettingsActionPill(
+                    title: status == nil ? localized("Start") : localized("Restart")
+                ) {
                     DemoHarness.startLiveViewCapture()
                     status = DemoHarness.liveViewCaptureStatus()
                 }
@@ -2142,7 +2232,7 @@ enum LUTPickerAuto {
     static let id = "Auto"
     static let title = "Auto"
     /// The look label while an SDR or HLG recording needs no conversion.
-    static let noConversion = "No LUT (SDR/HLG)"
+    static let noConversion = localized("No LUT (SDR/HLG)")
 
     /// What Auto resolves to for the active recording.
     static func caption(_ selection: LUTSelection?) -> String {
@@ -2153,9 +2243,10 @@ enum LUTPickerAuto {
         case .stored(let category, let name):
             look =
                 category == .red
-                ? "RED \(RedPresetName.short(name))" : (name as NSString).deletingPathExtension
+                ? localized("RED \(RedPresetName.short(name))")
+                : (name as NSString).deletingPathExtension
         case .sharedByHost(let name, _): look = name
         }
-        return "Follows the recording: \(look)"
+        return localized("Follows the recording: \(look)")
     }
 }

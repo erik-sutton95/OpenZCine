@@ -28,17 +28,17 @@
             var errorDescription: String? {
                 switch self {
                 case .userDenied:
-                    return "Join the camera Wi‑Fi network to continue."
+                    return localized("Join the camera Wi‑Fi network to continue.")
                 case .invalidSSID:
-                    return "Couldn't identify the camera Wi‑Fi network."
+                    return localized("Couldn't identify the camera Wi‑Fi network.")
                 case .timedOut:
-                    return "Timed out waiting for the camera Wi‑Fi network. Try again."
+                    return localized("Timed out waiting for the camera Wi‑Fi network. Try again.")
                 case .pickerFailed(let message):
                     return message
                 case .joinFailed(let message):
                     return message
                 case .unavailable:
-                    return "Accessory setup is unavailable."
+                    return localized("Accessory setup is unavailable.")
                 }
             }
 
@@ -96,7 +96,7 @@
                                     handler(
                                         .pickerSetupFailed(
                                             event.error?.localizedDescription
-                                                ?? "Accessory setup failed."))
+                                                ?? localized("Accessory setup failed.")))
                                 case .invalidated: handler(.invalidated)
                                 default: break
                                 }
@@ -213,7 +213,8 @@
             }
             let descriptor = ASDiscoveryDescriptor()
             descriptor.ssid = ssid
-            return try await presentPicker(descriptor: descriptor, displayName: "Nikon camera")
+            return try await presentPicker(
+                descriptor: descriptor, displayName: localized("Nikon camera"))
         }
 
         private func resolveAccessory(ssidPrefix: String) async throws -> Accessory {
@@ -223,7 +224,8 @@
             }
             let descriptor = ASDiscoveryDescriptor()
             descriptor.ssidPrefix = ssidPrefix
-            return try await presentPicker(descriptor: descriptor, displayName: "Nikon camera")
+            return try await presentPicker(
+                descriptor: descriptor, displayName: localized("Nikon camera"))
         }
 
         private func authorizedAccessory(matchingSSID ssid: String) -> Accessory? {

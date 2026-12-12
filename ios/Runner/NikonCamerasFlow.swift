@@ -245,7 +245,8 @@ final class NativeNikonPort: NikonConnectPort {
         if usb, failure.reason == .other || failure.reason == .timedOut {
             failure.message += " " + usbPowerDeliveryTip
         }
-        failure.actions.append(.integration(id: diagnosticsAction, title: "Share diagnostics"))
+        failure.actions.append(
+            .integration(id: diagnosticsAction, title: localized("Share diagnostics")))
         return failure
     }
 
@@ -264,7 +265,9 @@ final class NativeNikonPort: NikonConnectPort {
                 Self.failure(
                     NativeCameraSessionError.timeout("Camera handshake"), reason: nil,
                     message:
-                        "The camera didn't answer in time. Check it is on and on this network, then try again."
+                        localized(
+                            "The camera didn't answer in time. Check it is on and on this network, then try again."
+                        )
                 )))
     }
 }
@@ -337,11 +340,13 @@ struct NikonSetupOptions {
     /// The live words of a route's action: what tapping it does right now.
     static func actionTitle(for kind: CameraPath.Kind, reachable: Bool) -> String {
         switch kind {
-        case .cameraAccessPoint: return "Join camera Wi-Fi"
-        case .usbC: return reachable ? "Connect now" : "Connect when plugged in"
-        case .infrastructure: return reachable ? "Connect now" : "Find on this network"
-        case .phoneHotspot: return "Wait for camera"
-        case .hdmiCapture: return "Use HDMI capture"
+        case .cameraAccessPoint: return localized("Join camera Wi-Fi")
+        case .usbC:
+            return reachable ? localized("Connect now") : localized("Connect when plugged in")
+        case .infrastructure:
+            return reachable ? localized("Connect now") : localized("Find on this network")
+        case .phoneHotspot: return localized("Wait for camera")
+        case .hdmiCapture: return localized("Use HDMI capture")
         }
     }
 
@@ -425,7 +430,7 @@ struct NikonConnectFlow {
             progress: working ? status : nil,
             error: failed ? failureDetail : nil,
             primaryAction: primaryTitle, primaryActionEnabled: true,
-            backAction: failed ? "Close" : "Cancel")
+            backAction: failed ? localized("Close") : localized("Cancel"))
     }
 
     private var needsScan: Bool {
@@ -434,9 +439,9 @@ struct NikonConnectFlow {
 
     private var primaryTitle: String? {
         switch phase {
-        case .readyToJoin: needsScan ? "Scan SSID & key" : "Connect"
+        case .readyToJoin: needsScan ? localized("Scan SSID & key") : localized("Connect")
         // Retry in place: the failed attempt disposed everything a cancel would (#264).
-        case .failed: "Try again"
+        case .failed: localized("Try again")
         default: nil
         }
     }
@@ -496,7 +501,10 @@ struct NikonConnectPane: View {
                     caption("Wi-Fi details entered manually. Connect when they match the camera.")
                 }
             case .failed:
-                Button(model.isPreparingDiagnostics ? "Preparing…" : "Share diagnostics") {
+                Button(
+                    model.isPreparingDiagnostics
+                        ? localized("Preparing…") : localized("Share diagnostics")
+                ) {
                     model.shareDiagnostics()
                 }
                 .buttonStyle(CameraPageButtonStyle())
@@ -628,8 +636,8 @@ extension NativeAppModel {
                 })
             else {
                 throw ConnectionFailure(
-                    reason: .notFound, title: "Setup unavailable",
-                    message: "This saved setup is no longer available.",
+                    reason: .notFound, title: localized("Setup unavailable"),
+                    message: localized("This saved setup is no longer available."),
                     actions: [.pairAgain], code: "nikon.setup.gone")
             }
             let availability = SavedCameraAvailabilityPolicy.resolve(
@@ -641,7 +649,7 @@ extension NativeAppModel {
                 let approved = takingOverConfirmed
                 if discovered.isHeldByAnotherDevice, !approved {
                     throw ConnectionFailure(
-                        reason: .heldElsewhere, title: "Camera in use",
+                        reason: .heldElsewhere, title: localized("Camera in use"),
                         message: NikonTakeOverPrompt.message(holder: discovered.heldByDeviceName),
                         actions: [.retry],
                         code: "nikon.held")
@@ -665,8 +673,8 @@ extension NativeAppModel {
                 })
             else {
                 throw ConnectionFailure(
-                    reason: .notFound, title: "Setup unavailable",
-                    message: "This saved setup is no longer available.",
+                    reason: .notFound, title: localized("Setup unavailable"),
+                    message: localized("This saved setup is no longer available."),
                     actions: [.pairAgain], code: "nikon.setup.gone")
             }
             pendingSetupIntent = .init(anchor: anchor, kind: path)

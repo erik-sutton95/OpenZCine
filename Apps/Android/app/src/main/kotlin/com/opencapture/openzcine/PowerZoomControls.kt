@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -256,7 +257,7 @@ private fun PowerZoomSpeedKey(speed: Int, enabled: Boolean, onSpeed: (Int) -> Un
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Text("SPD", color = LiveDesign.muted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            Text(stringResource(R.string.ui_spd), color = LiveDesign.muted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
             Text(
                 NikonPowerZoom.speedLabel(speed),
                 color = LiveDesign.text,
