@@ -109,6 +109,21 @@ enum DemoHarness {
         #endif
     }
 
+    /// A test-owned script domain keeps repeated empty-state flows away from saved operator text.
+    static var teleprompterStorage: (defaults: UserDefaults, file: URL) {
+        if let suite = value("ZC_DEMO_TELEPROMPTER_SUITE"),
+            suite.hasPrefix("teleprompter-ui-test."),
+            UUID(uuidString: String(suite.dropFirst("teleprompter-ui-test.".count))) != nil,
+            let defaults = UserDefaults(suiteName: suite)
+        {
+            return (defaults, URL.temporaryDirectory.appendingPathComponent(suite + ".json"))
+        }
+        return (
+            .standard,
+            URL.applicationSupportDirectory.appendingPathComponent("Teleprompter/script.json")
+        )
+    }
+
     // MARK: Environment access — Debug reads the process env; Release is hardwired inert.
 
     #if DEBUG

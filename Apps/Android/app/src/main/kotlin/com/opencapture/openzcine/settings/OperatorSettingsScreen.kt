@@ -194,6 +194,8 @@ internal fun OperatorSettingsScreen(
     interfaceLayout: com.opencapture.opencine.appkit.MonitorInterfaceLayoutModel? = null,
     onClose: () -> Unit,
 ) {
+    val teleprompter = assists.shared.teleprompter
+    var teleprompterPresented by rememberSaveable { mutableStateOf(false) }
     val cameraProperties = if (session == null) null else session.cameraProperties.collectAsState().value
     val capabilities = if (controlSession == null) null else controlSession.snapshots.collectAsState().value.capabilities
     val cameraControls = ControlCapabilities.derive(capabilities ?: CapabilitySnapshot(), NIKON_CAPTURE_PROFILE,
@@ -363,7 +365,8 @@ internal fun OperatorSettingsScreen(
         },
         autoRotate = MonitorSettingsAutoRotate(settings.autoRotateFeedEnabled.value,
             { settings.autoRotateFeedEnabled.value = it }, stringResource(R.string.settings_auto_rotate_feed),
-            stringResource(R.string.help_controls_auto_rotate_feed)))
+            stringResource(R.string.help_controls_auto_rotate_feed)),
+        teleprompter = { teleprompterPresented = true })
     val account = frameioController?.let { controller ->
         accountSource(controller, retainedAccount, accountCurrent ?: { localAccountCurrent })
     }
@@ -403,6 +406,17 @@ internal fun OperatorSettingsScreen(
     // Seeds the session once per requested landing tab, before the first frame draws.
     remember(operatorSession, initialTab) { initialTab?.also { operatorSession.settingsTab = it } }
     MonitorOperatorSettingsScreen(configuration, assistSections, display, operatorSession, cacheOwner)
+    if (teleprompterPresented && teleprompter != null) {
+        MonitorTeleprompterDialog(teleprompter,
+            keepAwake = settings.keepScreenAwake.value,
+            onClose = { teleprompterPresented = false },
+            onUseScript = if (session != null) ({
+                assists.shared.teleprompterEnabled = true
+                assists.shared.persist()
+                teleprompterPresented = false
+                closeOwned()
+            }) else null)
+    }
 }
 
 /** The watcher's Look choice (iOS `picture.relayLook`), stored as the shared choice's value. */

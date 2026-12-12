@@ -243,11 +243,13 @@ class MainActivity : ComponentActivity() {
         // A recreated activity's intent was already handed to the retained controller.
         if (savedInstanceState == null) publishFrameioRedirect(intent)
         if (BuildConfig.DEBUG) SwiftCoreSmoke.run()
+        val operatorSettings = OperatorSettings(applicationContext)
         root =
             retainedMonitorRoot {
                 AppRoot(
                     applicationContext, DemoHarness.demoLiveFeed(stagedIntent, applicationContext),
                     DemoHarness.pairingScript(stagedIntent), diagnostics, DemoHarness.galleryFailureInjection(stagedIntent),
+                    operatorSettings.teleprompter(applicationContext),
                 )
             }
         val demo = root.demo
@@ -258,10 +260,7 @@ class MainActivity : ComponentActivity() {
         val debugSession: CameraSession? = demo?.first
         val pairingScript = root.pairingScript
         val debugSplitComparison = DemoHarness.splitComparison(intent)
-        val operatorSettings =
-            OperatorSettings(applicationContext).also { settings ->
-                debugPortraitAspect?.let { settings.portraitFeedAspect = it }
-            }
+        debugPortraitAspect?.let { operatorSettings.portraitFeedAspect = it }
         // The cache keeps to the operator's limit; a delivery run reading originals holds eviction.
         root.mediaCacheStore.limitBytes = { operatorSettings.cacheLimit.bytes }
         root.mediaCacheStore.evictionAllowed = { !root.mediaDeliveryCoordinator.isActive }
@@ -773,7 +772,7 @@ class MainActivity : ComponentActivity() {
                     }
                     val watchAssist =
                         remember(watching) {
-                            restoreNikonAssists(applicationContext, availableStoredLut = lutLibrary::contains)
+                            restoreNikonAssists(applicationContext, availableStoredLut = lutLibrary::contains, teleprompter = root.teleprompter)
                         }
                     // Follow Host (the default), Off or this device's own LUT, over the
                     // broadcaster's shared look (iOS `liveLUTSelection`).
@@ -978,7 +977,7 @@ class MainActivity : ComponentActivity() {
                     var monitorSessionRecoveryEnabled by remember(monitored) { mutableStateOf(true) }
                     val monitorAssist = remember(monitored) {
                         monitored?.let {
-                            restoreNikonAssists(applicationContext, debugAssistEffects, debugScopes, lutLibrary::contains).also { assists ->
+                            restoreNikonAssists(applicationContext, debugAssistEffects, debugScopes, lutLibrary::contains, root.teleprompter).also { assists ->
                                 debugSplitComparison?.let {
                                     assists.shared.setSplitComparison(true, vertical = it == FeedSplitOrientation.VERTICAL)
                                 }
@@ -1481,7 +1480,7 @@ class MainActivity : ComponentActivity() {
                         val primary = offlineBuckets.firstOrNull()
                         val offlineAssist =
                             remember(primary?.cameraID, offlineBuckets.size) {
-                                restoreNikonAssists(applicationContext, availableStoredLut = lutLibrary::contains)
+                                restoreNikonAssists(applicationContext, availableStoredLut = lutLibrary::contains, teleprompter = root.teleprompter)
                             }
                         MediaBrowseScreen(
                             cacheStore = mediaCacheStore,
@@ -1518,7 +1517,7 @@ class MainActivity : ComponentActivity() {
                     fun StandaloneSettings() {
                         val standaloneAssist =
                             remember {
-                                restoreNikonAssists(applicationContext, availableStoredLut = lutLibrary::contains)
+                                restoreNikonAssists(applicationContext, availableStoredLut = lutLibrary::contains, teleprompter = root.teleprompter)
                             }
                         val standaloneSession = remember(standaloneAssist) {
                             MonitorOperatorSessionModel(shell, standaloneAssist.shared, operatorSettings.displayPreferences,

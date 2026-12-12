@@ -71,6 +71,47 @@ import org.junit.runner.RunWith
 class NikonOperatorSettingsComposeTest {
     @get:Rule val composeRule = createComposeRule()
 
+    @Test fun disconnectedSettingsPreviewAndAcceptTheSharedOfflineScript() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = context.getSharedPreferences("teleprompter-settings-entry", Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        val file = Files.createTempDirectory(context.cacheDir.toPath(), "prompt-settings").resolve("script.properties").toFile()
+        val prompter = com.opencapture.opencine.appkit.MonitorTeleprompterModel(preferences, "test.", file) {
+            error("This test imports from the clipboard")
+        }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        show(OperatorSettings(preferences), MonitorSettingsTab.CONTROLS, assists = idleNikonAssists(prompter))
+        var previousClipboard: android.content.ClipData? = null
+        composeRule.runOnIdle {
+            previousClipboard = clipboard.primaryClip
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Script", "Read this saved script offline."))
+        }
+        try {
+            composeRule.onNodeWithTag("settings.controls.teleprompter").performScrollTo().performClick()
+            composeRule.onNodeWithTag("teleprompter.import.paste").performClick()
+            composeRule.waitUntil(timeoutMillis = 5_000) { prompter.candidate != null }
+            composeRule.onNodeWithTag("teleprompter.import.preview").assertIsDisplayed()
+            composeRule.runOnIdle { assertFalse(prompter.hasScript) }
+            composeRule.onNodeWithTag("teleprompter.import.use").performClick()
+            composeRule.runOnIdle {
+                assertEquals("Read this saved script offline.", prompter.script?.text)
+                assertFalse(prompter.playing)
+            }
+            composeRule.onNodeWithTag("teleprompter.close").performClick()
+            composeRule.onNodeWithTag("settings.controls.teleprompter").assertIsDisplayed()
+            composeRule.onNodeWithTag("monitor.settings.tab.Display").performScrollTo().performClick()
+            composeRule.onNodeWithText("DISP 2 · Clean").performScrollTo().performClick()
+            composeRule.onNodeWithTag("monitor.settings.display.toggle.clean.pin.PROMPT").performScrollTo().assertIsDisplayed()
+        } finally {
+            composeRule.runOnIdle {
+                previousClipboard?.let(clipboard::setPrimaryClip) ?: clipboard.clearPrimaryClip()
+            }
+            preferences.edit().clear().commit()
+            file.delete()
+            file.parentFile?.delete()
+        }
+    }
+
     @Test fun sharedSafetyControlsPersistExistingKeysAndEveryTabRemainsReachable() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val preferences = context.getSharedPreferences("z2-settings-page", Context.MODE_PRIVATE)
@@ -501,8 +542,11 @@ class NikonOperatorSettingsComposeTest {
         val settings = OperatorSettings(preferences)
         val stores = assistStores("z2-display-pins")
         val kept = restoreAssists(stores).shared.pinned
-        show(settings, MonitorSettingsTab.DISPLAY, assists = restoreAssists(stores))
+        show(settings, MonitorSettingsTab.CONTROLS, assists = restoreAssists(stores))
+        composeRule.onNodeWithTag("settings.controls.teleprompter").assertDoesNotExist()
+        composeRule.onNodeWithTag("monitor.settings.tab.Display").performScrollTo().performClick()
         composeRule.onNodeWithText("DISP 2 · Clean").performScrollTo().performClick()
+        composeRule.onNodeWithTag("monitor.settings.display.toggle.clean.pin.PROMPT").assertDoesNotExist()
         for (tool in kept) {
             composeRule.onNodeWithTag("monitor.settings.display.toggle.clean.pin.${tool.name}")
                 .performScrollTo().performClick()

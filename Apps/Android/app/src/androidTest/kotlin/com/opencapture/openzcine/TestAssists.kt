@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import com.opencapture.opencine.appkit.CamerasModel
 import com.opencapture.opencine.appkit.MonitorAssistState
+import com.opencapture.opencine.appkit.MonitorTeleprompterModel
 import com.opencapture.opencine.appkit.MonitorControlModel
 import com.opencapture.opencine.appkit.MonitorOperatorSessionModel
 import com.opencapture.opencine.appkit.SavedCamerasStore
@@ -16,8 +17,8 @@ import com.opencapture.opencine.nikon.NikonOpenCineSession
 import com.opencapture.openzcine.settings.OperatorSettings
 
 /** An in-memory assist set with nothing switched on and nothing saved. */
-internal fun idleNikonAssists(): NikonAssists =
-    NikonAssists(MonitorAssistState().apply { syncVisible(emptySet()) }, FeedLutSelection.BuiltIn(FeedLut.LOG3G10_709)) {}
+internal fun idleNikonAssists(teleprompter: MonitorTeleprompterModel? = null): NikonAssists =
+    NikonAssists(MonitorAssistState(teleprompter = teleprompter).apply { syncVisible(emptySet()) }, FeedLutSelection.BuiltIn(FeedLut.LOG3G10_709)) {}
 
 /** The monitor's display owner as MainActivity builds it, over a shell with no saved cameras. */
 @Composable

@@ -3,8 +3,11 @@ package com.opencapture.openzcine
 import com.opencapture.monitorui.MonitorAssistTool
 import com.opencapture.monitorui.MonitorGuideAspect
 import com.opencapture.opencine.appkit.MonitorAssistState
+import com.opencapture.opencine.appkit.MonitorTeleprompterModel
 import com.opencapture.monitorui.MonitorLevelStyle
 import com.opencapture.opencine.appkit.MonitorDisplayMode
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -14,14 +17,24 @@ import kotlin.test.assertTrue
 import com.opencapture.opencine.nikon.LiveFrame
 import com.opencapture.opencine.nikon.LiveFrameSource
 
+internal fun TemporaryFolder.nikonAssistStateWithTeleprompter(): MonitorAssistState {
+    val owner = MonitorTeleprompterModel(TestSharedPreferences(), "test.", root.resolve("script.properties")) {
+        error("Unexpected network access")
+    }
+    return restoreNikonAssists(TestSharedPreferences(), TestSharedPreferences(), TestSharedPreferences(), teleprompter = owner).shared
+}
+
 /**
  * Android's half of the shared clean-view contract (#256). The rule itself is asserted once in the
  * core (`MonitorChromePolicy`); this covers the Kotlin projections the Compose shell renders from.
  */
 class MonitorCleanViewPolicyTest {
+    @get:Rule val folder = TemporaryFolder()
+
     /** Every tool switched on, nothing pinned: the stored set the DISP filter projects from. */
     private fun allOn(): MonitorAssistState =
-        MonitorAssistState(pinnedNames = emptySet()).apply {
+        folder.nikonAssistStateWithTeleprompter().apply {
+            pinned = emptySet()
             syncVisible(MonitorAssistTool.entries.toSet())
         }
 

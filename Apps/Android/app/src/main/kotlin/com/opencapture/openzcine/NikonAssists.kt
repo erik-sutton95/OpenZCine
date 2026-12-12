@@ -20,6 +20,7 @@ import com.opencapture.monitorui.MonitorWaveformMode
 import com.opencapture.monitorui.MonitorZebraUnit
 import com.opencapture.opencine.appkit.MonitorAssistDefaults
 import com.opencapture.opencine.appkit.MonitorAssistState
+import com.opencapture.opencine.appkit.MonitorTeleprompterModel
 import com.opencapture.opencine.appkit.MonitorInterfaceLayoutModel
 import com.opencapture.opencine.appkit.MonitorInterfaceLayoutStore
 import com.opencapture.opencine.appkit.MonitorSetupPart
@@ -375,12 +376,13 @@ internal fun restoreNikonAssists(
     debugEffects: FeedEffects? = null,
     debugScopes: List<ScopeKind>? = null,
     availableStoredLut: (StoredLutSelection) -> Boolean = { true },
+    teleprompter: MonitorTeleprompterModel? = null,
 ): NikonAssists =
     restoreNikonAssists(
         context.getSharedPreferences(ASSIST_PREFERENCES, Context.MODE_PRIVATE),
         context.getSharedPreferences(OPERATOR_PREFERENCES, Context.MODE_PRIVATE),
         context.getSharedPreferences(PLAYBACK_PREFERENCES, Context.MODE_PRIVATE),
-        debugEffects, debugScopes, availableStoredLut,
+        debugEffects, debugScopes, availableStoredLut, teleprompter,
     ).also {
         MonitorAnalysisPanelPlacementStore(context).movePanelCentres(into = it.shared)
         StoredPanelCenter(context, LIVE_AUDIO_METER_PLACEMENT, "audio").moveAudioCentre(into = it.shared)
@@ -397,6 +399,7 @@ internal fun restoreNikonAssists(
     debugEffects: FeedEffects? = null,
     debugScopes: List<ScopeKind>? = null,
     availableStoredLut: (StoredLutSelection) -> Boolean = { true },
+    teleprompter: MonitorTeleprompterModel? = null,
 ): NikonAssists {
     val legacy = if (assist.contains(STATE_KEY)) null else LegacyNikonAssists(assist, operator, playback)
     val shared =
@@ -411,6 +414,7 @@ internal fun restoreNikonAssists(
             playbackNames = assist.getStringSet(PLAYBACK_KEY, null) ?: legacy?.playbackTools.orEmpty(),
             onPersistPlayback = { assist.edit().putStringSet(PLAYBACK_KEY, it).apply() },
             defaults = nikonAssistDefaults,
+            teleprompter = teleprompter,
         )
     if (legacy != null) {
         legacy.copyInto(shared)
