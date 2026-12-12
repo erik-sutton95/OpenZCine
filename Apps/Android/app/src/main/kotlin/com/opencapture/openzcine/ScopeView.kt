@@ -130,23 +130,28 @@ fun scopeSamplingDemand(
     )
 }
 
-/** Host thermal reports enter the shared scope cadence without a separate app scheduler. */
-internal fun scopePeriodNanos(activeScopeCount: Int, thermalTier: AndroidThermalTier): Long =
-    ScopeSampler.minIntervalNs(activeScopeCount, thermalTier.scopeMultiplier)
+/**
+ * Host thermal reports enter the shared scope cadence without a separate app scheduler. Battery
+ * saver sheds scopes as a serious device does (never loosening a hotter tier); the picture keeps
+ * its rate either way.
+ */
+internal fun scopePeriodNanos(
+    activeScopeCount: Int, thermalTier: AndroidThermalTier, powerSave: Boolean = false,
+): Long = ScopeSampler.minIntervalNs(activeScopeCount, thermalTier.scopeMultiplier(powerSave))
 
-private val AndroidThermalTier.scopeMultiplier: Double
-    get() = ScopeSampler.thermalMultiplier(when (this) {
+private fun AndroidThermalTier.scopeMultiplier(powerSave: Boolean): Double =
+    ScopeSampler.thermalMultiplier(when (this) {
         AndroidThermalTier.NOMINAL, AndroidThermalTier.FAIR -> 0
         AndroidThermalTier.SERIOUS -> 3
         AndroidThermalTier.CRITICAL -> 4
-    })
+    }, powerSave)
 
 /** Keeps a floating panel wholly inside the physical viewport's safe drawing bounds. */
 fun clampScopeFrame(frame: MonitorRect, bounds: MonitorRect): MonitorRect {
     val width = min(frame.width, bounds.width)
     val height = min(frame.height, bounds.height)
-    val maxX = bounds.x + bounds.width - width
-    val maxY = bounds.y + bounds.height - height
+    val maxX = bounds.x + (bounds.width - width)
+    val maxY = bounds.y + (bounds.height - height)
     return MonitorRect(
         x = frame.x.coerceIn(bounds.x, maxX),
         y = frame.y.coerceIn(bounds.y, maxY),
@@ -235,6 +240,7 @@ internal data class ScopeTickInputs(
 internal fun rememberNikonLiveScopeBundles(
     selectedScopes: Set<ScopeKind>, assist: MonitorAssistState,
     cameraInput: ExposureAssistCameraInput, thermalTier: AndroidThermalTier, source: LiveFrameSource,
+    powerSave: Boolean = false,
 ): Flow<ScopeAssistBundle>? {
     val displayed = ScopeKind.canonical.filter(selectedScopes::contains)
     // This guard also stops all collection when no displayed panel exists.
@@ -245,9 +251,11 @@ internal fun rememberNikonLiveScopeBundles(
     val vectorLut = ScopeVectorLutRequest(mapping.transfer)
     val bus = remember { ScopeSampleBus() }
     val inputs = ScopeTickInputs(ScopeKind.canonical.filter(displayed::contains).toSet(), assist, mapping,
-        vectorLut, scopePeriodNanos(displayed.size, thermalTier))
+        vectorLut, scopePeriodNanos(displayed.size, thermalTier, powerSave))
     LaunchedEffect(source, inputs) {
-        withContext(Dispatchers.Default) { pumpLiveScopes(source.frames, inputs, bus, thermalTier.scopeMultiplier) }
+        withContext(Dispatchers.Default) {
+            pumpLiveScopes(source.frames, inputs, bus, thermalTier.scopeMultiplier(powerSave))
+        }
     }
     return remember(bus) { bus.publications.map { it.bundle } }
 }
@@ -271,14 +279,14 @@ internal data class NikonPlaybackScopeConfiguration(
 @Composable
 internal fun rememberNikonPlaybackScopeConfiguration(
     selected: Set<ScopeKind>, assist: MonitorAssistState, cameraInput: ExposureAssistCameraInput,
-    thermalTier: AndroidThermalTier,
+    thermalTier: AndroidThermalTier, powerSave: Boolean = false,
 ): NikonPlaybackScopeConfiguration? {
     val mapping = remember(cameraInput) { resolveExposureAssistMapping(cameraInput) } ?: return null
     val vector = ScopeVectorLutRequest(mapping.transfer)
     val wantsVector = ScopeKind.VECTORSCOPE in selected
     val look = remember(vector, wantsVector) { if (wantsVector) vector.cube() else null }
     return NikonPlaybackScopeConfiguration(ScopeTickInputs(selected, assist, mapping, vector,
-        scopePeriodNanos(selected.size, thermalTier)), look)
+        scopePeriodNanos(selected.size, thermalTier, powerSave)), look)
 }
 
 /**

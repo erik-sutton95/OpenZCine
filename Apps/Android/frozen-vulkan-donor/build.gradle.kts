@@ -7,7 +7,11 @@ plugins {
 
 android {
     namespace = "com.opencapture.openzcine.frozen.vulkan"
-    compileSdk = libs.versions.androidCompileSdk.get().toInt()
+    compileSdk {
+        version = release(libs.versions.androidCompileSdk.get().toInt()) {
+            minorApiLevel = libs.versions.androidCompileSdkMinor.get().toInt()
+        }
+    }
     ndkVersion = "28.2.13676358"
 
     defaultConfig {

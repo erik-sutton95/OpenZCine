@@ -5,6 +5,8 @@ import OpenCineAppKit
 import OpenCineApple
 import OpenCineCameraControls
 import OpenCineCore
+import OpenCineMedia
+import OpenCineNikon
 import OpenZCineCore
 import SwiftUI
 import UIKit
@@ -36,6 +38,11 @@ enum LiveDesign {
     static var info: Color {
         MonitorTheme.edrSRGB(red: 0.10, green: 0.58, blue: 0.98, gain: MonitorTheme.hdrGain)
     }
+    /// The Yellow peaking swatch: the detector's own paint (`MonitorPeakingColor.yellow`).
+    static var peakingYellow: Color {
+        MonitorTheme.edrSRGB(
+            red: 1, green: 214.0 / 255, blue: 10.0 / 255, gain: MonitorTheme.hdrGain)
+    }
 
     /// Standard height for the bottom control bars (assist toolbar + value strip).
     static let controlHeight: CGFloat = 58
@@ -58,6 +65,18 @@ struct MonitorExperience: View {
             // frame, above every piece of chrome.
             .overlay {
                 InstantReviewOverlay()
+            }
+            // Interval sequences and open Bulb or Time exposures (#459): progress, countdown
+            // and the open time, at the top of the picture.
+            .overlay(alignment: .top) {
+                ExposureClockBadge()
+            }
+            // Red night display (#459): the whole monitor through a red filter.
+            .overlay {
+                if model.redNightDisplay {
+                    Color.red.blendMode(.multiply).ignoresSafeArea().allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
             // The same explicit grant confirmation as the other watcher hosts. The captured
             // request retains its actual relay owner, source and control revision.
@@ -186,6 +205,7 @@ struct LiveFeedModule: View {
     /// height, and the derived 16:9 box renders oversized and shifted up — the fill-mode "cropped
     /// on top and right" bug. Nil (landscape) keeps the measured path unchanged.
     var fixedContentHeight: Double? = nil
+    var referenceViewportWidth: Double? = nil
 
     private struct PictureSource: Hashable {
         let monitor: UUID?
@@ -285,6 +305,8 @@ struct LiveFeedModule: View {
             enabled: pictureInteractive,
             focus: MonitorPictureFocusInteraction(
                 locked: model.focusPointLocked,
+                // The AF tray switch: off, the picture ignores focus taps and holds.
+                touch: model.operatorSession.touchFocus,
                 current: {
                     pictureSource == captured && presentationScale == capturedScale
                         && pictureInteractive
@@ -301,17 +323,52 @@ struct LiveFeedModule: View {
                     case .none: break
                     }
                 }
-            }, presentationScale: capturedScale
+            }, presentationScale: capturedScale,
+            pictureOverlay: { zoom in
+                AnyView(referenceOverlay(size: size, zoom: zoom))
+            }
         ) { progress in
             ZStack {
                 LiveFrameRaster(width: width, height: height)
                 LiveFeedFocusOverlay(lockProgress: progress)
+                FocusPullMarksOverlay(size: size)
                 if model.demoUIMode {
                     DemoFocusPointerSurface(model: model, size: size)
                 }
             }
         }
         .overlay { FeedAlignedAssists() }
+        .overlay(alignment: .top) { FocusPunchBadge() }
+    }
+
+    @ViewBuilder private func referenceOverlay(size: CGSize, zoom: MonitorPlaybackZoom) -> some View
+    {
+        if model.referenceLiveAvailable
+            || (DemoHarness.referenceSplitReview && model.isDemoSession),
+            let aspect = model.liveFrameAspect, aspect > 0
+        {
+            let source = CGSize(width: aspect, height: 1)
+            let bounds = CGRect(origin: .zero, size: size)
+            let base = PlaybackVideoLayout.aspectFitRect(videoSize: source, in: bounds)
+            let scale = desqueezeScale(model.liveDesqueeze)
+            let width = base.width * scale.width * zoom.scale
+            let height = base.height * scale.height * zoom.scale
+            let outerWidth = min(referenceViewportWidth ?? size.width, size.width)
+            let crop = CGRect(
+                x: model.displayedFeedRotation.isVertical ? 0 : (size.width - outerWidth) / 2,
+                y: 0, width: model.displayedFeedRotation.isVertical ? size.width : outerWidth,
+                height: size.height)
+            MonitorReferenceOverlay(
+                store: model.referenceStore,
+                imageRect: CGRect(
+                    x: (size.width - width) / 2 + zoom.offset.width,
+                    y: (size.height - height) / 2 + zoom.offset.height, width: width, height: height
+                ),
+                viewport: crop, displayAspect: model.referenceDisplayAspect(source: aspect),
+                mirrorHorizontal: model.liveFeedMirrored,
+                mirrorVertical: model.liveFeedMirroredVertically,
+                clockwiseTurns: model.referenceClockwiseTurns, interactive: pictureInteractive)
+        }
     }
 
 }
@@ -519,6 +576,40 @@ private struct DemoFocusPointerSurface: UIViewRepresentable {
                 model.demoMoveEyeBox(to: location, feedSize: size)
             }
         }
+    }
+}
+
+/// The sequence badge (frames taken and the time to the next frame, as the Interval tab's
+/// display options say) and, outside a sequence, how long a Bulb or Time exposure has been open.
+/// Never intercepts touches.
+struct ExposureClockBadge: View {
+    @Environment(NativeAppModel.self) private var model
+
+    var body: some View {
+        if model.isIntervalRunning || model.stillOpenShutterSince != nil {
+            TimelineView(.periodic(from: .now, by: 0.5)) { context in
+                if let text = label(at: context.date) {
+                    Text(text)
+                        .font(MonitorTheme.font(12, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(MonitorTheme.text)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Capsule().fill(Color.black.opacity(0.6)))
+                        .padding(.top, 54)
+                        .accessibilityIdentifier("monitor.exposureClock")
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func label(at date: Date) -> String? {
+        if let run = model.intervalRun, run.isRunning {
+            return run.overlayLabel(
+                at: NativeAppModel.intervalClock(), showCountdown: model.intervalShowsCountdown,
+                showProgress: model.intervalShowsProgress)
+        }
+        guard let since = model.stillOpenShutterSince else { return nil }
+        return "Open \(NikonClockText.elapsed(date.timeIntervalSince(since)))"
     }
 }
 

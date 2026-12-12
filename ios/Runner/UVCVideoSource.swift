@@ -1,5 +1,6 @@
 import CoreImage
 import OpenCineApple
+import OpenZCineCore
 import UIKit
 
 // HDMI/UVC capture glue. The capture source itself (`UVCVideoSource`, its states and the
@@ -25,7 +26,11 @@ extension UVCVideoSourceState {
         case .permissionDenied:
             "Allow camera access in Settings so the app can read the capture device."
         case .waitingForDevice:
-            "Connect the HDMI capture device and the camera's HDMI output."
+            #if targetEnvironment(macCatalyst)
+                "Choose the HDMI / USB input in Operator Setup > Link, and connect the camera output."
+            #else
+                "Connect the HDMI capture device and the camera's HDMI output."
+            #endif
         case .starting:
             "Starting HDMI capture…"
         case .streaming(let deviceName, let format):
@@ -105,5 +110,129 @@ actor UVCFrameRenderer {
             })
         else { return nil }
         return UVCFrameHandoff(image: UIImage(cgImage: rendered))
+    }
+}
+
+// MARK: - HDMI pill (S10-013)
+
+/// The HDMI pill on the monitor: whether the picture is HDMI, at a glance, since latency and
+/// quality differ from the camera's own live view.
+enum HDMIPillState: Equatable {
+    case off, starting, on
+
+    init(source: VideoSourceKind, capture: UVCVideoSourceState) {
+        guard source == .hdmiCapture else {
+            self = .off
+            return
+        }
+        switch capture {
+        case .streaming: self = .on
+        case .starting: self = .starting
+        case .unsupportedDevice, .permissionDenied, .waitingForDevice, .failed: self = .off
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .off: "OFF"
+        case .starting: "STARTING"
+        case .on: "ON"
+        }
+    }
+
+    /// The pill shows while a capture device is attached, and while HDMI is the source so the
+    /// operator can always switch back; otherwise it stays off the toolbar.
+    static func isShown(supportedHardware: Bool, deviceAttached: Bool, source: VideoSourceKind)
+        -> Bool
+    {
+        supportedHardware && (deviceAttached || source == .hdmiCapture)
+    }
+}
+
+/// What a tap on the HDMI pill does: switch between the camera's live view and HDMI when the
+/// session offers a source switch, else open the HDMI settings (a capture-only monitor has no
+/// camera picture to switch to).
+enum HDMIPillTap: Equatable {
+    case switchTo(VideoSourceKind)
+    case openSettings
+
+    init(source: VideoSourceKind, canSwitch: Bool) {
+        guard canSwitch else {
+            self = .openSettings
+            return
+        }
+        self = .switchTo(source == .hdmiCapture ? .cameraLiveView : .hdmiCapture)
+    }
+}
+
+// MARK: - Signal loss (S10-017, S14-006)
+
+extension UVCVideoSourceState {
+    /// Operator copy while capture restarts after a live picture stopped.
+    static let signalLostMessage =
+        "HDMI signal lost. Restarting capture until it returns…"
+
+    /// Whether `next` is capture coming back after a live picture stopped: a streaming source
+    /// that restarts, and every restart after it until a frame arrives.
+    static func isRecoveringSignal(
+        previous: UVCVideoSourceState, next: UVCVideoSourceState, wasRecovering: Bool
+    ) -> Bool {
+        guard case .starting = next else { return false }
+        return previous.isStreaming || wasRecovering
+    }
+}
+
+// MARK: - Capture device and mode choice (S10-014)
+
+extension UVCCaptureMode {
+    /// The mode as the operator reads it: `1080p 59.94`, `2160p 30`, or the size for anything
+    /// that is not a 16:9 broadcast size (`4096×2160 24`).
+    var operatorLabel: String {
+        let broadcast =
+            [2160, 1080, 720].contains(height)
+            && UVCCaptureFormatPolicy.isBroadcastShaped(
+                width: width, height: height)
+        let size = broadcast ? "\(height)p" : "\(width)×\(height)"
+        let rate = (framesPerSecond * 100).rounded() / 100
+        let rateText =
+            rate == rate.rounded()
+            ? "\(Int(rate))"
+            : String(format: "%.2f", rate).replacingOccurrences(
+                of: #"0$"#, with: "", options: .regularExpression)
+        return "\(size) \(rateText)"
+    }
+}
+
+/// The capture mode the operator chose for each capture device, remembered across launches.
+/// No entry is Automatic: the capture source's own pick at the camera's frame rate.
+struct HDMICaptureModeStore {
+    static let key = "hdmi.capture.modes"
+    let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    /// The remembered mode for `deviceID`, nil for Automatic.
+    func mode(for deviceID: String) -> UVCCaptureMode? {
+        (defaults.dictionary(forKey: Self.key)?[deviceID] as? String)
+            .flatMap(UVCCaptureMode.init(storageValue:))
+    }
+
+    /// Remembers `mode` for `deviceID`; nil returns the device to Automatic.
+    func setMode(_ mode: UVCCaptureMode?, for deviceID: String) {
+        var modes = defaults.dictionary(forKey: Self.key) ?? [:]
+        modes[deviceID] = mode?.storageValue
+        defaults.set(modes, forKey: Self.key)
+    }
+}
+
+/// Names for a device menu: two identical dongles read as `Name` and `Name 2`.
+enum HDMICaptureDeviceNames {
+    static func distinct(_ devices: [(id: String, name: String)]) -> [(id: String, name: String)] {
+        var seen: [String: Int] = [:]
+        return devices.map { device in
+            let count = (seen[device.name] ?? 0) + 1
+            seen[device.name] = count
+            return (device.id, count == 1 ? device.name : "\(device.name) \(count)")
+        }
     }
 }

@@ -67,13 +67,16 @@ Readouts are authoritative: timecode comes only from the camera frame accepted
 for display, and camera values from the property snapshot. A missing or
 unsupported value shows as unavailable, never as a demo value.
 
-### Voice Control
+### Voice control
 
-On Android 12 or later with an on-device English recognizer, open **Settings →
-Controls → Voice Control** to choose whether to allow Start, Stop and Recall
-preset. In the Field Monitor, expand the tools menu and tap **Voice**, the last
-item, to listen. Allow microphone access when asked. If the phone needs the
-English (US) speech model, install it in Android's speech settings first.
+On Android 12 or later with an on-device English recognizer, expand View
+Assist in the Field Monitor. Tap **Voice**, the last tool, to start listening.
+Allow microphone access when asked. If the phone needs the English (US) speech
+model, install it in Android's speech settings first.
+
+Long-press **Voice** to open **Settings → Controls** at the **Voice control**
+card, even when all three commands are off. Turn on at least one of Start
+recording, Stop recording or Recall preset before tapping **Voice** to listen.
 
 - “Camera, start” or “Camera, record” starts a clip.
 - “Camera, stop” ends the current clip.
@@ -81,14 +84,37 @@ English (US) speech model, install it in Android's speech settings first.
   or say “Camera, load next” or “Camera, load previous” to step through the saved
   presets in the order shown in Settings.
 
-Voice pauses while Settings is open. It resumes on return to the same camera
-if it was listening before. If the speech service ends a listening session,
+Opening Settings pauses listening. Voice resumes only if it was already on, at
+least one command is enabled and you return to the same camera and mode
+without reconnecting. Locking the monitor, leaving the app or starting a live
+stream turns listening off. If the speech service ends a listening session,
 tap **Voice** again.
+
+While Voice is armed, the mic stays visible when you collapse View Assist.
+Tap **Voice** again to stop listening.
 
 ### Anamorphic Desqueeze
 
 Horizontal and vertical desqueeze scale the picture in live view and playback,
 with 1.6× and a custom 1.00× to 2.00× ratio in 0.01 steps. Display only.
+
+## Reference frame
+
+Expand the View Assist tray in Live View and tap **REF** to open the Reference
+options, then tap **Save live frame**. You can also pause a video in Media and
+tap the reference button (**Use as reference**) in the header. A reference saved
+from Media shows when you return to a compatible live picture. The app keeps one
+reference on this phone after a restart or camera reconnect. Saving again asks
+**Replace reference?** first.
+
+With a saved reference that fits the live picture, tap **REF** to show or hide
+it. Touch and hold **REF** to open the options. Choosing a **Mode** shows the
+reference. **Blend** starts at 50% opacity. In **Split**, choose **Left** or
+**Right** for the reference and drag the divider to change how much of each
+image you see. Split starts at 100% opacity. Lower it to see the live picture
+through the reference on the chosen side. Each mode keeps its own opacity.
+If the framing differs, match the aspect and desqueeze or replace the
+reference. The comparison appears in Live View only.
 
 ## Level
 
@@ -136,6 +162,8 @@ Build recipes: [Setup](../../guides/setup/#android). Architecture:
 - **Camera control and photography mode** match iOS: pickers from the body's
   own descriptors, the focus dial (off by default), photo chrome, instant
   playback and burst stacks.
+- **Camera presets** in **Settings → Controls** save and recall exposure and white balance
+  for the connected Nikon model.
 - **Media** browses every card, pages newest first across slots, plays
   progressive proxies with assists, and filters by the tab you are on.
 - **Delivery**: native Share, Save to Gallery and Frame.io use only finalized
@@ -178,4 +206,4 @@ with plain-language tester notes. Maintainer setup:
 10 and newer is attached to
 [GitHub Releases](https://github.com/erik-sutton95/OpenZCine/releases). Remove a
 copy installed from Play or an APK mirror first. That copy is signed by Google
-and cannot be updated by the APK. Release window: [0.2.8](../../releases/0-2-8/).
+and cannot be updated by the APK. Release window: [0.3.0](../../releases/0-3-0/).

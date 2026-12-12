@@ -132,9 +132,11 @@ struct MediaBrowserView: View {
     @Environment(\.monitorWindowGeometry) private var windowGeometry
     @Environment(MonitorDeliveryCoordinator.self) private var deliveryCoordinator
     @State private var playing: MonitorMediaGalleryOpen<MediaClip>?
+    /// A photo or a burst series: one cover, so a swipe pages between them.
     @State private var photo: MonitorMediaGalleryOpen<MediaClip>?
-    @State private var series: MonitorMediaGalleryOpen<MediaClip>?
     @State private var deliveryRequest: NikonDeliveryRequest?
+    /// A Follow Latest arrival waiting for the viewer it replaces to finish dismissing.
+    @State private var pendingFollow: MonitorMediaGalleryOpen<MediaClip>?
 
     var body: some View {
         ZStack {
@@ -149,16 +151,20 @@ struct MediaBrowserView: View {
                     managesVisibility: false,
                     deletionDetail: nikonDeletionDetail,
                     facts: { record in
-                        .init(
+                        // A cell reads its own clip's progress only, so one clip's transfer
+                        // ticks never re-render the other cells (OPENZCINE-IOS-1W).
+                        let progress = model.mediaDownloadProgress[record.payload.id]
+                        return .init(
                             resolution: record.payload.resolutionBucket?.rawValue,
                             byteCount: record.payload.sizeBytes > 0
                                 ? record.payload.sizeBytes : nil,
                             durationSeconds: nil, dateKey: nil, colorLabel: nil,
-                            progress: model.isClipStreaming(record.payload)
-                                ? model.mediaDownloadProgress[record.payload.id] : nil,
+                            progress: model.isClipStreaming(record.payload) ? progress : nil,
                             // Every running camera stream has a reading (the player's, the
-                            // gallery's Download, a Share), and none outlives its stream.
-                            transferRate: model.mediaDownloadRates.rate(record.payload.id))
+                            // gallery's Download, a Share), and none outlives its stream; a clip
+                            // without progress has no stream, so its cell skips the shared rates.
+                            transferRate: progress == nil
+                                ? nil : model.mediaDownloadRates.rate(record.payload.id))
                     },
                     cell: { record, context in
                         model.mediaCellItem(
@@ -186,7 +192,7 @@ struct MediaBrowserView: View {
                     let clip = request.record.payload
                     MediaClipThumbnail(
                         clip: clip, list: request.list,
-                        isDownloaded: model.isClipDownloaded(clip),
+                        isDownloaded: model.isGalleryClipDownloaded(clip),
                         localURL: model.clipLocalURL(clip),
                         thumbnailURL: model.clipThumbnailURL(clip),
                         needsDuration: request.resolvedDuration == nil,
@@ -202,23 +208,21 @@ struct MediaBrowserView: View {
             deliveryOverlays
         }
         .ignoresSafeArea().observeMonitorWindowGeometry()
+        // Follow Latest (#439): each completed camera listing may hold a new capture to open.
+        .onChange(of: followLatestTrigger) { followLatest() }
         .overlay {
             MonitorOperatorDeliveryChrome(
                 model: deliveryCoordinator.lifetime, scope: .surface, remoteDisplayName: "Frame.io")
         }
-        .fullScreenCover(item: $playing) { request in
+        .fullScreenCover(item: $playing, onDismiss: presentPendingFollow) { request in
             MediaPlayerView(
                 clips: request.playlist.map(\.payload), startingAt: request.record.payload,
                 opening: request
             )
             .environment(model).environment(deliveryCoordinator)
         }
-        .fullScreenCover(item: $photo) { request in
-            MediaPhotoViewer(clip: request.record.payload, opening: request)
-                .environment(model).environment(deliveryCoordinator)
-        }
-        .fullScreenCover(item: $series) { request in
-            MediaBurstSeriesView(opening: request)
+        .fullScreenCover(item: $photo, onDismiss: presentPendingFollow) { request in
+            MediaStillPager(opening: request)
                 .environment(model).environment(deliveryCoordinator)
         }
         .animation(.spring(duration: 0.32), value: deliveryCoordinator.isActive)
@@ -245,8 +249,13 @@ struct MediaBrowserView: View {
                     share: true, delete: model.canDeleteMedia([record.payload]))
             }, deletionMessage: { model.deletionConfirmMessage(for: $0.map(\.payload)) },
             openNotice: { record in
-                MediaClipFilename.isR3D(record.payload.filename)
-                    ? "R3D master - no playable proxy was found for this clip." : nil
+                let name = record.payload.filename
+                let kind =
+                    MediaClipFilename.isNRAW(name)
+                    ? "N-RAW" : MediaClipFilename.isR3D(name) ? "R3D" : nil
+                return kind.map {
+                    "\($0) master. This phone cannot play it; record with proxies on to play the take here."
+                }
             })
     }
     private func navigate(_ action: MonitorMediaGalleryNavigation) {
@@ -261,13 +270,44 @@ struct MediaBrowserView: View {
     private func open(_ request: MonitorMediaGalleryOpen<MediaClip>) {
         guard model.mediaLibrary?.isCurrent(request.admission) == true else { return }
         let clip = request.record.payload
-        if model.burstSeries(for: clip) != nil {
-            series = request
-        } else if clip.mediaKind == .photo {
+        if model.burstSeries(for: clip) != nil || clip.mediaKind == .photo {
             photo = request
         } else {
             playing = request
         }
+    }
+    private struct FollowLatestTrigger: Equatable {
+        let records: UInt64?
+        let listing: Bool
+    }
+    private var followLatestTrigger: FollowLatestTrigger {
+        .init(records: model.mediaLibrary?.recordsRevision, listing: model.mediaFetchInProgress)
+    }
+    /// Opens the newest arrival in place of whatever viewer is up, on the current grid's list.
+    private func followLatest() {
+        guard let library = model.mediaLibrary, let clip = model.takeFollowLatestArrival(),
+            let record = library.records.first(where: { $0.payload.id == clip.id })
+        else { return }
+        guard record.facts.playbackEligible != false else { return }
+        // The viewer's list is the grid in its order, of the arrival's kind (as a tap opens it).
+        let byID = Dictionary(
+            library.records.map { ($0.payload.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let kind = record.facts.presentationKind ?? record.asset.kind
+        let playlist = model.filteredMediaClips.compactMap { byID[$0.id] }.filter {
+            ($0.facts.presentationKind ?? $0.asset.kind) == kind
+                && $0.facts.playbackEligible != false
+        }
+        let request = MonitorMediaGalleryOpen(
+            record: record, playlist: playlist, admission: library.actionToken)
+        guard playing != nil || photo != nil else { return open(request) }
+        pendingFollow = request
+        playing = nil
+        photo = nil
+    }
+    private func presentPendingFollow() {
+        guard let request = pendingFollow else { return }
+        pendingFollow = nil
+        open(request)
     }
     private func begin() {
         model.refreshMediaClips()
@@ -320,7 +360,9 @@ extension NativeAppModel {
         _ clip: MediaClip, list: Bool, selecting: Bool, duration: String?,
         projection: NikonAppGalleryProjection
     ) -> MonitorMediaItem {
-        let downloaded = isClipDownloaded(clip)
+        // One file read per clip, kept until its bytes change (OPENZCINE-IOS-1W).
+        let onDisk = mediaClipDiskSizes.size(of: clip, in: mediaClipStore)
+        let downloaded = Self.isDownloaded(clip, onDisk: onDisk)
         let raw = projection.rawSibling(of: clip) != nil
         return MediaClipCellPresentation.item(
             clip: clip,
@@ -328,7 +370,8 @@ extension NativeAppModel {
                 ? MediaClipCellPresentation.metadataLine(
                     clip, hasRawSibling: raw, duration: duration, isDownloaded: downloaded) : "",
             isDownloaded: downloaded,
-            cacheProgress: mediaDownloadProgress[clip.id] ?? clipBufferedFraction(clip),
+            cacheProgress: mediaDownloadProgress[clip.id]
+                ?? Self.bufferedFraction(clip, onDisk: onDisk),
             isStreaming: isClipStreaming(clip), hasRawSibling: raw,
             burstCount: projection.series(for: clip)?.count,
             duration: duration, list: list, selecting: selecting)
@@ -497,6 +540,35 @@ private func nikonDeletionDetail(_ progress: MonitorMediaDeletionProgress) -> St
         ? "\(progress.completed) of \(progress.total) files · incl. RAW + copies" : nil
 }
 
+/// The gallery's stills under one cover: a photo opens the photo page, a burst its series page,
+/// and a sideways swipe at 1x shows the neighbouring item of the gallery's order in place.
+private struct MediaStillPager: View {
+    @Environment(NativeAppModel.self) private var model
+    let opening: MonitorMediaGalleryOpen<MediaClip>
+    @State private var current: MonitorMediaGalleryOpen<MediaClip>?
+
+    var body: some View {
+        let shown = current ?? opening
+        Group {
+            if model.burstSeries(for: shown.record.payload) != nil {
+                MediaBurstSeriesView(opening: shown, swipeTo: swipeTo)
+            } else {
+                MediaPhotoViewer(
+                    clip: shown.record.payload, opening: shown, swipeList: shown.playlist,
+                    swipeTo: swipeTo)
+            }
+        }
+        // Each item gets a fresh page, so its picture, rating and stream state start clean.
+        .id(shown.record.payload.id)
+    }
+
+    private func swipeTo(_ record: MonitorMediaRecord<MediaClip>) {
+        let shown = current ?? opening
+        guard model.mediaLibrary?.isCurrent(shown.admission) == true else { return }
+        current = .init(record: record, playlist: shown.playlist, admission: shown.admission)
+    }
+}
+
 /// "Manage series" view: the frames of one burst series in a grid, with per-frame open (rate /
 /// share / single-frame delete via the photo viewer) and a destructive "delete the whole set"
 /// action. A series that loses frames until one remains degrades back to a normal grid cell.
@@ -504,6 +576,8 @@ private struct MediaBurstSeriesView: View {
     @Environment(NativeAppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let opening: MonitorMediaGalleryOpen<MediaClip>
+    /// Shows the gallery item a sideways swipe lands on; the series pages as one item.
+    var swipeTo: ((MonitorMediaRecord<MediaClip>) -> Void)? = nil
     private var representative: MediaClip { opening.record.payload }
     @State private var members: [MediaClip] = []
     @State private var records: [MonitorMediaRecord<MediaClip>] = []
@@ -530,7 +604,8 @@ private struct MediaBurstSeriesView: View {
                         admission: returnAdmission ?? opening.admission),
                     collection: members,
                     onSelected: { selectedID = $0.id },
-                    onDeletedReturning: { advanceAfterDeletion(of: selected, admission: $0) }
+                    onDeletedReturning: { advanceAfterDeletion(of: selected, admission: $0) },
+                    swipeList: opening.playlist, swipeTo: swipeTo
                 )
                 .id("\(selected.id)#\(pageRevision.uuidString)")
             }
@@ -645,6 +720,9 @@ struct MediaPhotoViewer: View {
     var onDeleted: (() -> Void)? = nil
     var onSelected: ((MediaClip) -> Void)? = nil
     var onDeletedReturning: ((MonitorMediaLibraryActionToken) -> Void)? = nil
+    /// The gallery's order a sideways swipe pages through, and where it hands the next item.
+    var swipeList: [MonitorMediaRecord<MediaClip>] = []
+    var swipeTo: ((MonitorMediaRecord<MediaClip>) -> Void)? = nil
     @Environment(NativeAppModel.self) private var model
     @Environment(MonitorDeliveryCoordinator.self) private var deliveryCoordinator
     @Environment(\.dismiss) private var dismiss
@@ -704,7 +782,12 @@ struct MediaPhotoViewer: View {
                         else { return }
                         delivery = .init(capture: capture)
                     }, deletedReturning: onDeletedReturning,
-                    assistTools: photoAssistTools)
+                    assistTools: photoAssistTools,
+                    swipeList: swipeList, swipeTo: swipeTo,
+                    exif: { [weak model] request in
+                        guard let model else { return nil }
+                        return await NikonPhotoDecode.shootingData(request, model: model)
+                    })
             } else {
                 ProgressView().tint(MonitorTheme.accent).frame(
                     maxWidth: .infinity, maxHeight: .infinity
@@ -819,8 +902,9 @@ struct MediaPhotoViewer: View {
     }
     private func burstDeletionMessage(_ targets: [MediaClip]) -> String {
         let plan = model.deletionPlan(for: targets)
+        let files = plan.fileCount > targets.count ? " (\(plan.fileCount) files)" : ""
         var message =
-            "Delete this burst of \(targets.count) frames? This removes every frame in the series from the card."
+            "Delete this burst of \(targets.count) frames\(files)? This removes every frame in the series from the card."
         if plan.pairCount > 0 {
             message += " Both the RAW and JPEG files of each pair are removed."
         }
@@ -870,12 +954,42 @@ struct MediaPhotoViewer: View {
         async -> UIImage?
     {
         guard request.isCurrent(), let url = model.clipLocalURL(request.record.payload),
-            let image = await MediaCellImageLoader.shared.downsampled(at: url, maxPixelSize: 4096),
+            let image = await MediaCellImageLoader.shared.downsampled(
+                at: url, maxPixelSize: decodeLongSide),
             request.isCurrent()
         else { return nil }
         model.resolveEXIFOrientation(for: request.record.payload, at: url)
         return request.isCurrent() ? image : nil
     }
+    /// The long side a finished still decodes to: the whole frame where the phone has the
+    /// memory, so 8x zoom shows the camera's own pixels.
+    static let decodeLongSide = MonitorStillDecodeLimit.longSide(
+        physicalMemory: ProcessInfo.processInfo.physicalMemory)
+
+    /// The shot's shooting data, read from the file once its header is on the phone. A shot still
+    /// streaming from the card is read again as more of it lands.
+    static func shootingData(
+        _ request: MonitorMediaPictureRequest<MediaClip>, model: NativeAppModel
+    )
+        async -> MonitorStillExif?
+    {
+        let clip = request.record.payload
+        while request.isCurrent(), !Task.isCancelled {
+            let downloaded = model.isClipDownloaded(clip)
+            if let url = model.clipLocalURL(clip) {
+                let value = await Task.detached(priority: .utility) {
+                    MonitorStillExifReader.read(url: url)
+                }.value
+                if value != nil || downloaded { return value }
+            } else if downloaded {
+                return nil
+            }
+            guard model.isConnected else { return nil }
+            try? await Task.sleep(for: .milliseconds(600))
+        }
+        return nil
+    }
+
     private static func partialImage(from source: CGImageSource) -> UIImage? {
         guard CGImageSourceGetCount(source) > 0,
             let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
@@ -989,7 +1103,8 @@ struct MediaPlayerView: View {
                     reference: menus.falseColorReference),
                 availableAssistTools: Set(model.playbackAssistPaletteTools.map(\.selection)),
                 initialRatingShadeOpen: DemoHarness.ratingShade == "open",
-                initialChromeVisible: !DemoHarness.playbackCleanView),
+                initialChromeVisible: !DemoHarness.playbackCleanView,
+                referenceStore: model.referenceStore),
             makeSource: { context }, captureSource: { context.sourceAdmission },
             preview: { NikonPlaybackInspectorPreview(tool: $0, host: context.host) },
             lookMenu: { NikonLUTPicker(downloadHost: .playback).environment(model) },

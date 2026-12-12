@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import OpenCineAppKit
 import OpenCineCore
 import OpenCineMedia
@@ -22,9 +23,11 @@ import Testing
     static let storage: UInt32 = 65_537
 
     /// One realistic card, newest handle last, as a ZR lists it.
-    static func cardObjects() -> [NikonMediaObjectRecord] {
+    static func cardObjects(handleBase: UInt32 = 0x1000, stem: String = "DSC")
+        -> [NikonMediaObjectRecord]
+    {
         var objects: [NikonMediaObjectRecord] = []
-        var handle: UInt32 = 0x1000
+        var handle = handleBase
         func add(_ name: String, size: UInt64, index: Int, width: UInt32?, height: UInt32?) {
             handle += 1
             let second = index % 60
@@ -38,13 +41,14 @@ import Testing
                     sizeBytes: size, pixelWidth: width, pixelHeight: height))
         }
         for index in 1...pairs {
-            let stem = String(format: "DSC_%04d", index)
-            add(stem + ".NEF", size: 28_400_000, index: index, width: 6_048, height: 4_032)
-            add(stem + ".JPG", size: 9_800_000, index: index, width: 6_048, height: 4_032)
+            let name = stem + String(format: "_%04d", index)
+            add(name + ".NEF", size: 28_400_000, index: index, width: 6_048, height: 4_032)
+            add(name + ".JPG", size: 9_800_000, index: index, width: 6_048, height: 4_032)
         }
         for index in 1...movies {
             let number = pairs + index
-            let name = String(format: "DSC_%04d", number) + (index % 2 == 0 ? ".MOV" : ".MP4")
+            let name =
+                stem + String(format: "_%04d", number) + (index % 2 == 0 ? ".MOV" : ".MP4")
             add(name, size: 1_200_000_000, index: number, width: 3_840, height: 2_160)
         }
         return objects
@@ -163,6 +167,26 @@ import Testing
         #expect(decoded <= 8, "the index was decoded \(decoded) times in one listing")
         #expect(listed <= 8, "the bucket was listed \(listed) times in one listing")
         #expect(result.elapsed < .seconds(20), "relisting took \(result.elapsed)")
+    }
+
+    /// A card swap (OPENZCINE-IOS-1S, 7 s hang in `persistedBytes`): the index still holds the
+    /// previous card, so every one of its objects is a removal. Each checkpoint compared every
+    /// indexed row with every accepted removal on the main thread (rows x removals). The
+    /// previous card's remote-only rows must go, and the cost must stay per object.
+    @Test func listingASwappedCardCostsPerObjectNotPerRemoval() async throws {
+        let previous = Self.cardObjects(handleBase: 0x9000, stem: "PRV").map {
+            let clip = NikonMediaCatalogAdapter.clip($0, bucket: Self.bucket)
+            return MediaClipStore.mergeCameraDiscovery(existing: clip, incoming: clip)
+        }
+        let result = try await listCard(cached: previous)
+        print(
+            "PERF card-swap objects=\(Self.total) removals=\(previous.count) ms=\(milliseconds(result.elapsed)) captureMs=\(result.counts[.captureMicros] / 1_000) prepareMs=\(result.counts[.prepareMicros] / 1_000) persistMs=\(result.counts[.persistMicros] / 1_000)"
+        )
+        #expect(result.records == Self.total)
+        #expect(
+            result.counts[.persistMicros] < 3_000_000,
+            "persisting the swap took \(result.counts[.persistMicros] / 1_000) ms")
+        #expect(result.elapsed < .seconds(20), "listing the swapped card took \(result.elapsed)")
     }
 
     /// Select 500 stills and share them while the gallery stays open: the captured action reads
@@ -310,6 +334,73 @@ import Testing
         await model.mediaLibrary?.dispose()
     }
 
+    /// OPENZCINE-IOS-1W (build 338, 71 s hang): every realized gallery cell asked the file system
+    /// whether its clip was cached on every body pass, and every transfer tick re-rendered every
+    /// cell. Rendering the same cells again reads each clip's file once, not once per render.
+    @Test func repeatedCellRendersReadEachClipFileOnce() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = MediaClipStore(root: root)
+        let clips = Array(Self.clips().prefix(120))
+        store.upsertBatch(clips, cameraID: Self.bucket)
+        let model = NativeAppModel(mediaClipStore: store)
+        model.mediaBrowserSource = .iPhone
+        model.prepareMediaLibrary(
+            rows: store.list(cameraID: Self.bucket), bucket: Self.bucket, service: nil)
+        let projection = model.mediaGalleryProjection
+        let scope = MediaPerformanceProbe.Scope()
+        MediaPerformanceProbe.$scope.withValue(scope) {
+            for _ in 0..<3 {
+                for clip in clips {
+                    _ = model.mediaCellItem(
+                        clip, list: false, selecting: false, duration: nil, projection: projection)
+                }
+            }
+        }
+        #expect(
+            scope[.fileRead] == clips.count,
+            "\(scope[.fileRead]) file reads for three renders of \(clips.count) cells")
+        await model.mediaLibrary?.dispose()
+    }
+
+    /// A transfer tick for one clip invalidates that clip's cell only; the other realized cells
+    /// keep their render (one shared progress dictionary re-rendered all of them per chunk).
+    @Test func aTransferTickInvalidatesOnlyItsOwnCell() async throws {
+        let root = temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = MediaClipStore(root: root)
+        let clips = Array(Self.clips().suffix(2))
+        store.upsertBatch(clips, cameraID: Self.bucket)
+        let model = NativeAppModel(mediaClipStore: store)
+        model.mediaBrowserSource = .iPhone
+        model.prepareMediaLibrary(
+            rows: store.list(cameraID: Self.bucket), bucket: Self.bucket, service: nil)
+        let projection = model.mediaGalleryProjection
+        let streaming = clips[0]
+        let other = clips[1]
+        model.mediaDownloadProgress[streaming.id] = 0.1
+        let otherChanged = ObservedFlag()
+        let ownChanged = ObservedFlag()
+        withObservationTracking {
+            _ = model.mediaCellItem(
+                other, list: false, selecting: false, duration: nil, projection: projection)
+        } onChange: {
+            otherChanged.set()
+        }
+        withObservationTracking {
+            _ = model.mediaCellItem(
+                streaming, list: false, selecting: false, duration: nil, projection: projection)
+        } onChange: {
+            ownChanged.set()
+        }
+        model.mediaDownloadProgress[streaming.id] = 0.2
+        #expect(ownChanged.value, "the streaming clip's cell shows the new progress")
+        #expect(!otherChanged.value, "a tick for another clip must not re-render this cell")
+        model.mediaDownloadProgress[streaming.id] = nil
+        #expect(!otherChanged.value, "the end of another clip's transfer leaves this cell alone")
+        await model.mediaLibrary?.dispose()
+    }
+
     /// The index memo never hides a change: another store's write, a new disk file, a growing
     /// unindexed file and the encoded-bytes shortcut all match a fresh read.
     /// The one-stat file facts used for index stamps and the downloaded check read the same
@@ -413,6 +504,14 @@ import Testing
         #expect(changed.count == gridCount)
         await model.mediaLibrary?.dispose()
     }
+}
+
+/// Set from an observation change handler, read after the mutation that fires it.
+private final class ObservedFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fired = false
+    func set() { lock.withLock { fired = true } }
+    var value: Bool { lock.withLock { fired } }
 }
 
 /// SIMULATED card source: object facts only, no camera IO.

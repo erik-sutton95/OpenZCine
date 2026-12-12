@@ -30,6 +30,19 @@ final class InternetReachability {
     /// SSID of the Wi‑Fi network the phone is currently using, when iOS exposes it.
     private(set) var connectedSSID: String?
 
+    /// The phone's links as the last path update showed them (the cameras page's line, OpenCine
+    /// #477); nil until the first update, so launch shows no "No Wi-Fi" it has not seen.
+    private(set) var links: PathLinks?
+
+    /// What a path update says about the phone's links.
+    struct PathLinks: Equatable {
+        /// A Wi-Fi interface carries the path (the camera's own Wi-Fi included).
+        var wiFi: Bool
+        var cellular: Bool
+        /// The Personal Hotspot bridge is up: iOS shows the hotspot only once a device joined.
+        var hotspot: Bool
+    }
+
     /// Whether the phone is joined to a Nikon ZR camera access point (no WAN route).
     var isOnCameraAccessPoint: Bool {
         CameraWiFiJoinPolicy.isOnCameraAccessPoint(
@@ -52,9 +65,14 @@ final class InternetReachability {
     init() {
         monitor.pathUpdateHandler = { [weak self] path in
             let satisfied = path.status == .satisfied
+            let links = PathLinks(
+                wiFi: path.availableInterfaces.contains { $0.type == .wifi },
+                cellular: path.availableInterfaces.contains { $0.type == .cellular },
+                hotspot: NativePersonalHotspotDetector.isBridgeActive())
             Task { @MainActor in
                 guard let self else { return }
                 self.hasNetworkPath = satisfied
+                self.links = links
                 await self.refreshSSID()
             }
         }
@@ -79,10 +97,6 @@ final class InternetReachability {
     }
 
     private static func fetchCurrentSSID() async -> String? {
-        await withCheckedContinuation { continuation in
-            NEHotspotNetwork.fetchCurrent { network in
-                continuation.resume(returning: network?.ssid)
-            }
-        }
+        await NativeNetworkInterfaceSnapshot.currentWiFiSSID()
     }
 }

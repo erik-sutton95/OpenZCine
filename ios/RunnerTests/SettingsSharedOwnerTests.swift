@@ -4,6 +4,7 @@ import MonitorUI
 import OpenCineAppKit
 import OpenCineAppKitApple
 import OpenCineCameraControls
+import OpenCineCore
 import OpenCineHostedAccessibility
 import OpenZCineCore
 import SwiftUI
@@ -219,9 +220,15 @@ extension SettingsSharedOwnerTests {
         let processing = try #require(link.firstIndex(of: "Processing"), "\(link)")
         let cameras = try #require(link.firstIndex(of: "Your cameras"), "\(link)")
         #expect(processing < cameras, "\(link)")
-        // Two columns read row by row, so the Your cameras title can sit between the two.
+        // Two columns read row by row, so a neighbouring card's rows (Your cameras, Link Speed)
+        // can sit between the two.
+        let neighbours: Set = ["Your cameras", "Card Read Speed", "Test Link Speed"]
         #expect(
-            link[(processing + 1)...].first { $0 != "Your cameras" } == "Feed Upscaler", "\(link)")
+            link[(processing + 1)...].first { !neighbours.contains($0) } == "Feed Upscaler",
+            "\(link)")
+        // #464: the Link Speed card follows the connection, before Processing.
+        let speed = try #require(link.firstIndex(of: "Link Speed"), "\(link)")
+        #expect(speed < processing && link.contains("Test Link Speed"), "\(link)")
         #expect(
             rows[.storage]?.contains("Full Resolution Caching") == false, "\(rows[.storage] ?? [])")
         #expect(rows[.storage]?.contains("Clear Cache") == true, "\(rows[.storage] ?? [])")
@@ -239,6 +246,41 @@ extension SettingsSharedOwnerTests {
         model.isDemoSession = true
         defer { model.isDemoSession = false }
         #expect(model.cameraPresetsCard == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func connectedUSBSetupUsesTheReportedModelForPresets(throughCamerasPage: Bool) async throws {
+        let model = NativeAppModel()
+        let host = "usb:SIMULATED-presets"
+        let native = try await NativeCameraSession.establish(
+            transport: LargeTransferTransport(operations: []),
+            host: host, cameraName: "SIMULATED", requestPairing: false)
+        let runtime = NikonMonitorRuntime(link: native)
+        defer {
+            model.shell.close()
+            model.debugAttachMonitorRuntime(nil)
+            model.debugAdoptEstablishedMediaSession(nil)
+            native.close()
+        }
+        model.debugAdoptEstablishedMediaSession(native)
+        model.debugAttachMonitorRuntime(runtime)
+        let record = PTPIPSavedCameraRecord(
+            host: host, displayName: "SIMULATED", transport: "USB-C", lastSeenAt: nil)
+        model.savedCameras = [record]
+        let saved = try #require(NikonSavedRecordsV0.cameras(from: model.savedCameras).first)
+        #expect(saved.model.isEmpty)
+        if throughCamerasPage {
+            _ = model.shell
+            model.cameras.onConnected(ConnectedCamera(saved: saved, session: runtime.session))
+        } else {
+            model.isMonitorPresented = true
+        }
+
+        let monitor = try #require(model.shell.monitor)
+        #expect(monitor.session.id == runtime.session.id)
+        #expect(monitor.camera.saved.id == saved.id)
+        let integration = NikonCameraSession.integration.rawValue
+        #expect(model.cameraPresets.scope == "\(integration)/\(native.identity.model)")
     }
 }
 

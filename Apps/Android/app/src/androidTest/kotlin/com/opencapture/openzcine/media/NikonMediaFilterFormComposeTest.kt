@@ -121,7 +121,7 @@ class NikonMediaFilterFormComposeTest {
     }
 
     @Test
-    fun actualNikonDialogComposesSetsRelativeWindowsAndLosslessCardIds() {
+    fun actualNikonDialogComposesSetsShootDaysAndLosslessCardIds() {
         var filters by mutableStateOf(MediaLibraryFilters())
         var presented by mutableStateOf(true)
         val clips = listOf(
@@ -135,7 +135,7 @@ class NikonMediaFilterFormComposeTest {
             FilterFixtureHost {
                 if (presented) MonitorMediaGalleryFilterDialog(
                     nikonGalleryFilters(filters, offered, listOf(FIRST, SECOND).mapIndexed { index, id ->
-                        MonitorMediaFilterChoice(id.toString(), "SLOT ${index + 1}") }),
+                        MonitorMediaFilterChoice(id.toString(), "SLOT ${index + 1}") }, currentYear = TODAY.year),
                     hasActiveFilters = filters.activeCount > 0,
                     action = { filters = filters.applying(it, offered) }, close = { presented = false },
                 )
@@ -150,12 +150,12 @@ class NikonMediaFilterFormComposeTest {
         touch("M filter")
         assertResults(clips, filters, setOf("L.JPG", "M.TIF"))
         scrollFilterBodyUp()
-        touch("TODAY filter")
+        touch("15 JUL filter")
         assertResults(clips, filters, setOf("L.JPG"))
-        touch("7 DAYS filter")
-        composeRule.runOnIdle { assertEquals(MediaDateWindowFilter.LAST_7_DAYS, filters.dateWindow) }
-        touch("7 DAYS filter")
-        composeRule.runOnIdle { assertNull(filters.dateWindow) }
+        touch("1 APR filter")
+        composeRule.runOnIdle { assertEquals("20260401", filters.captureDay) }
+        touch("1 APR filter")
+        composeRule.runOnIdle { assertNull(filters.captureDay) }
         scrollFilterBodyUp()
         touch("SLOT 2 filter")
         composeRule.runOnIdle { assertEquals(SECOND, filters.storageId) }

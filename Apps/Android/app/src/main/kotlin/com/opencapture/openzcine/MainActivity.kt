@@ -1,5 +1,7 @@
 package com.opencapture.openzcine
 
+import com.opencapture.opencine.appkitnative.MonitorReferenceStore
+
 import com.opencapture.opencine.platform.WifiLowLatencyLock
 import com.opencapture.opencine.appkit.retainedMonitorRoot
 import com.opencapture.opencine.appkit.MonitorActivityLaunch
@@ -9,6 +11,9 @@ import com.opencapture.opencine.appkit.MonitorLaunchSplash
 import com.opencapture.opencine.appkit.MonitorAutomaticReportsOffer
 import com.opencapture.opencine.appkit.MonitorReportsOffer
 import com.opencapture.opencine.appkit.MonitorLaunchBrand
+import com.opencapture.openzcine.pairing.PhoneLinksReading
+import com.opencapture.opencine.appkit.PhoneLinks
+import androidx.compose.runtime.produceState
 import android.content.Intent
 import android.graphics.Color
 import android.net.nsd.NsdManager
@@ -58,20 +63,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.opencapture.opencine.nikon.CameraSession
+import com.opencapture.opencine.nikon.CameraSessionEvent
 import com.opencapture.opencine.nikon.CameraSessionState
 import com.opencapture.openzcine.bridge.SwiftCore
 import com.opencapture.opencine.gyro.GyroCaptureCoordinator
 import com.opencapture.opencine.gyro.GyroNative
 import com.opencapture.opencine.appkitnative.LiveStreamHostEffects
 import com.opencapture.opencine.appkitnative.LiveStreamRootIndicator
+import com.opencapture.opencine.appkitnative.monitorVoiceSupported
 import com.opencapture.opencine.appkitnative.rememberMonitorVoiceTool
 import com.opencapture.opencine.appkit.VoiceControlTarget
 import com.opencapture.opencine.appkit.MonitorVoicePreferences
+import com.opencapture.opencine.appkit.MonitorDisplayMode
+import com.opencapture.opencine.appkit.MonitorDisplaySection
 import com.opencapture.monitorui.isRunning
 import com.opencapture.opencine.appkitnative.liveStreamSettingsSource
 import com.opencapture.opencine.cameracontrols.MonitorSettingsGyroSource
@@ -93,10 +104,14 @@ import com.opencapture.opencine.cameracontrols.MonitorLegalPage
 import com.opencapture.opencine.cameracontrols.MonitorOperatorDeliveryChrome
 import com.opencapture.opencine.cameracontrols.rememberMonitorDeliveryCoordinator
 import com.opencapture.openzcine.diagnostics.AndroidAppDiagnostics
+import com.opencapture.openzcine.diagnostics.DiagnosticsShare
 import com.opencapture.openzcine.diagnostics.AppDiagnostics
 import com.opencapture.opencine.appkit.diagnostics.ManualProblemReportDialog
 import com.opencapture.openzcine.diagnostics.AndroidDiagnosticEvent
 import com.opencapture.openzcine.diagnostics.AndroidSystemSettingsActions
+import com.opencapture.openzcine.media.LinkReadSpeed
+import com.opencapture.openzcine.media.LinkSpeedTestTarget
+import androidx.compose.runtime.SideEffect
 import com.opencapture.openzcine.media.MediaBrowseScreen
 import com.opencapture.openzcine.media.MediaCacheStore
 import com.opencapture.openzcine.media.NikonMediaDelivery
@@ -121,7 +136,7 @@ import com.opencapture.openzcine.pairing.isOnCameraAccessPointNetwork
 import com.opencapture.openzcine.pairing.isWifiRadioEnabled
 import com.opencapture.openzcine.pairing.WifiOffPromptDialog
 import com.opencapture.openzcine.pairing.attachedUsbAutoReconnectSuppressions
-import com.opencapture.openzcine.pairing.mayAutoReconnectUsb
+import com.opencapture.openzcine.pairing.usbAutoConnectCandidate
 import com.opencapture.openzcine.pairing.nearbyBroadcastItems
 import com.opencapture.openzcine.pairing.nikonIntegrationSlots
 import com.opencapture.openzcine.pairing.CAMERAS_DOCUMENT_PREFERENCES
@@ -138,7 +153,6 @@ import com.opencapture.opencine.appkit.ShellCoverPresentation
 import com.opencapture.opencine.appkit.MonitorSettingsAccountModel
 import com.opencapture.opencine.appkit.MonitorControlModel
 import com.opencapture.opencine.core.ConnectedCamera
-import com.opencapture.opencine.core.IntegrationID
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.Lifecycle
@@ -151,6 +165,7 @@ import com.opencapture.opencine.core.RouteKind
 import com.opencapture.opencine.core.SavedCamera
 import com.opencapture.opencine.nikon.NikonIntegration
 import com.opencapture.opencine.nikon.NikonSavedRecordsV0
+import com.opencapture.opencine.nikon.NikonOpenCineSession
 import com.opencapture.openzcine.multiview.ZCineMultiview
 import com.opencapture.openzcine.multiview.ZCineMultiviewScreen
 import com.opencapture.openzcine.transport.UsbPtpCameraAccess
@@ -247,14 +262,21 @@ class MainActivity : ComponentActivity() {
             OperatorSettings(applicationContext).also { settings ->
                 debugPortraitAspect?.let { settings.portraitFeedAspect = it }
             }
+        // The cache keeps to the operator's limit; a delivery run reading originals holds eviction.
+        root.mediaCacheStore.limitBytes = { operatorSettings.cacheLimit.bytes }
+        root.mediaCacheStore.evictionAllowed = { !root.mediaDeliveryCoordinator.isActive }
+        // The readout tiles shown and the camera values size, shared by the monitor and Settings > Display.
+        val interfaceLayout = nikonInterfaceLayout(applicationContext)
         // Screenshot affordance: open the Edit view straight away (zc.demo.chromeEdit).
         val debugChromeEdit = DemoHarness.chromeEditMode(intent) ?: MonitorReview.chromeEdit(localReview)
         // Camera-monitor chrome owns the whole panel, like the iOS shell: the shared launch draws
         // edge to edge with forced-dark transparent bars (the transient overlay is never an opaque
         // white band) and the feed under the punch-hole (the cutout arrives as a safe-area inset
         // for the zone map); the bars themselves are sticky-immersive.
+        val referenceStore = MonitorReferenceStore(applicationContext)
         launch.setContent(this) {
             OpenZCineTheme {
+                LaunchedEffect(referenceStore) { referenceStore.load() }
                 GyroFeatureHost(gyroCapture, ZMediaShare) {
                 val operatorHaptics =
                     rememberOperatorHaptics { operatorSettings.hapticsEnabled.value }
@@ -395,8 +417,20 @@ class MainActivity : ComponentActivity() {
                 val deliveryCoordinator = root.mediaDeliveryCoordinator
                 val mediaDelivery = root.mediaDelivery
                 val systemSettingsActions =
-                    remember {
-                        AndroidSystemSettingsActions(this@MainActivity, diagnostics)
+                    remember(root) {
+                        AndroidSystemSettingsActions(
+                            this@MainActivity,
+                            diagnostics,
+                            diagnosticsShare =
+                                DiagnosticsShare(lifecycleScope, root::monitorCapabilityScan) {
+                                    Toast.makeText(
+                                            this@MainActivity,
+                                            getString(R.string.system_action_unavailable),
+                                            Toast.LENGTH_SHORT,
+                                        )
+                                        .show()
+                                },
+                        )
                     }
                 var showProblemReport by remember { mutableStateOf(false) }
                 // A2-27: privacy and terms are bundled pages, readable on the camera's network.
@@ -554,6 +588,8 @@ class MainActivity : ComponentActivity() {
                 val monitorNote = remember { mutableStateOf<String?>(null) }
                 val shell = remember(camerasModel, connectionScope) {
                     ShellModel(camerasModel, MonitorControlModel(connectionScope)).also {
+                        val present = camerasModel.onConnected
+                        camerasModel.onConnected = { camera -> present(shellSessions.cameraForMonitor(camera)) }
                         it.control.onNote = { note -> monitorNote.value = note }
                         if (pairingScript != null) it.beginPairing()
                         if (debugInitialSettingsTab != null) it.open(ShellModel.Cover.SETTINGS)
@@ -565,7 +601,7 @@ class MainActivity : ComponentActivity() {
                     CameraSettingsPresetsModel(operatorSettings.cameraPresetStore, shell)
                 }
                 val voicePreferences = remember {
-                    MonitorVoicePreferences(applicationContext)
+                    if (monitorVoiceSupported(applicationContext)) MonitorVoicePreferences(applicationContext) else null
                 }
                 val shellState by shell.state.collectAsState()
                 var reviewBucket by remember { mutableStateOf<MediaLibraryCameraBucket?>(null) }
@@ -624,9 +660,11 @@ class MainActivity : ComponentActivity() {
                     val saved = camerasModel.state.value.saved.firstOrNull { camera ->
                         camera.routes.any { it.extras[NikonSavedRecordsV0.Extra.PROFILE_ID] == activeSavedCamera?.profileID }
                     } ?: SavedCamera(
-                        id = "monitor:${common.id}", integration = IntegrationID("nikon"),
+                        id = "monitor:${common.id}", integration = NikonOpenCineSession.INTEGRATION,
                         advertisedName = activeSavedCamera?.cameraName ?: "Monitor", model = "")
-                    val connected = ConnectedCamera(saved, common, shellSessions.services(native, common))
+                    val connected = shellSessions.cameraForMonitor(
+                        ConnectedCamera(saved, common, shellSessions.services(native, common)),
+                    )
                     if (borrowed) {
                         shell.borrow(connected) {
                             monitorSession = null
@@ -665,21 +703,32 @@ class MainActivity : ComponentActivity() {
                     requestedReconnectID = null
                     savedRoute(requestedID)?.let { (camera, route) -> camerasModel.connect(camera, route) }
                 }
-                // One reconnect per real USB attachment of a saved cable setup (the key drops out
-                // on detach, re-arming the next plug-in without retrying a refused body).
+                // Auto USB Connect, when the operator turned it on (default off, as on iOS): one
+                // connect per real USB attachment of a saved cable setup, only while it is the one
+                // USB camera and the app is idle (the key drops out on detach, re-arming the next
+                // plug-in without retrying a refused body). Off, a plugged-in camera is only listed.
                 var attemptedUsbReconnectHosts by remember { mutableStateOf(emptySet<String>()) }
                 val usbCameras by savedCameraConnector.usbCameras.collectAsState()
-                LaunchedEffect(usbCameras, savedCameras, camerasState.attempts.isEmpty(), suppressedUsbAutoReconnectHosts, multiview == null) {
+                val autoUsbConnect = operatorSettings.autoUsbConnectEnabled.value
+                LaunchedEffect(usbCameras, savedCameras, camerasState.attempts.isEmpty(), suppressedUsbAutoReconnectHosts,
+                    multiview == null, autoUsbConnect, shellState.cover == null) {
                     if (multiview != null) return@LaunchedEffect
                     val attached =
                         usbCameras.filter { it.access == UsbPtpCameraAccess.READY }.mapNotNull { it.hostKey }.toSet()
                     attemptedUsbReconnectHosts = attemptedUsbReconnectHosts.intersect(attached)
                     suppressedUsbAutoReconnectHosts = attachedUsbAutoReconnectSuppressions(suppressedUsbAutoReconnectHosts, attached)
                     if (camerasState.attempts.isNotEmpty() || monitorSession != null || requestedReconnectID != null) return@LaunchedEffect
+                    // Settings or Media open is not idle: the connect waits until the operator is back.
+                    if (shellState.cover != null) return@LaunchedEffect
                     val match =
-                        savedCameras.firstOrNull {
-                            mayAutoReconnectUsb(it, attached, attemptedUsbReconnectHosts, suppressedUsbAutoReconnectHosts)
-                        } ?: return@LaunchedEffect
+                        usbAutoConnectCandidate(
+                            enabled = autoUsbConnect,
+                            saved = savedCameras,
+                            attachedCameraCount = usbCameras.size,
+                            readyHosts = attached,
+                            attemptedHosts = attemptedUsbReconnectHosts,
+                            suppressedHosts = suppressedUsbAutoReconnectHosts,
+                        ) ?: return@LaunchedEffect
                     attemptedUsbReconnectHosts = attemptedUsbReconnectHosts + match.host
                     savedRoute(match.profileID)?.let { (camera, route) -> camerasModel.connect(camera, route) }
                 }
@@ -729,6 +778,12 @@ class MainActivity : ComponentActivity() {
                         remember(watching) {
                             restoreNikonAssists(applicationContext, availableStoredLut = lutLibrary::contains)
                         }
+                    // Follow Host (the default), Off or this device's own LUT, over the
+                    // broadcaster's shared look (iOS `liveLUTSelection`).
+                    val watchHostLook by watching.hostLook.collectAsState()
+                    val watchLookChoice =
+                        com.opencapture.opencine.relay.RelayViewerLookChoice.fromStored(
+                            operatorSettings.relayViewerLook.value)
                     val leaveWatch: () -> Unit = {
                         val leaving = watching
                         watchController = null
@@ -756,6 +811,7 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.fillMaxSize()) {
                         MonitorScreen(
                             watching.session,
+                            reference = referenceStore,
                             commonSession = watchCommon,
                             commonControl = watchControl,
                             operatorSession = watchOperatorSession,
@@ -777,6 +833,10 @@ class MainActivity : ComponentActivity() {
                                     holdsControl = watchUi.holdsControl
                                 ),
                             relayedState = watchUi.state,
+                            relayViewerLut = { own ->
+                                com.opencapture.openzcine.relay.RelayLookSharing
+                                    .viewerLut(watchLookChoice, watchHostLook, own).selection
+                            },
                             onOpenSettings = { watchSettingsPresented = true },
                             onOpenMedia = {},
                             onBackToOperatorMenu = leaveWatch,
@@ -812,6 +872,7 @@ class MainActivity : ComponentActivity() {
                                 // including while THIS device holds control, which is the one
                                 // moment the row exists to report (iOS `linkRows`).
                                 relayWatchUi = watchUi,
+                                relayHostLook = watchHostLook,
                                 gyro = gyroSource,
                                 systemSettingsActions = systemSettingsActions,
                                 onReportProblem = { showProblemReport = true },
@@ -939,6 +1000,13 @@ class MainActivity : ComponentActivity() {
                         if (shellState.monitor != null) debugChromeEdit?.let { monitorOperatorSession?.beginEditing(it) }
                     }
                     DisposableEffect(monitorOperatorSession) { onDispose { monitorOperatorSession?.close() } }
+                    // Monitor presets over this monitor's owners (Settings > Display).
+                    val monitorPresets = remember(monitorOperatorSession, monitorAssist) {
+                        if (monitorOperatorSession != null && monitorAssist != null)
+                            nikonMonitorPresets(applicationContext, monitorOperatorSession, monitorAssist, operatorSettings,
+                                interfaceLayout)
+                        else null
+                    }
                     val monitorState = monitored?.state?.collectAsState()?.value
                     val monitorProperties = monitored?.cameraProperties?.collectAsState()?.value
                     val monitorLinkHealth = remember(monitored) { AndroidLinkHealthMonitor() }
@@ -947,6 +1015,11 @@ class MainActivity : ComponentActivity() {
                         (monitored?.state?.value as? CameraSessionState.Connected)?.identity?.let { identity ->
                             identity.serialNumber.ifBlank { "${identity.model}:${identity.name}" }
                         } ?: activeSavedCamera?.host ?: "camera"
+                    }
+                    // A camera's tether session begins at its first connect in this run (#439).
+                    val monitorConnected = monitorState is CameraSessionState.Connected
+                    LaunchedEffect(monitorCameraID, monitorConnected) {
+                        if (monitorConnected) root.mediaTetherReview.begin(monitorCameraID)
                     }
                     fun disconnectToSavedCameraHome(active: CameraSession): (Boolean) -> Unit = disconnect@{ reconnect ->
                             val exitingSession = active
@@ -1129,14 +1202,16 @@ class MainActivity : ComponentActivity() {
                             gyroCapture.bind(adapter)
                             gyroCapture.setHostEligible(adapter != null)
                         }
-                        val voice = if (canonicalIncidentConnection && native != null &&
+                        val voice = if (voicePreferences != null && canonicalIncidentConnection && native != null &&
                             pairingScript == null && demo?.second == null
                         ) {
                             val coordinator = liveStream?.coordinator
                             val streamState = coordinator?.state?.collectAsState()?.value
                             val commonState by shell.control.state.collectAsState()
                             val hasAuthority = {
-                                !operatorSession.locked &&
+                                !operatorSession.locked && !operatorSession.isEditing &&
+                                    operatorSession.mode != MonitorDisplayMode.COMMAND &&
+                                    operatorSession.mounts(MonitorDisplaySection.TOOL_BAR) &&
                                     relayBroadcastUi.controlHolderName == null &&
                                     !gyroState.logsPresented && gyroState.ring == null && gyroState.setupSteps.isEmpty() &&
                                     coordinator?.state?.value?.phase?.isRunning != true
@@ -1151,20 +1226,24 @@ class MainActivity : ComponentActivity() {
                                 settingsOpen = settingsOpen,
                                 canListen = canListen,
                                 execute = { command, armed, armedTarget ->
+                                    val current = operatorSession.captureCommandRevision()
                                     executeNikonVoiceCommand(command, native, shellSessions.acquire(active),
-                                        shell.control, cameraPresets, armedTarget) { armed() && canListen() }
+                                        shell.control, cameraPresets, armedTarget) { armed() && current() && canListen() }
                                 },
                             )
                         } else null
                         Box {
                             MonitorScreen(
                                 active,
+                                reference = referenceStore,
                                 commonSession = shellSessions.acquire(active),
                                 commonControl = shell.control,
                                 operatorSession = operatorSession,
                                 frameSource = demo?.second ?: uvcSource,
                                 assists = assist,
                                 operatorSettings = operatorSettings,
+                                monitorPresetsApplied = monitorPresets?.appliedCount ?: 0,
+                                interfaceLayout = interfaceLayout,
                                 lutLibrary = lutLibrary,
                                 frameioController = frameioController,
                                 // Media already owned this gate. Settings also
@@ -1216,6 +1295,19 @@ class MainActivity : ComponentActivity() {
                                 onDriveDiagnostic = diagnostics::record,
                                 controlsSurrendered =
                                     relayBroadcastUi.controlHolderName != null,
+                                // The look this monitor renders, kept by the broadcast for
+                                // viewers that follow it (sent on their join, even if the
+                                // broadcast starts later).
+                                onLiveLutChanged = { lut ->
+                                    val look = withContext(Dispatchers.Default) {
+                                        com.opencapture.openzcine.relay.RelayLookSharing.hostLook(
+                                            lut,
+                                            (lut as? FeedLutSelection.Stored)?.let { lutLibrary.displayName(it.value) },
+                                            lut?.let { sharedLookCube(it, lutLibrary) },
+                                        )
+                                    }
+                                    relayBroadcastController.publishLook(look)
+                                },
                                 borrowed = shellState.monitor?.isBorrowed == true,
                                 returnToStage = returnToMulticam,
                                 note = monitorNote.value,
@@ -1268,14 +1360,20 @@ class MainActivity : ComponentActivity() {
                         val currentCameraProperties = monitorProperties ?: return
                         val cameraID = monitorCameraID
                         val disconnectToSavedCameraHome = disconnectToSavedCameraHome(active)
+                        // Card reads over this session's link (#464): another session starts over.
+                        val linkOwner = (active as? SwiftCoreCameraSession)?.connectionOwner
+                        val linkOverUsb = activeSavedCamera?.transport == SavedCameraTransport.USB_C
+                        SideEffect { LinkReadSpeed.shared.bind(linkOwner, linkOverUsb) }
                         val playbackExposureAssistCameraInput =
                             remember(
                                 currentCameraProperties.codec,
+                                currentCameraProperties.movieTone,
                                 currentCameraProperties.iso,
                                 currentCameraProperties.baseIso,
                             ) {
                                 ExposureAssistCameraInput(
                                     codec = currentCameraProperties.codec,
+                                    movieTone = currentCameraProperties.movieTone,
                                     iso = currentCameraProperties.iso,
                                     baseIso = currentCameraProperties.baseIso,
                                 )
@@ -1297,6 +1395,8 @@ class MainActivity : ComponentActivity() {
                                         },
                                         assists = assist,
                                         operatorSession = operatorSession,
+                                        monitorPresets = monitorPresets,
+                                        interfaceLayout = interfaceLayout,
                                         editsLiveView = true,
                                         settings = operatorSettings,
                                         mediaCacheStore = mediaCacheStore,
@@ -1350,6 +1450,11 @@ class MainActivity : ComponentActivity() {
                                             }
                                         },
                                         activeTransportLabel = activeSavedCamera?.transport?.displayName,
+                                        linkSpeedTarget = linkOwner?.let { owner ->
+                                            LinkSpeedTestTarget(owner, linkOverUsb) {
+                                                mediaLibraryIndex.persistedClips(cameraID)
+                                            }
+                                        },
                                         onDisconnect =
                                             activeSavedCamera?.let {
                                                 { disconnectToSavedCameraHome(false) }
@@ -1365,6 +1470,7 @@ class MainActivity : ComponentActivity() {
                                 ShellModel.Cover.MEDIA ->
                                     MediaBrowseScreen(
                                         cacheStore = mediaCacheStore,
+                                        referenceStore = referenceStore,
                                         catalogIndex = mediaLibraryIndex,
                                         cameraID = cameraID,
                                         mediaService = shellSessions.media(active, shellSessions.acquire(active)),
@@ -1391,6 +1497,13 @@ class MainActivity : ComponentActivity() {
                                         mediaDelivery = mediaDelivery,
                                         autoPlayFirstProxy = DemoHarness.autoPlaysMedia(intent),
                                         onRatingDiagnostic = diagnostics::record,
+                                        tetherReview = root.mediaTetherReview,
+                                        filterMemory = root.mediaFilterMemory,
+                                        cameraCaptures = remember(active) {
+                                            active.events
+                                                .filter { it is CameraSessionEvent.StillCaptureCompleted }
+                                                .map { }
+                                        },
                                         onClose = { shell.dismissCover() },
                                     )
                             }
@@ -1407,6 +1520,7 @@ class MainActivity : ComponentActivity() {
                             }
                         MediaBrowseScreen(
                             cacheStore = mediaCacheStore,
+                            referenceStore = referenceStore,
                             catalogIndex = mediaLibraryIndex,
                             cameraID = primary?.cameraID ?: "offline-all-cameras",
                             cameraConnected = false,
@@ -1431,6 +1545,7 @@ class MainActivity : ComponentActivity() {
                             autoPlayFirstProxy = localReview?.screen ==
                                 com.opencapture.monitorui.ReviewLaunch.Screen.PLAYBACK,
                             onRatingDiagnostic = diagnostics::record,
+                            filterMemory = root.mediaFilterMemory,
                             onClose = { shell.dismissCover() },
                         )
                     }
@@ -1453,6 +1568,11 @@ class MainActivity : ComponentActivity() {
                             cameraPresets = cameraPresets,
                             assists = standaloneAssist,
                             operatorSession = standaloneSession,
+                            monitorPresets = remember(standaloneSession) {
+                                nikonMonitorPresets(applicationContext, standaloneSession, standaloneAssist, operatorSettings,
+                                    interfaceLayout)
+                            },
+                            interfaceLayout = interfaceLayout,
                             settings = operatorSettings,
                             mediaCacheStore = mediaCacheStore,
                             frameioController = frameioController,
@@ -1526,8 +1646,23 @@ class MainActivity : ComponentActivity() {
                             onTerms = { legalPage = MonitorLegalPage.TERMS },
                         )
                     }
+                    // OpenCine #477: what the phone sees, one line on the cameras page. Read off the
+                    // main thread (the first network name read waits briefly for the platform), and
+                    // only while no monitor is up: the line lives on the cameras page.
+                    val linkUsbCameras by savedCameraConnector.usbCameras.collectAsState()
+                    val linkHotspotSubnets by savedCameraConnector.hotspotSubnetBases.collectAsState()
+                    val pagesShown = shellState.monitor == null
+                    val phoneLinks by produceState<PhoneLinks?>(null, linkUsbCameras, linkHotspotSubnets, pagesShown) {
+                        while (pagesShown) {
+                            value = withContext(Dispatchers.IO) {
+                                PhoneLinksReading.read(this@MainActivity, linkUsbCameras, linkHotspotSubnets)
+                            }
+                            delay(3_000)
+                        }
+                    }
                     AppShell(
                         model = shell,
+                        phoneLinks = phoneLinks,
                         modifier = if (watcherBrowsePresented) Modifier.clearAndSetSemantics {} else Modifier,
                         brand = ShellBrand("OpenZCine", nearbyNote = "on this network"),
                         actions =

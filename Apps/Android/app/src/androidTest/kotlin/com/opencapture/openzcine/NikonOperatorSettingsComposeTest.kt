@@ -41,6 +41,7 @@ import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performImeAction
 import androidx.test.core.app.ApplicationProvider
@@ -48,13 +49,22 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.opencapture.opencine.nikon.CameraIdentity
 import com.opencapture.opencine.nikon.CameraSession
 import com.opencapture.opencine.nikon.FakeCameraSession
+import com.opencapture.opencine.nikon.NikonOpenCineSession
 import com.opencapture.openzcine.diagnostics.SystemSettingsActions
 import com.opencapture.openzcine.media.MediaCacheStore
 import com.opencapture.openzcine.settings.OperatorSettings
 import com.opencapture.openzcine.settings.OperatorSettingsScreen
+import com.opencapture.opencine.appkit.MonitorControlModel
 import com.opencapture.opencine.appkit.MonitorDisplayMode
 import com.opencapture.opencine.appkit.MonitorDisplaySection
+import com.opencapture.opencine.appkit.MonitorVoiceAction
+import com.opencapture.opencine.appkit.MonitorVoicePreferences
+import com.opencapture.opencine.appkit.MonitorVoiceTool
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -71,18 +81,78 @@ import org.junit.runner.RunWith
 class NikonOperatorSettingsComposeTest {
     @get:Rule val composeRule = createComposeRule()
 
+    @Test fun disabledVoiceLongPressOpensControlsAtVoiceWithoutArming() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storage = context.getSharedPreferences("z2-voice-shortcut", Context.MODE_PRIVATE)
+        storage.edit().clear().commit()
+        val settings = OperatorSettings(storage)
+        val preferences = MonitorVoicePreferences(storage)
+        MonitorVoiceAction.entries.forEach { preferences.setEnabled(it, false) }
+        val cache = MediaCacheStore(Files.createTempDirectory(context.cacheDir.toPath(), "z2-voice-shortcut"))
+        val session = FakeCameraSession(CameraIdentity("SIMULATED", "SIMULATED", "voice-shortcut"), startConnected = true)
+        val assists = idleNikonAssists()
+        val showingSettings = mutableStateOf(false)
+        var toggles = 0
+        var pauses = 0
+        val tool = MonitorVoiceTool(MonitorVoiceTool.State.OFF, preferences.canArm, null,
+            toggle = { toggles++ }, pauseForSettings = { pauses++ }, disarm = {})
+
+        composeRule.setContent {
+            val scope = rememberCoroutineScope()
+            val common = remember { NikonOpenCineSession(session, scope) }
+            val control = remember { MonitorControlModel(scope).also { it.bind(common) } }
+            DisposableEffect(control) { onDispose { control.unbind() } }
+            val display = rememberTestOperatorSession(assists, settings)
+            SideEffect { operatorSessionShown = display }
+            OpenZCineTheme {
+                MonitorScreen(session, common, control, display, null, assists, settings,
+                    liveViewEnabled = false, sessionRecoveryEnabled = false, isMonitorFront = !showingSettings.value,
+                    voice = tool.takeUnless { showingSettings.value }, onOpenSettings = { showingSettings.value = true })
+                if (showingSettings.value) OperatorSettingsScreen(
+                    session = session, controlSession = common, assists = assists, operatorSession = display,
+                    settings = settings, mediaCacheStore = cache, voicePreferences = preferences,
+                    systemSettingsActions = NoExternalActions, onReportProblem = {}, onClose = { showingSettings.value = false })
+            }
+        }
+        composeRule.runOnIdle {
+            operatorSessionShown.settingsTab = MonitorSettingsTab.DISPLAY
+            operatorSessionShown.noteSettingsScroll(MonitorSettingsTab.CONTROLS, 10_000)
+        }
+        composeRule.onNodeWithTag("monitor.assists.expand").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("monitor.voiceControl").performSemanticsAction(SemanticsActions.OnLongClick)
+        // No test-driven scrolling. The shortcut must override the saved position at the bottom.
+        composeRule.onNodeWithText("Voice control").assertIsDisplayed()
+        composeRule.onNodeWithTag("monitor.settings.voice.start").assertIsDisplayed()
+        composeRule.runOnIdle {
+            assertEquals(MonitorSettingsTab.CONTROLS, operatorSessionShown.settingsTab)
+            assertEquals(0, toggles)
+            assertEquals(1, pauses)
+            assertFalse(preferences.canArm)
+        }
+        composeRule.onNodeWithTag("monitor.page.back").performClick()
+        composeRule.onNodeWithTag("monitor.assists.expand").assertExists()
+        composeRule.runOnIdle { assertFalse(showingSettings.value) }
+        storage.edit().clear().commit()
+    }
+
     @Test fun sharedSafetyControlsPersistExistingKeysAndEveryTabRemainsReachable() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val preferences = context.getSharedPreferences("z2-settings-page", Context.MODE_PRIVATE)
         preferences.edit().clear().putString("unrelated.operator.choice", "retained").commit()
         val settings = OperatorSettings(preferences)
-        show(settings, MonitorSettingsTab.CONTROLS)
+        show(settings, MonitorSettingsTab.CONTROLS, voicePreferences = MonitorVoicePreferences(preferences))
 
+        composeRule.onNodeWithText("Voice control").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("monitor.settings.voice.start").performScrollTo().performClick()
         for (label in listOf("Record confirmation", "Keep screen awake", "Haptics", "Bluetooth Remote Shutter", "Auto-Rotate Feed")) {
             composeRule.onNodeWithContentDescription(label).performScrollTo().performClick()
         }
         composeRule.runOnIdle {
             val reloaded = OperatorSettings(preferences)
+            val voice = MonitorVoicePreferences(preferences)
+            assertFalse(voice.isEnabled(MonitorVoiceAction.START))
+            assertTrue(voice.isEnabled(MonitorVoiceAction.STOP))
+            assertTrue(voice.isEnabled(MonitorVoiceAction.PRESET))
             assertFalse(reloaded.recordConfirmationEnabled.value)
             assertFalse(reloaded.keepScreenAwake.value)
             assertFalse(reloaded.hapticsEnabled.value)
@@ -592,6 +662,7 @@ class NikonOperatorSettingsComposeTest {
         savedCameras: List<SavedCamera> = emptyList(),
         declaredModes: (() -> List<MonitorDisplayMode>)? = null,
         editorAvailable: (() -> Boolean)? = null,
+        voicePreferences: MonitorVoicePreferences? = null,
     ) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val cache = MediaCacheStore(Files.createTempDirectory(context.cacheDir.toPath(), "z2-settings"))
@@ -604,7 +675,7 @@ class NikonOperatorSettingsComposeTest {
                 OperatorSettingsScreen(
                     session = session, controlSession = null, assists = assists,
                     operatorSession = operatorSession, editsLiveView = editsCurrentLiveView,
-                    settings = settings, mediaCacheStore = cache,
+                    settings = settings, mediaCacheStore = cache, voicePreferences = voicePreferences,
                     systemSettingsActions = actions,
                     onReportProblem = {},
                     initialTab = initial, savedCameras = savedCameras, onClose = {},

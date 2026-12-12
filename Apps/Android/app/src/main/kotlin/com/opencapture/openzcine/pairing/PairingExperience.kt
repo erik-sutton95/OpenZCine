@@ -9,6 +9,10 @@ import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import com.opencapture.opencine.appkit.CableSight
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +43,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -65,6 +70,8 @@ import com.opencapture.opencine.appkit.IntegrationPairingFlow
 import com.opencapture.opencine.appkit.PairScreen
 import com.opencapture.opencine.appkit.pairPageFrame
 import com.opencapture.openzcine.R
+import com.opencapture.opencine.media.FeedIncidentConnectFailure
+import com.opencapture.opencine.nikon.CameraConnectionFailure
 import com.opencapture.opencine.nikon.PtpIpConnectionStrategy
 import com.opencapture.opencine.nikon.PtpIpInitiatorIdentity
 import com.opencapture.opencine.nikon.SwiftCoreCameraSession
@@ -86,6 +93,7 @@ import com.opencapture.openzcine.transport.UsbPtpCameraAccess
 import com.opencapture.openzcine.transport.UsbPtpCameraSource
 import com.opencapture.opencine.nikon.UsbPtpOpenResult
 import com.opencapture.opencine.nikon.UsbPtpTransportReopener
+import com.opencapture.openzcine.transport.openOffMain
 import com.opencapture.openzcine.transport.reopenReadyUsbTransport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -200,10 +208,12 @@ public class PairingEnvironment(
  *
  * [phaseLogger] receives progress and failure phases. Callers must discard or
  * privately handle the detail value rather than placing it in a shared
- * report. Safe phases are also written to logcat.
+ * report. Safe phases are also written to logcat. [connectFailed] receives the
+ * closed class of every session's failed connect (#480), never its message.
  */
 public fun realPairingEnvironment(
     context: Context,
+    connectFailed: (FeedIncidentConnectFailure) -> Unit = {},
     phaseLogger: (String, String) -> Unit = { _, _ -> },
 ): PairingEnvironment {
     val joiner = NikonCameraAp.joiner(context)
@@ -213,6 +223,15 @@ public fun realPairingEnvironment(
     val combinedPhaseLogger: (String, String) -> Unit = { phase, detail ->
         logCameraSessionPhase(phase, detail)
         phaseLogger(phase, detail)
+    }
+    // Every session reports its own failed connects through its phase logger.
+    fun reporting(create: (phaseLogger: (String, String) -> Unit) -> SwiftCoreCameraSession): SwiftCoreCameraSession {
+        var created: SwiftCoreCameraSession? = null
+        val logger =
+            connectFailureReporting(combinedPhaseLogger, connectFailed) {
+                created?.connectionProgress?.value?.failure
+            }
+        return create(logger).also { created = it }
     }
     // Enumeration facts reach the EXPORTED report, not just logcat: a field report is a file an
     // operator can send, and logcat needs a cable to a laptop. The detail is deliberately empty —
@@ -229,53 +248,65 @@ public fun realPairingEnvironment(
         primeCameraApScan = { joiner.primeScan() },
         hotspotCameras = discovery.cameras(),
         createSession = { host ->
-            SwiftCoreCameraSession(
-                host = host,
-                connectionStrategy = PtpIpConnectionStrategy.RESTORE_PROFILE_THEN_PAIRING,
-                initiatorGuid = initiatorGuid,
-                phaseLogger = combinedPhaseLogger,
-            )
+            reporting { logger ->
+                SwiftCoreCameraSession(
+                    host = host,
+                    connectionStrategy = PtpIpConnectionStrategy.RESTORE_PROFILE_THEN_PAIRING,
+                    initiatorGuid = initiatorGuid,
+                    phaseLogger = logger,
+                )
+            }
         },
         createSavedProfileSession = { host ->
-            SwiftCoreCameraSession(
-                host = host,
-                connectionStrategy = PtpIpConnectionStrategy.SAVED_PROFILE,
-                initiatorGuid = initiatorGuid,
-                phaseLogger = combinedPhaseLogger,
-            )
+            reporting { logger ->
+                SwiftCoreCameraSession(
+                    host = host,
+                    connectionStrategy = PtpIpConnectionStrategy.SAVED_PROFILE,
+                    initiatorGuid = initiatorGuid,
+                    phaseLogger = logger,
+                )
+            }
         },
         createFirstTimePairingSession = { host ->
-            SwiftCoreCameraSession(
-                host = host,
-                connectionStrategy = PtpIpConnectionStrategy.FIRST_TIME_PAIRING,
-                initiatorGuid = initiatorGuid,
-                phaseLogger = combinedPhaseLogger,
-            )
+            reporting { logger ->
+                SwiftCoreCameraSession(
+                    host = host,
+                    connectionStrategy = PtpIpConnectionStrategy.FIRST_TIME_PAIRING,
+                    initiatorGuid = initiatorGuid,
+                    phaseLogger = logger,
+                )
+            }
         },
         usbCameraSource = usbCameraSource,
         createUsbSession = { opened ->
-            usbCameraSession(
-                opened = opened,
-                source = usbCameraSource,
-                connectionStrategy = PtpIpConnectionStrategy.RESTORE_PROFILE_THEN_PAIRING,
-                phaseLogger = combinedPhaseLogger,
-            )
+            reporting { logger ->
+                usbCameraSession(
+                    opened = opened,
+                    source = usbCameraSource,
+                    connectionStrategy = PtpIpConnectionStrategy.RESTORE_PROFILE_THEN_PAIRING,
+                    phaseLogger = logger,
+                )
+            }
         },
         createSavedProfileUsbSession = { opened ->
-            usbCameraSession(
-                opened = opened,
-                source = usbCameraSource,
-                connectionStrategy = PtpIpConnectionStrategy.SAVED_PROFILE,
-                phaseLogger = combinedPhaseLogger,
-            )
+            reporting { logger ->
+                usbCameraSession(
+                    opened = opened,
+                    source = usbCameraSource,
+                    connectionStrategy = PtpIpConnectionStrategy.SAVED_PROFILE,
+                    phaseLogger = logger,
+                )
+            }
         },
         createFirstTimePairingUsbSession = { opened ->
-            usbCameraSession(
-                opened = opened,
-                source = usbCameraSource,
-                connectionStrategy = PtpIpConnectionStrategy.RESTORE_PROFILE_THEN_PAIRING,
-                phaseLogger = combinedPhaseLogger,
-            )
+            reporting { logger ->
+                usbCameraSession(
+                    opened = opened,
+                    source = usbCameraSource,
+                    connectionStrategy = PtpIpConnectionStrategy.RESTORE_PROFILE_THEN_PAIRING,
+                    phaseLogger = logger,
+                )
+            }
         },
         credentials = CameraWifiCredentialStore(context),
         awaitCameraApRestart = joiner::awaitReassociation,
@@ -299,10 +330,28 @@ private fun usbCameraSession(
         connectionStrategy = connectionStrategy,
         usbReopener =
             UsbPtpTransportReopener {
-                reopenReadyUsbTransport(source, opened.hostKey)
+                reopenReadyUsbTransport(source, opened.hostKey, onDiagnosticPhase = { phase ->
+                    phaseLogger(phase, "")
+                })
             },
         phaseLogger = phaseLogger,
     )
+
+/**
+ * A session phase logger that also hands each failed connect's closed class to [connectFailed]
+ * (#480): `failed.ptp` and `failed.usb` are the session's failure phases, and the session sets its
+ * connection progress, which [failure] reads, before it logs one. An unknown cause is OTHER.
+ */
+internal fun connectFailureReporting(
+    phaseLogger: (String, String) -> Unit,
+    connectFailed: (FeedIncidentConnectFailure) -> Unit,
+    failure: () -> CameraConnectionFailure?,
+): (String, String) -> Unit = { phase, detail ->
+    phaseLogger(phase, detail)
+    if (phase == "failed.ptp" || phase == "failed.usb") {
+        connectFailed(failure()?.incidentFailure ?: FeedIncidentConnectFailure.OTHER)
+    }
+}
 
 /** Emits only safe connection failures to logcat, never pairing-phase details. */
 private fun logCameraSessionPhase(phase: String, detail: String) {
@@ -490,6 +539,7 @@ internal object PairingCopy {
                     R.string.pairing_prepare_usb_1,
                     R.string.pairing_prepare_usb_2,
                     R.string.pairing_prepare_usb_3,
+                    R.string.pairing_prepare_usb_4,
                 )
             PairingPath.HDMI_CAPTURE ->
                 listOf(
@@ -627,6 +677,14 @@ internal fun pairingDiscoveredRows(
 internal fun pairingAcceptsSelection(phase: PairingPhase): Boolean = !phase.isBusy()
 
 /**
+ * What tapping a camera that has no USB access yet records. Showing Android's permission prompt
+ * is a step, not an error: logging it as `error.connection.usb.permission` made every first
+ * connect look failed (OPENZCINE-ANDROID-D). Only an access the operator already denied is one.
+ */
+internal fun usbPermissionDiagnosticPhase(access: UsbPtpCameraAccess): String =
+    if (access == UsbPtpCameraAccess.DENIED) "failed.usbPermission" else "usb.permission.requested"
+
+/**
  * The first-pair wizard (iOS `StartupFirstPairWizardView`), hosted in OpenCine's shared pair
  * page through an `IntegrationPairingFlow`: the page's rail shows the wizard's steps, its pane
  * the current step, and a connect in flight takes over the pane (title, detail, live line,
@@ -697,6 +755,11 @@ public fun PairingExperience(
     var hdmiCaptureReady by remember { mutableStateOf(false) }
     /** Why the last Wi‑Fi search pass found nothing, when it found nothing. */
     var wifiSearchMiss by remember { mutableStateOf<InfrastructureMissReason?>(null) }
+    // "Enter camera address" (#445): closed until the operator opens it; the draft and its
+    // refusal live with the step.
+    var addressEntryOpen by remember { mutableStateOf(false) }
+    var addressDraft by remember { mutableStateOf("") }
+    var addressRefused by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val work = remember { mutableStateOf<Job?>(null) }
     val handedOff = remember { mutableStateOf(false) }
@@ -897,7 +960,7 @@ public fun PairingExperience(
             UsbPtpCameraAccess.NEEDS_PERMISSION,
             UsbPtpCameraAccess.DENIED,
             -> {
-                onDiagnosticPhase("failed.usbPermission")
+                onDiagnosticPhase(usbPermissionDiagnosticPhase(camera.access))
                 source.requestPermission(camera)
             }
             UsbPtpCameraAccess.IDENTITY_UNAVAILABLE -> {
@@ -907,44 +970,53 @@ public fun PairingExperience(
                         resources.getString(R.string.pairing_error_usb_identity),
                     )
             }
-            UsbPtpCameraAccess.READY ->
-                when (val opened = source.open(camera)) {
-                    is UsbPtpOpenResult.Opened -> {
-                        val session =
-                            try {
-                                environment.createFirstTimePairingUsbSession(opened)
-                            } catch (_: Exception) {
-                                // The source already claimed a physical
-                                // interface. Do not leave it claimed when the
-                                // Swift session wrapper cannot be created.
-                                opened.transport.close()
-                                onDiagnosticPhase("failed.usb")
-                                phase =
-                                    PairingPhase.Error(
-                                        resources.getString(R.string.pairing_error_usb_session),
-                                    )
-                                return
+            UsbPtpCameraAccess.READY -> {
+                // The open blocks on USB control transfers (seconds on a busy body), so it runs
+                // off the main thread while the card already says Connecting.
+                phase = PairingPhase.Handshaking
+                work.value =
+                    scope.launch {
+                        when (val opened = source.openOffMain(camera)) {
+                            is UsbPtpOpenResult.Opened -> {
+                                val session =
+                                    try {
+                                        environment.createFirstTimePairingUsbSession(opened)
+                                    } catch (_: Exception) {
+                                        // The source already claimed a physical
+                                        // interface. Do not leave it claimed when the
+                                        // Swift session wrapper cannot be created.
+                                        opened.transport.close()
+                                        onDiagnosticPhase("failed.usb")
+                                        phase =
+                                            PairingPhase.Error(
+                                                resources.getString(
+                                                    R.string.pairing_error_usb_session,
+                                                ),
+                                            )
+                                        return@launch
+                                    }
+                                connect(
+                                    session = session,
+                                    savedCamera =
+                                        SavedCameraRecord(
+                                            host = opened.hostKey,
+                                            cameraName = opened.displayName,
+                                            transport = SavedCameraTransport.USB_C,
+                                            lastSeenAtEpochMillis = null,
+                                            wifiSsid = null,
+                                        ),
+                                    unreachableMessage =
+                                        resources.getString(R.string.pairing_error_usb_unreachable),
+                                    firstTimePairing = true,
+                                )
                             }
-                        connect(
-                            session = session,
-                            savedCamera =
-                                SavedCameraRecord(
-                                    host = opened.hostKey,
-                                    cameraName = opened.displayName,
-                                    transport = SavedCameraTransport.USB_C,
-                                    lastSeenAtEpochMillis = null,
-                                    wifiSsid = null,
-                                ),
-                            unreachableMessage =
-                                resources.getString(R.string.pairing_error_usb_unreachable),
-                            firstTimePairing = true,
-                        )
+                            is UsbPtpOpenResult.Rejected -> {
+                                onDiagnosticPhase("failed.usb")
+                                phase = PairingPhase.Error(opened.message)
+                            }
+                        }
                     }
-                    is UsbPtpOpenResult.Rejected -> {
-                        onDiagnosticPhase("failed.usb")
-                        phase = PairingPhase.Error(opened.message)
-                    }
-                }
+            }
         }
     }
 
@@ -1027,6 +1099,22 @@ public fun PairingExperience(
     fun retreat() {
         phase = PairingPhase.Idle
         flow = flow.retreat()
+    }
+
+    // What the cable shows before any prompt (OpenCine #477): Android lists an attached USB device
+    // without asking, so the choose step opens on USB-C when a camera is plugged in. Listed again
+    // while the step shows, as the discover step does: some phones never deliver the attach
+    // broadcast. Listing asks for nothing; access is asked when the app opens the camera.
+    val attachedUsb = environment.usbCameraSource?.cameras?.collectAsState()?.value.orEmpty()
+    val chooseCable = PhoneLinksReading.cable(environment.usbCameraSource != null, attachedUsb)
+    if (flow.step == PairingStep.CHOOSE_PATH) {
+        LaunchedEffect(environment) {
+            val source = environment.usbCameraSource ?: return@LaunchedEffect
+            while (isActive) {
+                source.refresh()
+                delay(USB_DISCOVER_POLL_INTERVAL_MILLIS)
+            }
+        }
     }
 
     // Discovery is deliberately transport-specific: hotspot discovery never
@@ -1141,9 +1229,13 @@ public fun PairingExperience(
             PairingPhase.Joining -> stringResource(R.string.conn_joining_detail)
             PairingPhase.Handshaking -> stringResource(R.string.conn_handshaking_detail, deviceName)
             is PairingPhase.Pairing -> stringResource(R.string.conn_pairing_detail, deviceName)
-            // The app auto-accepts the pairing request, so the camera's PIN is never something
-            // the operator has to enter (iOS omits it too).
-            is PairingPhase.ConfirmOnCamera -> stringResource(R.string.conn_confirm_detail, deviceName)
+            // The app auto-accepts the pairing request, so the camera's code is never something
+            // the operator enters; it is shown so they can check the request on the body is this
+            // phone's when two phones pair on one set (#444, iOS shows it too).
+            is PairingPhase.ConfirmOnCamera ->
+                active.pin?.trim()?.takeIf { it.isNotEmpty() }
+                    ?.let { stringResource(R.string.conn_confirm_code_detail, deviceName, it) }
+                    ?: stringResource(R.string.conn_confirm_detail, deviceName)
             PairingPhase.Reconnecting -> stringResource(R.string.conn_reconnecting_detail, deviceName)
             is PairingPhase.Error -> active.message
         }
@@ -1285,15 +1377,42 @@ public fun PairingExperience(
                         }
                     } else when (flow.step) {
                         PairingStep.CHOOSE_PATH -> ChoosePathBody(
+                            cable = chooseCable,
                             onChoose = { path ->
                                 onDiagnosticPhase(diagnosticPhaseForPairingPath(path))
                                 flow = flow.choose(path)
                             },
                         )
                         PairingStep.PREPARE -> NumberedCards(PairingCopy.prepareSteps(flow.path).map { stringResource(it) })
-                        // The shared page draws these from the presentation: the permission check,
-                        // the network cards and the discovered devices.
-                        PairingStep.PERMISSIONS, PairingStep.NETWORK, PairingStep.DISCOVER -> Unit
+                        // Venue Wi-Fi with client isolation or mDNS filtering hides the camera
+                        // from every search: the address on its network screen still reaches it.
+                        PairingStep.DISCOVER ->
+                            if (offersCameraAddressEntry(flow.path, wifiSearchMiss)) {
+                                CameraAddressEntry(
+                                    open = addressEntryOpen,
+                                    draft = addressDraft,
+                                    refused = addressRefused,
+                                    onOpen = { addressEntryOpen = true },
+                                    onDraft = {
+                                        addressDraft = it
+                                        addressRefused = false
+                                    },
+                                    onConnect = {
+                                        val host = cameraAddressOrNull(addressDraft)
+                                        if (host == null) {
+                                            addressRefused = true
+                                        } else {
+                                            onDiagnosticPhase("discover.manual-address")
+                                            addressEntryOpen = false
+                                            addressDraft = ""
+                                            connect(host)
+                                        }
+                                    },
+                                )
+                            }
+                        // The shared page draws these from the presentation: the permission check
+                        // and the network cards.
+                        PairingStep.PERMISSIONS, PairingStep.NETWORK -> Unit
                     }
                 },
             ),
@@ -1389,6 +1508,73 @@ private fun ScannedField(label: String, value: String, onValueChange: (String) -
     }
 }
 
+/**
+ * Whether the discover step offers "Enter camera address" (#445): on the set's Wi-Fi path from the
+ * first pass, not after a run of empty ones. Hidden when the phone is on the camera's own access
+ * point (the address there is fixed) and while local network access is denied (a typed address is
+ * blocked just the same). iOS `NativeAppModel.showsManualCameraHostEntry`.
+ */
+internal fun offersCameraAddressEntry(path: PairingPath, miss: InfrastructureMissReason?): Boolean =
+    path == PairingPath.WIFI_NETWORK &&
+        miss != InfrastructureMissReason.OnCameraAccessPoint &&
+        miss != InfrastructureMissReason.LocalNetworkDenied
+
+/**
+ * The address the operator typed from the camera's network screen, as a dialable IPv4 host, or
+ * null when it is not one (four dot-separated numbers from 0 to 255).
+ */
+internal fun cameraAddressOrNull(raw: String): String? {
+    val parts = raw.trim().split('.')
+    if (parts.size != 4) return null
+    val octets = parts.map { part -> part.takeIf { it.isNotEmpty() && it.length <= 3 && it.all(Char::isDigit) }?.toInt() }
+    if (octets.any { it == null || it > 255 }) return null
+    return octets.joinToString(".")
+}
+
+/** "Enter camera address": a quiet link that opens a field for the IP on the camera's network screen. */
+@Composable
+private fun CameraAddressEntry(
+    open: Boolean,
+    draft: String,
+    refused: Boolean,
+    onOpen: () -> Unit,
+    onDraft: (String) -> Unit,
+    onConnect: () -> Unit,
+) {
+    if (!open) {
+        Text(
+            stringResource(R.string.pairing_enter_camera_address),
+            color = MonitorPalette.accent,
+            style = MonitorTypography.text(12.5f, FontWeight.SemiBold),
+            modifier =
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(role = Role.Button, onClick = onOpen)
+                    .padding(vertical = 6.dp),
+        )
+        return
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ScannedField(stringResource(R.string.pairing_camera_address_label), draft, onDraft)
+        Text(
+            stringResource(if (refused) R.string.pairing_camera_address_invalid else R.string.pairing_camera_address_hint),
+            color = if (refused) MonitorPalette.secondary else MonitorPalette.muted,
+            style = MonitorTypography.text(12f).copy(lineHeight = 16.sp),
+        )
+        Text(
+            stringResource(R.string.pairing_connect_to_address),
+            color = if (draft.isBlank()) MonitorPalette.faint else MonitorPalette.text,
+            style = MonitorTypography.text(13f, FontWeight.SemiBold),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .paneCard()
+                    .clickable(enabled = draft.isNotBlank(), role = Role.Button, onClick = onConnect)
+                    .padding(horizontal = 13.dp, vertical = 12.dp),
+        )
+    }
+}
+
 // MARK: - Step bodies
 
 /** The pair pane's card surface (the shared page's instruction and device cards). */
@@ -1398,13 +1584,15 @@ private fun Modifier.paneCard(): Modifier =
         .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(11.dp))
 
 @Composable
-private fun ChoosePathBody(onChoose: (PairingPath) -> Unit) {
+private fun ChoosePathBody(cable: CableSight, onChoose: (PairingPath) -> Unit) {
     // iOS `transportCards`, stacked inside the step body's scroll. Cards group
     // several paths, so the operator picks a kind of connection first and the
-    // specific one second.
+    // specific one second. A camera on the cable opens Cable Link on USB-C
+    // (OpenCine #477); the operator still taps it.
+    val preselected = PairingPath.preselected(cable)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (card in PairingCard.entries) {
-            PathChoiceCard(card, onChoose, Modifier.fillMaxWidth())
+            PathChoiceCard(card, cable, preselected, onChoose, Modifier.fillMaxWidth())
         }
     }
 }
@@ -1413,12 +1601,14 @@ private fun ChoosePathBody(onChoose: (PairingPath) -> Unit) {
 @Composable
 private fun PathChoiceCard(
     card: PairingCard,
+    cable: CableSight,
+    preselected: PairingPath?,
     onChoose: (PairingPath) -> Unit,
     modifier: Modifier,
 ) {
     // A card with one option is a leaf — revealing a single choice would be a step for nothing.
     val single = card.options.singleOrNull()
-    var showsOptions by rememberSaveable(card) { mutableStateOf(false) }
+    var showsOptions by rememberSaveable(card, preselected) { mutableStateOf(preselected in card.options) }
     Column(
         modifier
             .paneCard()
@@ -1461,19 +1651,41 @@ private fun PathChoiceCard(
         if (showsOptions && single == null) {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 for (option in card.options) {
+                    val picked = option == preselected
                     Column(
                         Modifier.fillMaxWidth()
                             .clip(RoundedCornerShape(9.dp))
-                            .background(MonitorPalette.accent.copy(alpha = 0.08f))
+                            .background(MonitorPalette.accent.copy(alpha = if (picked) 0.18f else 0.08f))
+                            .then(
+                                if (picked) Modifier.border(1.dp, MonitorPalette.accent, RoundedCornerShape(9.dp)) else Modifier,
+                            )
                             .clickable { onChoose(option) }
                             .padding(horizontal = 11.dp, vertical = 9.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
-                            stringResource(PairingCopy.pathTitle(option)),
-                            color = MonitorPalette.text,
-                            style = MonitorTypography.text(12.5f, FontWeight.SemiBold),
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                stringResource(PairingCopy.pathTitle(option)),
+                                color = MonitorPalette.text,
+                                style = MonitorTypography.text(12.5f, FontWeight.SemiBold),
+                            )
+                            option.badge(cable)?.let { badge ->
+                                Text(
+                                    badge.uppercase(),
+                                    color = MonitorPalette.accent,
+                                    style = MonitorTypography.text(8.5f, FontWeight.Bold).copy(letterSpacing = 1.1.sp),
+                                    maxLines = 1,
+                                    modifier = Modifier.semantics { contentDescription = badge },
+                                )
+                            }
+                        }
+                        if (picked) {
+                            Text(
+                                stringResource(R.string.pairing_option_usb_attached),
+                                color = MonitorPalette.accent,
+                                style = MonitorTypography.text(9.5f, FontWeight.SemiBold),
+                            )
+                        }
                         Text(
                             stringResource(PairingCopy.optionCaption(option)),
                             color = MonitorPalette.muted,

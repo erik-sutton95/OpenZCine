@@ -1,5 +1,6 @@
 import Foundation
 import MonitorPresentation
+import Observation
 import OpenCineAppKit
 import OpenCineMedia
 import OpenZCineCore
@@ -24,6 +25,7 @@ enum MediaFileFacts {
 
     /// `followingLinks: false` describes a final symbolic link itself, as `attributesOfItem` does.
     static func read(_ path: String, followingLinks: Bool) -> Facts? {
+        MediaPerformanceProbe.count(.fileRead)
         var info = stat()
         let status = followingLinks ? stat(path, &info) : lstat(path, &info)
         guard status == 0 else { return nil }
@@ -36,12 +38,86 @@ enum MediaFileFacts {
     }
 }
 
+/// On-disk byte counts of the clips the gallery shows, one `stat(2)` per clip.
+///
+/// OPENZCINE-IOS-1W (build 338, a 71 s hang): every realized gallery cell asked the file system
+/// whether its clip was cached on every body pass. Cells read this instead; the model forgets a
+/// clip's count when its bytes change (its stream ends, it is deleted) and every count when the
+/// library is read from disk again (a cache clear, an import, a refresh).
+@MainActor final class MediaClipDiskSizes {
+    /// The inner `nil` is a clip with no file on disk.
+    private var sizes: [String: UInt64?] = [:]
+
+    /// The clip's cached byte count, `nil` when no file is there.
+    func size(of clip: MediaClip, in store: MediaClipStore) -> UInt64? {
+        if let known = sizes[clip.id] { return known }
+        let size = (try? store.localURL(cameraID: clip.cameraID, filename: clip.filename))
+            .flatMap { MediaFileFacts.read($0.path, followingLinks: true)?.size }
+        sizes[clip.id] = .some(size)
+        return size
+    }
+
+    /// The clip's bytes changed: the next read asks the file system again.
+    func forget(_ clipID: String) { sizes.removeValue(forKey: clipID) }
+
+    /// The library was read from disk again: every count is read again.
+    func forgetAll() { sizes.removeAll() }
+}
+
+/// One clip's transfer progress, observed on its own.
+@MainActor @Observable final class MediaDownloadProgressSlot {
+    var fraction: Double?
+}
+
+/// Per-clip camera transfer progress (`clip.id` to 0...1) while a clip streams from the camera.
+///
+/// Each clip has its own observable slot, so a view that reads one clip's progress re-renders on
+/// that clip's ticks only (OPENZCINE-IOS-1W: one observed dictionary re-rendered every visible
+/// gallery cell on every transfer tick). `isEmpty` changes only when a transfer starts or ends.
+@MainActor @Observable final class MediaDownloadProgressBoard {
+    /// Slots are kept once made: a view may be observing one that has no reading yet.
+    @ObservationIgnored private var slots: [String: MediaDownloadProgressSlot] = [:]
+    private var running: Set<String> = []
+
+    /// No clip is transferring.
+    var isEmpty: Bool { running.isEmpty }
+
+    subscript(clipID: String) -> Double? {
+        get { slot(clipID).fraction }
+        set {
+            // Every write is a publication, as it was for the shared dictionary: a playback
+            // port waiting on this clip's bytes re-checks the file even when the value repeats.
+            slot(clipID).fraction = newValue
+            if newValue == nil {
+                if running.contains(clipID) { running.remove(clipID) }
+            } else if !running.contains(clipID) {
+                running.insert(clipID)
+            }
+        }
+    }
+
+    /// Ends every reading (a cache clear).
+    func removeAll() {
+        for clipID in running { slots[clipID]?.fraction = nil }
+        if !running.isEmpty { running.removeAll() }
+    }
+
+    private func slot(_ clipID: String) -> MediaDownloadProgressSlot {
+        if let slot = slots[clipID] { return slot }
+        let slot = MediaDownloadProgressSlot()
+        slots[clipID] = slot
+        return slot
+    }
+}
+
 /// Operation counts for the large-card performance tests (Debug only): each counted call is a
 /// whole-catalog cost, so a test can prove an operation's cost follows its own size. Counts land
 /// in the task-local scope a test installs, so concurrently running tests never mix.
 enum MediaPerformanceProbe {
     enum Counter: Hashable, Sendable {
         case indexDecode, directoryListing, recordMapping, projectionPass, fileStamp
+        /// One file-system metadata read of a file (a `stat` or Foundation's attributes).
+        case fileRead
         /// Microseconds spent in the codec's per-page work (captureCatalog, prepareCatalog,
         /// encodeForPersistence), so a test can split app time from shared-library time.
         case captureMicros, prepareMicros, persistMicros
@@ -126,13 +202,17 @@ struct MediaClip: Codable, Equatable, Identifiable, Sendable {
     var sourcePixelHeight: UInt32? = nil
     /// On-card R3D filename paired with this proxy by stem (nil when unlinked).
     var linkedR3DFilename: String? = nil
+    /// The local heart, the Favorites tab's one signal. A phone-side flag, as on Android, Pocket
+    /// and Insta: toggling it never writes the camera rating. A confirmed star write sets it
+    /// (`stars >= 1`), so shots starred during a shoot land under Favorites; the RAW+JPEG pair is
+    /// one card, so the flag lives on the JPEG row the grid renders.
     var isFavorite: Bool = false
     /// EXIF orientation (1–8) of the full still, learned from the full file's header. Camera
     /// thumbnails arrive tagged with it already; grid/filmstrip decodes use this as the fallback
     /// for a thumbnail that carries none. Additive/Codable — nil until resolved.
     var exifOrientation: Int? = nil
-    /// Cached camera star rating (0–5), mirrored from the body on every rating write so the
-    /// Favorites filter agrees with the shots starred during a shoot. Additive/Codable —
+    /// Cached camera star rating (0 to 5), mirrored from the body on every rating read and write.
+    /// Only the star control changes it; the heart leaves it alone. Additive/Codable:
     /// decodes nil on index rows written before this field existed. Camera is source of truth.
     var starRating: Int? = nil
     var frameioStatus: FrameioStatus = .notUploaded
@@ -238,13 +318,6 @@ extension MediaClip {
         MediaClipFilename.formatChip(for: filename) == .nef
     }
 
-    /// Favorited for the Media page: the local heart OR any camera star (≥1). Rating writes
-    /// (viewer + instant playback) mirror the body's star into `starRating`, so a shot starred
-    /// during the shoot lands under the Favorites tab without a per-cell camera round-trip.
-    var isFavorited: Bool {
-        isFavorite || (starRating ?? 0) >= 1
-    }
-
     /// Width over height as the grid shows it: the listed pixel size, turned for a still whose
     /// orientation the row has learned (from its tagged thumbnail or its full file).
     var uprightAspectRatio: Double? {
@@ -295,11 +368,11 @@ enum MediaBrowserFilterMetrics {
         formatFilters: Set<MediaFormatChip>,
         resolutionFilters: Set<NikonMediaResolutionBucket>,
         photoSizeFilters: Set<NikonMediaPhotoSizeClass>,
-        dateWindow: NikonMediaDateWindow?,
+        captureDay: String?,
         storageSlotFilter: UInt32?
     ) -> Int {
         formatFilters.count + resolutionFilters.count + photoSizeFilters.count
-            + (dateWindow != nil ? 1 : 0) + (storageSlotFilter != nil ? 1 : 0)
+            + (captureDay != nil ? 1 : 0) + (storageSlotFilter != nil ? 1 : 0)
     }
 }
 
@@ -509,6 +582,7 @@ struct MediaClipStore: @unchecked Sendable {
     /// Bytes written to the local cache for this clip (zero when not present).
     func cachedByteCount(cameraID: String, filename: String) -> UInt64 {
         guard let url = try? localURL(cameraID: cameraID, filename: filename) else { return 0 }
+        MediaPerformanceProbe.count(.fileRead)
         guard FileManager.default.fileExists(atPath: url.path) else { return 0 }
         return fileSize(at: url)
     }
@@ -713,6 +787,59 @@ struct MediaClipStore: @unchecked Sendable {
                 remainingFiles: result.remainingFiles.map { String($0.dropFirst(prefix.count)) })
         }
         return result.removedBytes
+    }
+
+    /// Camera-bucket clip and photo files as the cache limit sees them, keyed by clip id
+    /// (`bucket/filename`). Local recordings, thumbnails, indexes and links never count.
+    func cacheEvictionEntries(protecting protected: Set<String>) throws
+        -> [MediaCacheEvictionEntry<String>]
+    {
+        var entries: [MediaCacheEvictionEntry<String>] = []
+        let keys: Set<URLResourceKey> = [
+            .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey,
+        ]
+        for bucket in try cacheBucketIDs() {
+            let dir = directory(for: bucket)
+            let names = (try? fileManager.contentsOfDirectory(atPath: dir.path)) ?? []
+            for name in names.sorted() where Self.isBrowsableMediaFile(name) {
+                guard
+                    let values = try? dir.appendingPathComponent(name).resourceValues(
+                        forKeys: keys),
+                    values.isRegularFile == true, values.isSymbolicLink != true
+                else { continue }
+                let id = bucket + "/" + name
+                let used = values.contentModificationDate ?? .distantPast
+                entries.append(
+                    .init(
+                        key: id, bytes: UInt64(max(0, values.fileSize ?? 0)),
+                        lastUsedMillis: Int64(used.timeIntervalSince1970 * 1000),
+                        isProtected: protected.contains(id)))
+            }
+        }
+        return entries
+    }
+
+    /// Removes camera clips, least recently used first, until the cached clip files fit
+    /// `limitBytes` (#441). Thumbnails and index rows stay. Returns the removed clip ids.
+    func evictCameraClips(limitBytes: UInt64, protecting protected: Set<String>) throws
+        -> [String]
+    {
+        let victims = MediaCacheEviction.victims(
+            try cacheEvictionEntries(protecting: protected), limitBytes: limitBytes)
+        var removed: [String] = []
+        for id in victims {
+            let parts = id.split(separator: "/", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { continue }
+            do {
+                try removeLocalFile(cameraID: parts[0], filename: parts[1])
+                removed.append(id)
+            } catch {
+                mediaLibraryLogger.error(
+                    "cache limit could not remove a clip: \(error.localizedDescription, privacy: .private(mask: .hash))"
+                )
+            }
+        }
+        return removed
     }
 
     /// Only real camera buckets are cache. Local recordings and symbolic links are never selected.
@@ -1029,7 +1156,7 @@ struct MediaClipStore: @unchecked Sendable {
             throw PTPObjectTransferError.unresolvedObjectSize(reportedBytes: totalBytes)
         }
         // Keep one Wi-Fi transaction below the live-view deadline; USB keeps the original 4 MiB.
-        let chunk: UInt64 = session.transportKind == .usb ? 4 << 20 : 1 << 20
+        let chunk = PTPObjectTransferCursor.chunkSize(overUSB: session.transportKind == .usb)
         let supportsExtended = session.operationPolicy.supports(.getPartialObjectEx)
         // Refuse unsupported large objects before creating or opening any cache file.
         _ = try PTPObjectTransferCursor(
@@ -1054,6 +1181,41 @@ struct MediaClipStore: @unchecked Sendable {
             onProgress(cursor.offset)
         }
         return cursor.offset
+    }
+}
+
+/// Test Link Speed (#464): reads the start of one camera object, keeps nothing, and times the
+/// reads. The shared `MediaLinkSpeedTest` sets how much it reads and for how long; `elapsed` is
+/// the time since the test began, so tests never wait on a real clock.
+@MainActor enum NikonLinkSpeedProbe {
+    struct Reading: Equatable {
+        let bytes: UInt64
+        let seconds: Double
+    }
+
+    static func measure(
+        handle: UInt32, objectBytes: UInt64, overUSB: Bool,
+        read: (PTPPartialObjectRequest) async throws -> Data,
+        elapsed: () -> Duration
+    ) async throws -> Reading {
+        let length = MediaLinkSpeedTest.readLength(objectBytes: objectBytes, overUSB: overUSB)
+        // The same request size as a download over this transport.
+        var cursor = try PTPObjectTransferCursor(
+            objectHandle: handle, totalBytes: length, chunkSize: overUSB ? 4 << 20 : 1 << 20,
+            supportsExtendedReads: false)
+        while elapsed() < MediaLinkSpeedTest.timeLimit, let request = try cursor.nextRequest() {
+            try Task.checkCancellation()
+            let data = try await read(request)
+            try cursor.advance(by: UInt64(data.count))
+        }
+        return Reading(bytes: cursor.offset, seconds: elapsed().linkSpeedSeconds)
+    }
+}
+
+extension Duration {
+    /// Seconds as a Double, for `MediaReadSpeedLog.record`.
+    var linkSpeedSeconds: Double {
+        Double(components.seconds) + Double(components.attoseconds) / 1e18
     }
 }
 

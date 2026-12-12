@@ -119,7 +119,8 @@ list to try: acquire `WIFI_MODE_FULL_LOW_LATENCY` while a wireless camera sessio
   Android's `getLiveViewImageEx` has none, so a trickling link can hold the serial gate
   indefinitely.
 - **Fixed event-poll stride of 8**, where iOS scales the stride by measured RTT using
-  `LiveViewPollPacing` — which lives in the *shared core* and the Android facade simply never calls.
+  `LiveViewPollPacing` in the *shared core*. Resolved: the Android pump now paces its `GetEventEx`
+  polls with the core's `LiveViewEventPollCadence` (OpenCine #479).
 - **Per-frame `NewByteArray`** into ART's Large Object Space, on the pump thread, so a collection
   blocks the fetch loop. Needs a pool ≥3 deep, because consumers retain the array past the callback.
 - **GLES path copies the whole bitmap on the CPU** before uploading it, purely to break aliasing

@@ -1,3 +1,4 @@
+import AVFoundation
 import MonitorPresentation
 import MonitorUI
 import OpenCineAppKit
@@ -338,6 +339,7 @@ struct NikonMonitorShell: View {
     @Environment(NativeAppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.monitorWindowGeometry) private var windowGeometry
+    @Environment(\.monitorChromeStyle) private var chromeStyle
     let context: LiveViewLayoutContext
     private typealias Section = MonitorDisplayChrome.Section
     private typealias Readout = MonitorOperatorLiveReadout<NikonLiveReadoutKey, Section>
@@ -382,16 +384,23 @@ struct NikonMonitorShell: View {
             showsValues: model.chromeSectionMounts(.cameraValues),
             showsBottomBars: model.chromeSectionMounts(.toolBar)
                 || model.chromeSectionMounts(.cameraValues),
-            topControlInset: context.topControlInset, valueCount: readouts.count)
+            topControlInset: context.topControlInset, valueCount: readouts.count,
+            chrome: chromeStyle, interfaceScale: model.interfaceLayout.scale)
     }
     private var readouts: [Readout] {
         let values =
             model.isPhotographyMode
-            ? model.cameraPropertySnapshot.photographyCaptureValues : model.shownCameraValues
+            ? model.cameraPropertySnapshot.photographyCaptureValues(
+                pictureControlNames: model.pictureControlNames)
+            : model.videoStripValues
         return values.compactMap { value in
             guard
                 let picker = CameraPicker.forValueLabel(
-                    value.label, photography: model.isPhotographyMode)
+                    value.label, photography: model.isPhotographyMode),
+                // The operator's readout switches (Settings > Display > Readouts and Layout).
+                picker.readoutTile.map({
+                    model.interfaceLayout.isShown($0, photo: model.isPhotographyMode)
+                }) ?? true
             else { return nil }
             // A held shutter adjusts its reported circuit; where it cannot, the hold toggles the
             // camera lock (baseline). A program-owned stills value has nothing to adjust.
@@ -432,7 +441,9 @@ struct NikonMonitorShell: View {
         let formatLabel = nikonRecordingFormatLabel(recordingLabel, imageArea: imageArea)
         let header = model.headerLiveStatus
         var format: [Readout] = []
-        if model.chromeSectionMounts(.format) {
+        if model.chromeSectionMounts(.format),
+            !photo || model.interfaceLayout.isShown(.imageArea, photo: true)
+        {
             format.append(
                 .init(
                     id: .picker(photo ? .stillSize : .resolution), title: "Format",
@@ -442,7 +453,9 @@ struct NikonMonitorShell: View {
                             ? model.cameraState.resolutionFrameRate : formatLabel ?? "--",
                     section: .format))
         }
-        if model.chromeSectionMounts(.codec) {
+        if model.chromeSectionMounts(.codec),
+            !photo || model.interfaceLayout.isShown(.photoQuality, photo: true)
+        {
             format.append(
                 .init(
                     id: .picker(photo ? .stillQuality : .codec), title: "Codec",
@@ -555,13 +568,14 @@ struct NikonMonitorShell: View {
     private var record: MonitorOperatorRecordSource {
         .init(
             photo: model.isPhotographyMode, confirm: model.preferences.recordConfirmationEnabled,
-            busy: false, openMode: nil,
+            busy: model.recordCommandInFlight, openMode: nil,
             external: model.pictureOnlyMonitor
                 ? .init(
                     recording: model.forwardedRecording,
                     confirmation: model.pendingRecordConfirmation,
                     request: model.toggleRecording, cancel: model.cancelRecordToggle,
-                    confirm: model.confirmRecordToggle) : nil)
+                    confirm: model.confirmRecordToggle) : nil,
+            blockedReason: NativeAppModel.recordBlockedReason(model.recordBlocks))
     }
     private var source: MonitorOperatorLiveSource<NikonLiveReadoutKey, NikonOperatorQuickIdentity> {
         .init(
@@ -624,22 +638,48 @@ struct NikonMonitorShell: View {
             },
             voice: .init(
                 control: model.voiceControl, target: model.voiceControlTarget,
-                execute: model.executeVoiceCommand))
+                settingsOpen: model.voiceSettingsOpen, execute: model.executeVoiceCommand))
+    }
+    /// The accessory beside REC: the MF dial, the power zoom rocker for a PZ lens or a body with
+    /// Hi-Res Zoom, or both stacked (the rocker on top) when both apply. Like the dial, the rocker
+    /// waits for every panel to close: it absorbs touches.
+    static func focusDrive(_ model: NativeAppModel) -> AnyView? {
+        let rocker = (model.showsPowerZoom || model.showsHiResZoom) && model.activePanel == nil
+        switch (rocker, model.showsMFDriveScrub) {
+        case (true, true):
+            return AnyView(
+                VStack(spacing: 8) {
+                    PowerZoomRocker()
+                    MFDriveVerticalScrub()
+                })
+        case (true, false): return AnyView(PowerZoomRocker())
+        case (false, true): return AnyView(MFDriveVerticalScrub())
+        case (false, false): return nil
+        }
     }
     private func bodyViews(_ layout: FieldMonitorLayout) -> MonitorOperatorBodyViews {
         .init(
-            focusDrive: model.showsMFDriveScrub ? AnyView(MFDriveVerticalScrub()) : nil,
+            focusDrive: Self.focusDrive(model),
             dashboard: AnyView(NikonCommandDashboard(layout: layout)),
             connection: connectionControl,
             comparison: LUTResolution.showsSplitComparisonKey(
                 visibleTools: model.renderedLiveAssistTools, enabled: model.assist.splitComparison)
                 ? AnyView(SplitComparisonKey()) : nil,
+            reference: MonitorReferenceControls(
+                store: model.referenceStore,
+                canCapture: model.referenceLiveAvailable,
+                displayAspect: model.liveFrameAspect.map {
+                    model.referenceDisplayAspect(source: $0)
+                },
+                capture: { model.captureLiveReference() }),
             resetFocus: model.chromeSectionMounts(.focusBox) && model.isFocusResetAvailable
                 ? (model.resetFocusPoint as () -> Void) : nil,
             // Framing marks ride the picture in the camera's own orientation (FeedAlignedAssists).
             feedMarks: AnyView(EmptyView()),
             waiting: model.videoSource == .relay && model.relayFailureReason != nil
-                ? AnyView(RelayJoinRecovery()) : nil)
+                ? AnyView(RelayJoinRecovery()) : nil,
+            // The Focus Panel's focus pull, while the operator has it on (it takes the dial's place).
+            focusAccessory: model.focusPullAccessory)
     }
     private var connectionControl: AnyView? {
         if model.videoSource == .relay, model.relayHoldsControl || model.relayAllowsControlRequests
@@ -673,7 +713,8 @@ struct NikonMonitorShell: View {
             picture: {
                 GeometryReader { picture in
                     LiveFeedModule(
-                        viewportWidth: picture.size.width, fixedContentHeight: picture.size.height)
+                        viewportWidth: picture.size.width, fixedContentHeight: picture.size.height,
+                        referenceViewportWidth: layout.picture.width)
                 }
             },
             cameraPanel: { key, _ in
@@ -694,26 +735,40 @@ struct NikonMonitorShell: View {
             lookMenu: { NikonLUTPicker() }
         )
         .overlay {
-            if model.activePanel == nil,
+            let gyroShown =
                 model.displayMode != .clean || model.gyroCapture.pill.kind == .error
-                    || model.gyroCapture.pill.kind == .mountMoved
-                    || model.gyroCapture.pill.kind == .gaps
-            {
-                // The shared badge slot keeps the pill and its touch target off the lock (ZT-06).
-                GyroPillView(state: model.gyroCapture.pill) {
-                    model.gyroCapture.logsPresented = true
+                || model.gyroCapture.pill.kind == .mountMoved
+                || model.gyroCapture.pill.kind == .gaps
+            let hdmiShown = model.displayMode != .clean && model.showsHDMIPill
+            if model.activePanel == nil, gyroShown || hdmiShown {
+                // The shared badge slot keeps the pills and their touch targets off the lock
+                // (ZT-06).
+                HStack(spacing: 8) {
+                    if gyroShown {
+                        GyroPillView(state: model.gyroCapture.pill) {
+                            model.gyroCapture.logsPresented = true
+                        }
+                    }
+                    if hdmiShown { HDMISourcePill() }
                 }
                 .liveModuleFrame(layout.appBadge.cgRect, alignment: .leading)
             }
         }
+        .onReceive(
+            NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)
+        ) { _ in model.refreshHDMICaptureDevices() }
+        .onReceive(
+            NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)
+        ) { _ in model.refreshHDMICaptureDevices() }
+        .onAppear { model.refreshHDMICaptureDevices() }
         .overlay(alignment: .topLeading) {
             // The shared Go live control, status and notices, hanging under the timecode
             // block (top right) from the shared anchor.
             if let stream = model.liveStream {
                 let anchor = LiveStreamOverlayPlacement.anchor(
                     status: MonitorRect(
-                        x: live.topDeck.minX, y: live.topDeck.minY,
-                        width: live.topDeck.width, height: live.topDeck.height),
+                        x: live.liveStreamDeck.minX, y: live.liveStreamDeck.minY,
+                        width: live.liveStreamDeck.width, height: live.liveStreamDeck.height),
                     viewportWidth: live.viewport.width, safeTop: live.safeArea.top,
                     safeTrailing: live.safeArea.trailing)
                 LiveStreamMonitorOverlay(coordinator: stream)
@@ -723,6 +778,17 @@ struct NikonMonitorShell: View {
             }
         }
         .overlay { MonitorRecoveryOverlay() }
+        .alert(
+            model.remoteModeOffer?.title ?? "",
+            isPresented: Binding(
+                get: { model.remoteModeOffer != nil },
+                set: { if !$0 { model.remoteModeOffer = nil } })
+        ) {
+            Button(NikonRemoteModeText.action) { model.acceptRemoteModeOffer() }
+            Button("Not now", role: .cancel) { model.remoteModeOffer = nil }
+        } message: {
+            Text(NikonRemoteModeText.offer)
+        }
         .frame(width: context.viewportWidth, height: context.viewportHeight, alignment: .topLeading)
         .onChange(of: layout.portrait, initial: true) { _, value in model.monitorIsPortrait = value
         }
@@ -806,13 +872,66 @@ private struct NikonCommandDashboard: View {
             health: model.commandDashboardHealth, hero: model.commandHeroPresentation,
             portrait: layout.portrait,
             controlsEnabled: !model.interfaceLocked,
-            onOpenControl: { model.showPicker($0.picker, mode: $0.mode) },
+            onOpenControl: { request in
+                if let slot = request.recordSlot {
+                    model.switchMovieRecordSlot(to: slot)
+                } else if let value = request.toggle {
+                    model.applyPicker(request.picker, mode: request.mode, value: value)
+                } else {
+                    model.showPicker(request.picker, mode: request.mode)
+                }
+            },
             onMoveTile: { model.moveCommandTile($0, to: $1) },
+            onExplain: { model.explainCommandTile($0) },
             healthTrailing: {
                 MonitorOperatorLinkGauge<LiveDesign>(
                     fps: model.liveFPS, signalBars: model.liveSignalBars)
             }
         )
+    }
+}
+
+/// The HDMI pill (S10-013): OFF, STARTING or ON, so the operator sees whether the picture is HDMI
+/// or the camera's live view. Tap switches between them, long-press opens the Link settings where
+/// the capture device and its mode are chosen.
+private struct HDMISourcePill: View {
+    @Environment(NativeAppModel.self) private var model
+
+    var body: some View {
+        let state = HDMIPillState(source: model.videoSource, capture: model.hdmiCaptureState)
+        HStack(spacing: 5) {
+            Circle().fill(dot(state)).frame(width: 6, height: 6)
+            Text("HDMI \(state.label)")
+        }
+        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+        .foregroundStyle(Color.white)
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background(.black.opacity(0.65), in: Capsule())
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .gesture(
+            LongPressGesture(minimumDuration: 0.5).exclusively(before: TapGesture())
+                .onEnded { gesture in
+                    switch gesture {
+                    case .first: model.openHDMISettings()
+                    case .second: model.tapHDMIPill()
+                    }
+                }
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("HDMI \(state.label.lowercased())")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { model.tapHDMIPill() }
+        .accessibilityAction(named: "HDMI settings") { model.openHDMISettings() }
+        .accessibilityIdentifier("monitor.hdmi.pill")
+    }
+
+    private func dot(_ state: HDMIPillState) -> Color {
+        switch state {
+        case .off: .gray
+        case .starting: .orange
+        case .on: .green
+        }
     }
 }
 

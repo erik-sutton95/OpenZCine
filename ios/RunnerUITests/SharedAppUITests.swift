@@ -26,6 +26,7 @@ final class EVMeterUIFlowTests: OpenCineAppUITesting.EVMeterUIFlowTests {
 }
 final class MotionUIFlowTests: OpenCineAppUITesting.MotionUIFlowTests {}
 final class ShareUIFlowTests: OpenCineAppUITesting.ShareUIFlowTests {}
+final class ReferenceFrameUIFlowTests: OpenCineAppUITesting.ReferenceFrameUIFlowTests {}
 
 // The shared conformance scenarios (OpenCine docs/conformance/SCENARIOS.md), run against the app's
 // own composition through the demo harness's `ReviewLaunch` staging.
@@ -590,7 +591,7 @@ final class NikonLiveLUTWheelTouchTests: SharedAppUITestCase {
             return Int(pixel[1]) > Int(pixel[0]) + 20 && Int(pixel[1]) > Int(pixel[2]) + 20
         }
         XCTAssertEqual(
-            app.buttons.matching(NSPredicate(format: "label == %@", "50 / 50 split")).count, 1)
+            app.buttons.matching(NSPredicate(format: "label == %@", "Split comparison")).count, 1)
         XCTAssertFalse(app.sliders["Exposure"].exists)
         capture("SIMULATED-XCUI-Nikon-Log3G10-render-after-wheel-drag")
     }

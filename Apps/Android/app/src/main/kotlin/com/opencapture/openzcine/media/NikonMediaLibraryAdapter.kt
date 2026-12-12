@@ -216,7 +216,10 @@ internal class NikonMediaLibraryActions(
         }
         fun mirrorRating(value: NikonLibraryClip, stars: Int): Set<String>? {
             var result: Set<String>? = null
-            if (!mutate(value) { result = index.setFavorite(value.bucket, value.clip, stars >= 1) }) return null
+            if (!mutate(value) {
+                    result = index.setFavorite(value.bucket, value.clip, stars >= 1)
+                    index.setRating(value.bucket, value.clip, stars)
+                }) return null
             publish(); return result.takeIf { isCurrent }
         }
         /** Caller drains native transfer first and supplies each admitted native boolean result. */

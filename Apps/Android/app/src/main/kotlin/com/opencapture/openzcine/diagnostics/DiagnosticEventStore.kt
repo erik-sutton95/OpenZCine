@@ -1,6 +1,7 @@
 package com.opencapture.openzcine.diagnostics
 
 import com.opencapture.opencine.media.DiagnosticJournal
+import com.opencapture.opencine.media.PrivacyRedactor
 import java.io.File
 import java.time.Instant
 
@@ -51,6 +52,8 @@ internal enum class AndroidDiagnosticEvent(val wireValue: String) {
     /** Permission held, but the ROM would not surface a USB serial descriptor. */
     USB_ATTACHED_NO_SERIAL("usb.attached.no-serial"),
     USB_ATTACHED_READY("usb.attached.ready"),
+    /** A camera tap showed Android's USB permission prompt: a step, not a failure. */
+    USB_PERMISSION_REQUESTED("usb.permission.requested"),
 
     // USB open / handshake stages. The generic `error.connection.usb.failed`
     // breadcrumb could not tell a claim failure from a dead interrupt endpoint
@@ -79,6 +82,17 @@ internal enum class AndroidDiagnosticEvent(val wireValue: String) {
     USB_BULK_IN_ERROR("usb.bulk-in.error"),
     /** The early failure cleared after the pipe was reset and the read retried. */
     USB_BULK_IN_RECOVERED("usb.bulk-in.recovered"),
+    /** A dead bulk-out write made the transport reset the interface and retry the write. */
+    USB_BULK_OUT_RESET("usb.bulk-out.reset"),
+    // Whether a PTP Device Reset settled back to OK within its polls.
+    USB_RESET_SETTLED("usb.reset.settled"),
+    USB_RESET_NOT_SETTLED("usb.reset.not-settled"),
+    // The camera's PTP class status at open and after an early bulk-in failure, as a closed
+    // set: never the raw code.
+    USB_STATUS_OK("usb.status.ok"),
+    USB_STATUS_BUSY("usb.status.busy"),
+    USB_STATUS_OTHER("usb.status.other"),
+    USB_STATUS_UNREADABLE("usb.status.unreadable"),
     LIVE_VIEW_FAILED("error.live-view.failed"),
     LIVE_VIEW_STALLED("warning.live-view.stalled"),
     // Object star-rating writes. The vocabulary stays closed (no wire code leaks into the log);
@@ -148,6 +162,7 @@ internal enum class AndroidDiagnosticEvent(val wireValue: String) {
                 "usb.attached.permissionDenied" -> USB_ATTACHED_PERMISSION_DENIED
                 "usb.attached.noSerial" -> USB_ATTACHED_NO_SERIAL
                 "usb.attached.ready" -> USB_ATTACHED_READY
+                "usb.permission.requested" -> USB_PERMISSION_REQUESTED
                 "usb.open.detached" -> USB_OPEN_DETACHED
                 "usb.open.noPermission" -> USB_OPEN_NO_PERMISSION
                 "usb.open.noPtpInterface" -> USB_OPEN_NO_PTP_INTERFACE
@@ -168,6 +183,13 @@ internal enum class AndroidDiagnosticEvent(val wireValue: String) {
                 "usb.bulkIn.timeout" -> USB_BULK_IN_TIMEOUT
                 "usb.bulkIn.error" -> USB_BULK_IN_ERROR
                 "usb.bulkIn.recovered" -> USB_BULK_IN_RECOVERED
+                "usb.bulkOut.reset" -> USB_BULK_OUT_RESET
+                "usb.reset.settled" -> USB_RESET_SETTLED
+                "usb.reset.notSettled" -> USB_RESET_NOT_SETTLED
+                "usb.status.ok" -> USB_STATUS_OK
+                "usb.status.busy" -> USB_STATUS_BUSY
+                "usb.status.other" -> USB_STATUS_OTHER
+                "usb.status.unreadable" -> USB_STATUS_UNREADABLE
                 "failed.scannerRecognizer" -> SCANNER_RECOGNIZER_UNAVAILABLE
                 "failed.scannerRecognizerUnsupported" -> SCANNER_RECOGNIZER_UNSUPPORTED
                 "liveViewFailed" -> LIVE_VIEW_FAILED
@@ -260,6 +282,7 @@ internal class DiagnosticEventStore(
 ) {
     private val events: DiagnosticJournal
     private val connectTrace = DiagnosticJournal(CONNECT_TRACE_MAXIMUM_LINES)
+    private val multiview = DiagnosticJournal(MULTIVIEW_MAXIMUM_LINES)
 
     /** Keeps ring order equal to timestamp order across recording threads. */
     private val recordLock = Any()
@@ -275,8 +298,10 @@ internal class DiagnosticEventStore(
         events = DiagnosticJournal(maximumEventCount)
         events.restore(readLines(eventFile).mapNotNull(::decodeLine).map(::encodeLine))
         connectTrace.restore(readLines(connectTraceFile()).map(String::trim).filter(String::isNotEmpty))
+        multiview.restore(readLines(multiviewFile()).map(String::trim).filter(String::isNotEmpty))
         events.startWriter { persistEvents() }
         connectTrace.startWriter { persistConnectTrace() }
+        multiview.startWriter { persistMultiview() }
     }
 
     fun record(event: AndroidDiagnosticEvent) {
@@ -297,6 +322,19 @@ internal class DiagnosticEventStore(
 
     fun recentConnectTrace(): List<String> = connectTrace.snapshot()
 
+    /**
+     * Appends one line of the shared Multiview stage's log hook (`ZCineMultiview.logLine`), as
+     * Pocket's journal does: redacted, on one line, at most [MULTIVIEW_MAXIMUM_LINE_LENGTH]
+     * characters. Stays on the phone until the operator shares a report or includes technical
+     * details in a problem report.
+     */
+    fun recordMultiview(line: String) {
+        val text = multiviewLine(line) ?: return
+        synchronized(recordLock) { multiview.append("${nowMillis()} $text") }
+    }
+
+    fun recentMultiviewLines(): List<String> = multiview.snapshot()
+
     fun recentEvents(): List<DiagnosticBreadcrumb> = bounded(events.snapshot()).mapNotNull(::decodeLine)
 
     /**
@@ -316,6 +354,7 @@ internal class DiagnosticEventStore(
     fun flush() {
         persistEvents()
         persistConnectTrace()
+        persistMultiview()
     }
 
     private fun persistEvents() {
@@ -324,6 +363,10 @@ internal class DiagnosticEventStore(
 
     private fun persistConnectTrace() {
         synchronized(diskLock) { rewrite(connectTraceFile(), connectTrace.snapshot()) }
+    }
+
+    private fun persistMultiview() {
+        synchronized(diskLock) { rewrite(multiviewFile(), multiview.snapshot()) }
     }
 
     /** The newest lines whose UTF-8 bytes, newline included, fit [maximumEventBytes]. */
@@ -361,6 +404,8 @@ internal class DiagnosticEventStore(
 
     private fun connectTraceFile(): File = File(eventFile.parentFile, "connect-trace.log")
 
+    private fun multiviewFile(): File = File(eventFile.parentFile, "multiview.log")
+
     private fun decodeLine(line: String): DiagnosticBreadcrumb? {
         val delimiter = line.indexOf('|')
         if (delimiter <= 0 || delimiter == line.lastIndex) return null
@@ -373,6 +418,14 @@ internal class DiagnosticEventStore(
         const val DEFAULT_MAXIMUM_EVENT_COUNT: Int = 500
         const val DEFAULT_MAXIMUM_EVENT_BYTES: Int = 256 * 1_024
         const val CONNECT_TRACE_MAXIMUM_LINES: Int = 200
+        const val MULTIVIEW_MAXIMUM_LINES: Int = 200
+        const val MULTIVIEW_MAXIMUM_LINE_LENGTH: Int = 240
+
+        /** One redacted, trimmed line: line breaks become spaces and a long line is cut; null when empty. */
+        fun multiviewLine(text: String): String? =
+            PrivacyRedactor.redact(text.lines().joinToString(" ")).trim()
+                .takeIf(String::isNotEmpty)
+                ?.take(MULTIVIEW_MAXIMUM_LINE_LENGTH)
         const val ACTIVITY_LOG_MAXIMUM_EVENTS: Int = 200
         private const val MINIMUM_EVENT_BYTES: Int = 128
     }
@@ -385,6 +438,8 @@ internal object DiagnosticReportRenderer {
         events: List<DiagnosticBreadcrumb>,
         historicalExits: List<DiagnosticHistoricalExit>,
         connectTrace: List<String> = emptyList(),
+        multiview: List<String> = emptyList(),
+        capabilityScan: String? = null,
     ): String {
         val version = normalizedVersion(metadata.appVersion)
         val lines =
@@ -399,6 +454,8 @@ internal object DiagnosticReportRenderer {
                 "The connect-attempt trace is closed tokens only (body family, DeviceInfo",
                 "known/unknown, pairing decision) and never leaves this phone unless you share",
                 "this file.",
+                "The camera capability scan lists the connected camera's model, firmware and",
+                "setting codes with their values, never its serial number or any text setting.",
                 "No diagnostics are uploaded automatically by OpenZCine.",
                 "Anonymous reports can include only separately selected closed app-event and incident codes.",
                 "",
@@ -426,6 +483,19 @@ internal object DiagnosticReportRenderer {
                 lines += line
             }
         }
+        lines += ""
+        lines += "Multiview log"
+        lines += "-------------"
+        if (multiview.isEmpty()) {
+            lines += "No retained Multiview lines."
+        } else {
+            multiview.takeLast(DiagnosticEventStore.MULTIVIEW_MAXIMUM_LINES).forEach { line -> lines += line }
+        }
+        lines += ""
+        lines += "Camera capability scan"
+        lines += "----------------------"
+        lines += capabilityScan?.trimEnd()?.takeIf(String::isNotEmpty)
+            ?: "No camera was connected when this report was made."
         lines += ""
         lines += "Historical process exits (Android 11+)"
         lines += "--------------------------------------"

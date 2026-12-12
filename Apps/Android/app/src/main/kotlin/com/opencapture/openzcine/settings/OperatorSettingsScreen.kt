@@ -106,10 +106,13 @@ import com.opencapture.openzcine.diagnostics.AppDiagnostics
 import com.opencapture.openzcine.diagnostics.AndroidSupportLinks
 import com.opencapture.openzcine.diagnostics.SystemSettingsActions
 import com.opencapture.opencine.core.SavedCamera
+import com.opencapture.openzcine.media.LinkSpeedTestTarget
+import com.opencapture.openzcine.media.rememberLinkSpeedSource
 import com.opencapture.openzcine.media.MediaCacheClearResult
 import com.opencapture.openzcine.media.MediaCacheStore
 import com.opencapture.openzcine.relay.RelayCameraSession
 import com.opencapture.openzcine.relay.RelayWatchUiState
+import com.opencapture.opencine.media.MediaCacheLimit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -152,6 +155,8 @@ internal fun OperatorSettingsScreen(
     frameioController: FrameioDeliveryController? = null,
     linkHealth: AndroidLinkHealthMonitor? = null,
     activeTransportLabel: String? = null,
+    /** The session Test Link Speed reads from, null where it cannot run (#464). */
+    linkSpeedTarget: LinkSpeedTestTarget? = null,
     onDisconnect: (() -> Unit)? = null,
     systemSettingsActions: SystemSettingsActions,
     onReportProblem: () -> Unit,
@@ -168,6 +173,8 @@ internal fun OperatorSettingsScreen(
     onRelayShareToggle: ((Boolean) -> Unit)? = null,
     /** Watch-session state, for the Link tab's "Held By" readout (iOS `linkRows`). */
     relayWatchUi: RelayWatchUiState? = null,
+    /** A watcher's view of the broadcaster's look, for the Look rows; null on an owning device. */
+    relayHostLook: com.opencapture.openzcine.relay.RelayHostLook? = null,
     accountModel: MonitorSettingsAccountModel? = null,
     accountCurrent: (() -> Boolean)? = null,
     /** The saved setups, for the Link tab's Your cameras card. */
@@ -178,6 +185,11 @@ internal fun OperatorSettingsScreen(
     /** The Controls tab's camera presets card; `null` leaves it out. */
     cameraPresets: CameraSettingsPresetsModel? = null,
     voicePreferences: com.opencapture.opencine.appkit.MonitorVoicePreferences? = null,
+    /** Monitor presets, first on the Display tab ([com.opencapture.openzcine.nikonMonitorPresets]). */
+    monitorPresets: com.opencapture.opencine.appkit.MonitorSetupPresetsModel? = null,
+    /** Readout switches and camera values size ([com.opencapture.openzcine.nikonInterfaceLayout]); the card's
+     *  Reset On-Screen Tool Positions clears [assists]' panel places either way. */
+    interfaceLayout: com.opencapture.opencine.appkit.MonitorInterfaceLayoutModel? = null,
     onClose: () -> Unit,
 ) {
     val cameraProperties = if (session == null) null else session.cameraProperties.collectAsState().value
@@ -187,6 +199,7 @@ internal fun OperatorSettingsScreen(
     val cameraInput =
         remember(
             cameraProperties?.codec,
+            cameraProperties?.movieTone,
             cameraProperties?.iso,
             cameraProperties?.baseIso,
             cameraProperties?.captureSelector,
@@ -194,6 +207,7 @@ internal fun OperatorSettingsScreen(
         ) {
             ExposureAssistCameraInput(
                 codec = cameraProperties?.codec,
+                movieTone = cameraProperties?.movieTone,
                 iso = cameraProperties?.iso,
                 baseIso = cameraProperties?.baseIso,
                 // Match the live monitor: while the photo selector is active the zebra
@@ -246,8 +260,18 @@ internal fun OperatorSettingsScreen(
     var clearReceipt by remember(cacheOwner) { mutableStateOf<String?>(null) }
     val storageState = remember(mediaCacheStore) { MediaCacheSettingsState(mediaCacheStore) }
     DisposableEffect(cacheOwner) { onDispose { cacheCurrent = false } }
+    // A new limit evicts at once; the revision makes Settings count the cache again.
+    var cacheRevision by remember(cacheOwner) { mutableStateOf(0L) }
+    val cacheLimitScope = rememberCoroutineScope()
+    val setCacheLimit: (MediaCacheLimit) -> Unit = { limit ->
+        settings.cacheLimit = limit
+        cacheLimitScope.launch {
+            withContext(Dispatchers.IO) { mediaCacheStore.enforceLimit() }
+            if (cacheCurrent) cacheRevision += 1
+        }
+    }
     val cacheSource = MonitorSettingsCacheSource(
-        MonitorSettingsCacheIdentity(mediaCacheStore.rootDirectory.toString(), cacheOwner.toString()), 0,
+        MonitorSettingsCacheIdentity(mediaCacheStore.rootDirectory.toString(), cacheOwner.toString()), cacheRevision,
         isCurrent = { cacheCurrent },
         count = { withContext(Dispatchers.IO) { storageState.refresh().usage.totalBytes } },
         clear = {
@@ -299,6 +323,9 @@ internal fun OperatorSettingsScreen(
                 settings.qualityBias.name, select = { id -> LiveViewQualityBias.entries.firstOrNull { it.name == id }?.let {
                     settings.qualityBias = it; emitHaptic()
                 } }),
+            autoUsbConnectChoice(settings.autoUsbConnectEnabled, stringResource(R.string.settings_auto_usb_connect),
+                stringResource(R.string.help_link_auto_usb_connect), stringResource(R.string.settings_auto_usb_connect_off),
+                stringResource(R.string.settings_auto_usb_connect_on), emitHaptic),
         ),
         controlHolder = if (session is RelayCameraSession) MonitorSettingsReadoutSource(
             stringResource(R.string.sharing_control_held_by), stringResource(R.string.help_link_held_by),
@@ -308,7 +335,12 @@ internal fun OperatorSettingsScreen(
                 else -> relayWatchUi.controlHolderName ?: stringResource(R.string.settings_control_broadcaster)
             }) else null,
         processingTitle = stringResource(R.string.settings_processing),
-        processing = listOf(
+        processingChoices = if (session is RelayCameraSession) listOf(relayLookChoice(settings, emitHaptic)) else emptyList(),
+        processing = listOfNotNull(
+            relayHostLook?.takeIf { session is RelayCameraSession }?.let { host ->
+                MonitorSettingsReadoutSource(stringResource(R.string.relay_host_look),
+                    stringResource(R.string.help_relay_host_look), relayHostLookLabel(host))
+            },
             MonitorSettingsReadoutSource(stringResource(R.string.settings_feed_upscaler),
                 stringResource(R.string.help_link_feed_upscaler), stringResource(R.string.settings_coming_soon)),
             MonitorSettingsReadoutSource(stringResource(R.string.settings_feed_noise_reduction),
@@ -316,6 +348,8 @@ internal fun OperatorSettingsScreen(
         ),
         savedCameras = monitorSavedCameraSummaries(savedCameras),
         savedCamerasHelp = stringResource(R.string.help_link_saved_cameras),
+        // A watcher reads no card over this link.
+        linkSpeed = if (session is RelayCameraSession) null else rememberLinkSpeedSource(linkSpeedTarget),
     )
     val controls = MonitorSettingsControlsSource(settings.recordConfirmationEnabled.value,
         { settings.recordConfirmationEnabled.value = it }, settings.hapticsEnabled.value,
@@ -338,7 +372,8 @@ internal fun OperatorSettingsScreen(
         cache = MonitorSettingsCachePresentation(cacheSource, formatBytes = { cacheSizeLabel(context, it) },
             checking = stringResource(R.string.status_calculating), readFailure = stringResource(R.string.cache_read_failed),
             clearFailure = stringResource(R.string.cache_clear_failed), scopeHelp = stringResource(R.string.help_storage_cache),
-            clearHelp = stringResource(R.string.help_storage_clear_cache), summaryColor = LiveDesign.good),
+            clearHelp = stringResource(R.string.help_storage_clear_cache), summaryColor = LiveDesign.good,
+            cacheLimit = settings.cacheLimit, setCacheLimit = setCacheLimit),
         account = account,
         support = supportSource(systemSettingsActions, onReportProblem),
         diagnostics = MonitorSettingsDiagnosticsSource(
@@ -354,11 +389,43 @@ internal fun OperatorSettingsScreen(
         cameraPresets = cameraPresets,
         voicePreferences = voicePreferences,
         liveStream = liveStream,
+        monitorPresets = monitorPresets,
+        interfaceLayout = interfaceLayout,
+        resetPositions = { assists.shared.resetPanelPositions() },
     )
     // Seeds the session once per requested landing tab, before the first frame draws.
     remember(operatorSession, initialTab) { initialTab?.also { operatorSession.settingsTab = it } }
     MonitorOperatorSettingsScreen(configuration, assistSections, display, operatorSession, cacheOwner)
 }
+
+/** The watcher's Look choice (iOS `picture.relayLook`), stored as the shared choice's value. */
+@Composable
+private fun relayLookChoice(settings: OperatorSettings, feedback: () -> Unit): MonitorSettingsChoiceSource {
+    val labels = mapOf(
+        com.opencapture.opencine.relay.RelayViewerLookChoice.FOLLOW_HOST to stringResource(R.string.relay_look_follow_host),
+        com.opencapture.opencine.relay.RelayViewerLookChoice.OFF to stringResource(R.string.relay_look_off),
+        com.opencapture.opencine.relay.RelayViewerLookChoice.OWN to stringResource(R.string.relay_look_this_device),
+    )
+    val current = com.opencapture.opencine.relay.RelayViewerLookChoice.fromStored(settings.relayViewerLook.value)
+    return MonitorSettingsChoiceSource(stringResource(R.string.relay_look), stringResource(R.string.help_relay_look),
+        com.opencapture.opencine.relay.RelayViewerLookChoice.entries.map { MonitorDisplayChoice(it.storedValue, labels.getValue(it)) },
+        current.storedValue, select = { id ->
+            if (com.opencapture.opencine.relay.RelayViewerLookChoice.entries.any { it.storedValue == id }) {
+                settings.relayViewerLook.value = id; feedback()
+            }
+        })
+}
+
+@Composable
+private fun relayHostLookLabel(host: com.opencapture.openzcine.relay.RelayHostLook): String =
+    when (val status = com.opencapture.openzcine.relay.RelayHostLookStatus.of(host)) {
+        com.opencapture.openzcine.relay.RelayHostLookStatus.Older -> stringResource(R.string.relay_host_look_older)
+        com.opencapture.openzcine.relay.RelayHostLookStatus.Waiting -> stringResource(R.string.relay_host_look_waiting)
+        com.opencapture.openzcine.relay.RelayHostLookStatus.Off -> stringResource(R.string.relay_host_look_off)
+        is com.opencapture.openzcine.relay.RelayHostLookStatus.Showing -> status.name
+        is com.opencapture.openzcine.relay.RelayHostLookStatus.Unusable ->
+            stringResource(R.string.relay_host_look_unusable, status.name)
+    }
 
 /** Actual broadcast service observations and admitted native actions. */
 @Composable
@@ -516,3 +583,16 @@ private fun clearResultLabel(context: Context, result: MediaCacheClearResult): S
                 cacheSizeLabel(context, result.preservedIncompleteBytes),
             )
     }
+
+/**
+ * Auto USB Connect as an Off / On pair on the Link tab (the shared Link section takes choice rows), over
+ * [OperatorSettings.autoUsbConnectEnabled]. Choice ids are the stored value.
+ */
+internal fun autoUsbConnectChoice(
+    toggle: OperatorSettings.Toggle, title: String, help: String, off: String, on: String, emitHaptic: () -> Unit,
+): MonitorSettingsChoiceSource =
+    MonitorSettingsChoiceSource(title, help,
+        listOf(MonitorDisplayChoice(false.toString(), off), MonitorDisplayChoice(true.toString(), on)),
+        toggle.value.toString(), select = { id ->
+            id.toBooleanStrictOrNull()?.let { if (it != toggle.value) { toggle.value = it; emitHaptic() } }
+        }, segmented = true)

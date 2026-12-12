@@ -30,6 +30,8 @@
 		OZC000000000000000000013 /* OpenZCineCore in Frameworks */ = {isa = PBXBuildFile; productRef = OZC000000000000000000012 /* OpenZCineCore */; };
 		OCC000000000000000000003 /* OpenCineCore in Frameworks */ = {isa = PBXBuildFile; productRef = OCC000000000000000000002 /* OpenCineCore */; };
 		F10000000000000000000A01 /* OpenCineFrameIO in Frameworks */ = {isa = PBXBuildFile; productRef = F10000000000000000000A02 /* OpenCineFrameIO */; };
+		DSK000000000000000000000 /* OpenCineVirtualCamera in Frameworks */ = {isa = PBXBuildFile; platformFilters = (maccatalyst, ); productRef = DSK000000000000000000010 /* OpenCineVirtualCamera */; };
+		DSK000000000000000000001 /* OpenCineDesktopKit in Frameworks */ = {isa = PBXBuildFile; platformFilters = (maccatalyst, ); productRef = DSK000000000000000000011 /* OpenCineDesktopKit */; };
 		APL000000000000000000001 /* OpenCineApple in Frameworks */ = {isa = PBXBuildFile; productRef = APL000000000000000000002 /* OpenCineApple */; };
 		C0DE000000000000000000F1 /* PhotographyChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE000000000000000000F2 /* PhotographyChrome.swift */; };
 		079C56E717DE773E92A622FF /* MediaBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = C55F9DD1E7FF51371E4DC6E1 /* MediaBrowser.swift */; };
@@ -76,6 +78,8 @@
 		DZ105000000000000000021A /* NikonFocusMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = DZ105000000000000000021B /* NikonFocusMarks.swift */; };
 		C0DE0000000000000000002C /* MonitorOverlays.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE0000000000000000002D /* MonitorOverlays.swift */; };
 		GYR000000000000000000005 /* GyroAdoptionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = GYR000000000000000000006 /* GyroAdoptionTests.swift */; };
+		HDMI00000000000000000001 /* HDMICaptureControlsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = HDMI00000000000000000002 /* HDMICaptureControlsTests.swift */; };
+		LOOK00000000000000000001 /* RelayViewerLookTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = LOOK00000000000000000002 /* RelayViewerLookTests.swift */; };
 		C0DE000000000000000000F7 /* SharedCameraControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE000000000000000000F8 /* SharedCameraControls.swift */; };
 		F2D000000000000000000001 /* ReliabilityDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2D000000000000000000002 /* ReliabilityDiagnostics.swift */; };
 		C0DE0000000000000000002E /* MonitorControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE0000000000000000002F /* MonitorControls.swift */; };
@@ -102,6 +106,7 @@
 		TEST00000000000000000120 /* BackgroundLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000121 /* BackgroundLifecycleTests.swift */; };
 		TEST00000000000000000104 /* ShellAdoptionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000105 /* ShellAdoptionTests.swift */; };
 		TEST00000000000000000092 /* RelayRecordControlTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000093 /* RelayRecordControlTests.swift */; };
+		L01431000000000000000002 /* MonitorRecordNoticeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = L01431000000000000000001 /* MonitorRecordNoticeTests.swift */; };
 		TEST00000000000000000094 /* LiveFeedNoiseFilterWindowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000095 /* LiveFeedNoiseFilterWindowTests.swift */; };
 		RLNK00000000000000000002 /* MonitorRelayLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = RLNK00000000000000000001 /* MonitorRelayLink.swift */; };
 		RVID00000000000000000002 /* MonitorRelayVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = RVID00000000000000000001 /* MonitorRelayVideo.swift */; };
@@ -112,7 +117,7 @@
 		WTCH00000000000000000024 /* WatchSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTCH00000000000000000023 /* WatchSessionController.swift */; };
 		WTCH00000000000000000026 /* WatchMonitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = WTCH00000000000000000025 /* WatchMonitorView.swift */; };
 		WTCH00000000000000000042 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = WTCH00000000000000000041 /* Assets.xcassets */; };
-		WTCH00000000000000000052 /* OpenZCineWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = WTCH00000000000000000051 /* OpenZCineWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		WTCH00000000000000000052 /* OpenZCineWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = WTCH00000000000000000051 /* OpenZCineWatch.app */; platformFilters = (ios, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		N01000000000000000000002 /* MonitorPresentation in Frameworks */ = {isa = PBXBuildFile; productRef = N01000000000000000000001 /* MonitorPresentation */; };
 		N01000000000000000000004 /* MonitorUI in Frameworks */ = {isa = PBXBuildFile; productRef = N01000000000000000000003 /* MonitorUI */; };
 		N01000000000000000000006 /* OpenCineMulticam in Frameworks */ = {isa = PBXBuildFile; productRef = N01000000000000000000005 /* OpenCineMulticam */; };
@@ -277,6 +282,8 @@
 		DZ105000000000000000021B /* NikonFocusMarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonFocusMarks.swift; sourceTree = "<group>"; };
 		C0DE0000000000000000002D /* MonitorOverlays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorOverlays.swift; sourceTree = "<group>"; };
 		GYR000000000000000000006 /* GyroAdoptionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GyroAdoptionTests.swift; sourceTree = "<group>"; };
+		HDMI00000000000000000002 /* HDMICaptureControlsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HDMICaptureControlsTests.swift; sourceTree = "<group>"; };
+		LOOK00000000000000000002 /* RelayViewerLookTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayViewerLookTests.swift; sourceTree = "<group>"; };
 		C0DE000000000000000000F8 /* SharedCameraControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedCameraControls.swift; sourceTree = "<group>"; };
 		F2D000000000000000000002 /* ReliabilityDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReliabilityDiagnostics.swift; sourceTree = "<group>"; };
 		C0DE0000000000000000002F /* MonitorControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorControls.swift; sourceTree = "<group>"; };
@@ -302,6 +309,7 @@
 		TEST00000000000000000121 /* BackgroundLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundLifecycleTests.swift; sourceTree = "<group>"; };
 		TEST00000000000000000105 /* ShellAdoptionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellAdoptionTests.swift; sourceTree = "<group>"; };
 		TEST00000000000000000093 /* RelayRecordControlTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayRecordControlTests.swift; sourceTree = "<group>"; };
+		L01431000000000000000001 /* MonitorRecordNoticeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorRecordNoticeTests.swift; sourceTree = "<group>"; };
 		TEST00000000000000000095 /* LiveFeedNoiseFilterWindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveFeedNoiseFilterWindowTests.swift; sourceTree = "<group>"; };
 		RLNK00000000000000000001 /* MonitorRelayLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorRelayLink.swift; sourceTree = "<group>"; };
 		RVID00000000000000000001 /* MonitorRelayVideo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorRelayVideo.swift; sourceTree = "<group>"; };
@@ -357,6 +365,8 @@
 				OCC000000000000000000003 /* OpenCineCore in Frameworks */,
 				C0DE00000000000000ED1A01 /* OpenCineMedia in Frameworks */,
 				F10000000000000000000A01 /* OpenCineFrameIO in Frameworks */,
+				DSK000000000000000000000 /* OpenCineVirtualCamera in Frameworks */,
+				DSK000000000000000000001 /* OpenCineDesktopKit in Frameworks */,
 				APL000000000000000000001 /* OpenCineApple in Frameworks */,
 				5C2FCD7436D4E972C805B88C /* OpenCineRelayApple in Frameworks */,
 				300E5F949AB41695CC76538F /* OpenCineWatch in Frameworks */,
@@ -435,7 +445,10 @@
 				TEST00000000000000000121 /* BackgroundLifecycleTests.swift */,
 				TEST00000000000000000105 /* ShellAdoptionTests.swift */,
 				TEST00000000000000000093 /* RelayRecordControlTests.swift */,
+				L01431000000000000000001 /* MonitorRecordNoticeTests.swift */,
 				GYR000000000000000000006 /* GyroAdoptionTests.swift */,
+				HDMI00000000000000000002 /* HDMICaptureControlsTests.swift */,
+				LOOK00000000000000000002 /* RelayViewerLookTests.swift */,
 				TEST00000000000000000095 /* LiveFeedNoiseFilterWindowTests.swift */,
 				2BD15F764C285E190D23ADBF /* MediaDeliveryCompositionTests.swift */,
 				A0D100000000000000000001 /* PlaybackAudioMeterAdoptionTests.swift */,
@@ -622,6 +635,8 @@
 				OCC000000000000000000002 /* OpenCineCore */,
 				C0DE00000000000000ED1A02 /* OpenCineMedia */,
 				F10000000000000000000A02 /* OpenCineFrameIO */,
+				DSK000000000000000000010 /* OpenCineVirtualCamera */,
+				DSK000000000000000000011 /* OpenCineDesktopKit */,
 				APL000000000000000000002 /* OpenCineApple */,
 				4C0197227D33847B6C0F93C4 /* OpenCineRelayApple */,
 				178DF1758616937177B63BF7 /* OpenCineWatch */,
@@ -834,7 +849,10 @@
 				TEST00000000000000000120 /* BackgroundLifecycleTests.swift in Sources */,
 				TEST00000000000000000104 /* ShellAdoptionTests.swift in Sources */,
 				TEST00000000000000000092 /* RelayRecordControlTests.swift in Sources */,
+				L01431000000000000000002 /* MonitorRecordNoticeTests.swift in Sources */,
 				GYR000000000000000000005 /* GyroAdoptionTests.swift in Sources */,
+				HDMI00000000000000000001 /* HDMICaptureControlsTests.swift in Sources */,
+				LOOK00000000000000000001 /* RelayViewerLookTests.swift in Sources */,
 				TEST00000000000000000094 /* LiveFeedNoiseFilterWindowTests.swift in Sources */,
 				2C14A5F3090DBBC27051DCBC /* MediaDeliveryCompositionTests.swift in Sources */,
 				A0D100000000000000000002 /* PlaybackAudioMeterAdoptionTests.swift in Sources */,
@@ -950,6 +968,7 @@
 		};
 		WTCH00000000000000000092 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
+			platformFilters = (ios, );
 			target = WTCH00000000000000000090 /* OpenZCineWatch */;
 			targetProxy = WTCH00000000000000000091 /* PBXContainerItemProxy */;
 		};
@@ -1035,6 +1054,13 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Runner/Runner-Mac.entitlements";
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
+				"ENABLE_APP_SANDBOX[sdk=macosx*]" = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../Frameworks";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = YES;
 				DEVELOPMENT_TEAM = 4V4EGQ6LZA;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
@@ -1043,6 +1069,8 @@
 					"@executable_path/Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.opencapture.openzcine;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.opencapture.openzcine.module;
+				"TARGETED_DEVICE_FAMILY[sdk=macosx*]" = "2,6";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 6.0;
 				VERSIONING_SYSTEM = "apple-generic";
@@ -1214,6 +1242,13 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Runner/Runner-Mac.entitlements";
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
+				"ENABLE_APP_SANDBOX[sdk=macosx*]" = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../Frameworks";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = YES;
 				DEVELOPMENT_TEAM = 4V4EGQ6LZA;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
@@ -1222,6 +1257,8 @@
 					"@executable_path/Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.opencapture.openzcine;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.opencapture.openzcine.module;
+				"TARGETED_DEVICE_FAMILY[sdk=macosx*]" = "2,6";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 6.0;
@@ -1236,6 +1273,13 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Runner/Runner-Mac.entitlements";
+				DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO;
+				"ENABLE_APP_SANDBOX[sdk=macosx*]" = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "$(inherited) @executable_path/../Frameworks";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = YES;
 				DEVELOPMENT_TEAM = 4V4EGQ6LZA;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
@@ -1244,6 +1288,8 @@
 					"@executable_path/Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.opencapture.openzcine;
+				"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]" = com.opencapture.openzcine.module;
+				"TARGETED_DEVICE_FAMILY[sdk=macosx*]" = "2,6";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 6.0;
 				VERSIONING_SYSTEM = "apple-generic";
@@ -1493,6 +1539,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = OCC000000000000000000001 /* XCLocalSwiftPackageReference "../../OpenCine" */;
 			productName = OpenCineFrameIO;
+		};
+		DSK000000000000000000010 /* OpenCineVirtualCamera */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = OCC000000000000000000001 /* XCLocalSwiftPackageReference "../../OpenCine" */;
+			productName = OpenCineVirtualCamera;
+		};
+		DSK000000000000000000011 /* OpenCineDesktopKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = OCC000000000000000000001 /* XCLocalSwiftPackageReference "../../OpenCine" */;
+			productName = OpenCineDesktopKit;
 		};
 		APL000000000000000000002 /* OpenCineApple */ = {
 			isa = XCSwiftPackageProductDependency;

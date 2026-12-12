@@ -58,6 +58,24 @@ Turn the body on its side and the picture follows, in video and photo, with a
 portrait layout built for it. **Settings → Controls → Auto-Rotate Feed** turns
 the upright rotation off. The recording is never affected.
 
+## Reference frame
+
+Expand the View Assist tray in Live View and tap **REF** to open the Reference
+options, then tap **Save live frame**. You can also pause a video in Media and
+tap the reference button (**Use as reference**) in the header. A reference saved
+from Media shows when you return to a compatible live picture. The app keeps one
+reference on this phone after a restart or camera reconnect. Saving again asks
+**Replace reference?** first.
+
+With a saved reference that fits the live picture, tap **REF** to show or hide
+it. Touch and hold **REF** to open the options. Choosing a **Mode** shows the
+reference. **Blend** starts at 50% opacity. In **Split**, choose **Left** or
+**Right** for the reference and drag the divider to change how much of each
+image you see. Split starts at 100% opacity. Lower it to see the live picture
+through the reference on the chosen side. Each mode keeps its own opacity.
+If the framing differs, match the aspect and desqueeze or replace the
+reference. The comparison appears in Live View only.
+
 ## Level
 
 The level reads the camera's own virtual-horizon angles from the live-view
@@ -122,13 +140,22 @@ descriptors. A change counts once the camera reads it back.
 
 Mode-dependent limits are listed under [ZR exposure and focus](../../devices/zr/settings/).
 
-### Voice Control
+### Camera presets
 
-On supported iPhones running iOS 26 or later, open **Settings → Controls →
-Voice Control** to choose which commands are allowed. Start, Stop and Recall
-preset have separate switches. In the Field Monitor, expand the tools menu and
-tap **Voice**, the last item, to listen. Allow microphone access when asked.
-Recognition runs on the iPhone after the English speech model downloads.
+With a Nikon connected, go to **Settings → Controls → Camera presets** and choose
+**Save current settings** to save its exposure and white balance. Choose **Recall** beside a
+saved preset to restore the settings the camera currently supports. Presets are saved per camera model.
+
+### Voice control
+
+On supported iPhones running iOS 26 or later, expand View Assist in the Field
+Monitor. Tap **Voice**, the last tool, to start listening. Allow microphone
+access when asked. Recognition runs on the iPhone after the English speech
+model downloads.
+
+Long-press **Voice** to open **Settings → Controls** at the **Voice control**
+card, even when all three commands are off. Turn on at least one of Start
+recording, Stop recording or Recall preset before tapping **Voice** to listen.
 
 - “Camera, start” or “Camera, record” starts a clip.
 - “Camera, stop” ends the current clip.
@@ -141,8 +168,13 @@ Recognition runs on the iPhone after the English speech model downloads.
   a recall from Settings. In a fresh session, next starts at the first preset
   and previous starts at the last. Both stop at the end of the list.
 
-If you open Settings while Voice is listening, tap **Voice** again when you
-return to the monitor.
+Opening Settings pauses listening. Voice resumes only if it was already on, at
+least one command is enabled and you return to the same camera and mode
+without reconnecting. Locking the monitor, leaving the app or starting a live
+stream turns listening off.
+
+While Voice is armed, the mic stays visible when you collapse View Assist.
+Tap **Voice** again to stop listening.
 
 ## Photography mode
 
@@ -186,6 +218,18 @@ plug-in and after a loose cable, and a transport-aware first-pair wizard. On
 iPad, the picture can come from the camera's HDMI output through a USB video
 capture device while exposure, focus, record and media stay on the camera link.
 
+- The **HDMI pill** on the monitor reads OFF, STARTING or ON while a capture
+  device is attached. Tap it to switch between the camera's live view and HDMI;
+  long-press it to open the Link settings.
+- **Capture Format** (Settings, Link) is Automatic by default: the device's best
+  16:9 mode, run at the camera's own frame rate when the device offers it, so
+  each camera frame arrives once. Pick a mode to override it; the choice is
+  remembered per capture device. With more than one device attached, **HDMI
+  Input** chooses which one feeds the picture.
+- When the camera's HDMI drops (opening a menu, changing the format), the
+  monitor says the signal was lost and capture restarts by itself until the
+  picture returns. No replug needed.
+
 ## Share This Feed
 
 Broadcast the monitor to other phones and iPads on set, with per-watcher assists
@@ -217,7 +261,7 @@ that change `Sources/`, `Tests/`, `ios/`, `Package.swift`, `scripts/` or the
 [`ios/TestFlight/WhatToTest.en-US.txt`](https://github.com/erik-sutton95/OpenZCine/blob/main/ios/TestFlight/WhatToTest.en-US.txt)
 with plain-language tester notes; CI rejects stale or developer-centric copy.
 Maintainer setup: [`docs/testflight-ci.md`](https://github.com/erik-sutton95/OpenZCine/blob/main/docs/testflight-ci.md).
-Release window: [0.2.8](../../releases/0-2-8/).
+Release window: [0.3.0](../../releases/0-3-0/).
 
 If something fails, use **Operator Setup → System → Report a Problem** or
 **Settings → Share Diagnostics** ([Troubleshooting](../../guides/troubleshooting/)).
