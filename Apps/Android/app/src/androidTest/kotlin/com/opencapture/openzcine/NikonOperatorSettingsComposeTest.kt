@@ -80,7 +80,7 @@ class NikonOperatorSettingsComposeTest {
             error("This test imports from the clipboard")
         }
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        show(OperatorSettings(preferences), MonitorSettingsTab.CONTROLS, teleprompter = prompter)
+        show(OperatorSettings(preferences), MonitorSettingsTab.CONTROLS, assists = idleNikonAssists(prompter))
         var previousClipboard: android.content.ClipData? = null
         composeRule.runOnIdle {
             previousClipboard = clipboard.primaryClip
@@ -99,6 +99,9 @@ class NikonOperatorSettingsComposeTest {
             }
             composeRule.onNodeWithTag("teleprompter.close").performClick()
             composeRule.onNodeWithTag("settings.controls.teleprompter").assertIsDisplayed()
+            composeRule.onNodeWithTag("monitor.settings.tab.Display").performScrollTo().performClick()
+            composeRule.onNodeWithText("DISP 2 · Clean").performScrollTo().performClick()
+            composeRule.onNodeWithTag("monitor.settings.display.toggle.clean.pin.PROMPT").performScrollTo().assertIsDisplayed()
         } finally {
             composeRule.runOnIdle {
                 previousClipboard?.let(clipboard::setPrimaryClip) ?: clipboard.clearPrimaryClip()
@@ -539,8 +542,11 @@ class NikonOperatorSettingsComposeTest {
         val settings = OperatorSettings(preferences)
         val stores = assistStores("z2-display-pins")
         val kept = restoreAssists(stores).shared.pinned
-        show(settings, MonitorSettingsTab.DISPLAY, assists = restoreAssists(stores))
+        show(settings, MonitorSettingsTab.CONTROLS, assists = restoreAssists(stores))
+        composeRule.onNodeWithTag("settings.controls.teleprompter").assertDoesNotExist()
+        composeRule.onNodeWithTag("monitor.settings.tab.Display").performScrollTo().performClick()
         composeRule.onNodeWithText("DISP 2 · Clean").performScrollTo().performClick()
+        composeRule.onNodeWithTag("monitor.settings.display.toggle.clean.pin.PROMPT").assertDoesNotExist()
         for (tool in kept) {
             composeRule.onNodeWithTag("monitor.settings.display.toggle.clean.pin.${tool.name}")
                 .performScrollTo().performClick()
@@ -630,14 +636,9 @@ class NikonOperatorSettingsComposeTest {
         savedCameras: List<SavedCamera> = emptyList(),
         declaredModes: (() -> List<MonitorDisplayMode>)? = null,
         editorAvailable: (() -> Boolean)? = null,
-        teleprompter: com.opencapture.opencine.appkit.MonitorTeleprompterModel? = null,
     ) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val cache = MediaCacheStore(Files.createTempDirectory(context.cacheDir.toPath(), "z2-settings"))
-        val scriptOwner = teleprompter ?: com.opencapture.opencine.appkit.MonitorTeleprompterModel(
-            context.getSharedPreferences("z2-settings-scripts", Context.MODE_PRIVATE), "test.",
-            Files.createTempDirectory(context.cacheDir.toPath(), "z2-settings-script").resolve("script.properties").toFile(),
-        ) { error("This test does not load a script link") }
         composeRule.setContent {
             OpenZCineTheme {
                 val operatorSession = rememberTestOperatorSession(assists, settings)
@@ -647,7 +648,6 @@ class NikonOperatorSettingsComposeTest {
                 OperatorSettingsScreen(
                     session = session, controlSession = null, assists = assists,
                     operatorSession = operatorSession, editsLiveView = editsCurrentLiveView,
-                    teleprompter = scriptOwner,
                     settings = settings, mediaCacheStore = cache,
                     systemSettingsActions = actions,
                     onReportProblem = {},

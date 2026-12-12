@@ -366,7 +366,9 @@ extension SettingsSharedOwnerTests {
 extension SettingsSharedOwnerTests {
     @Test func teleprompterPresentationKeepsTheExistingLiveFrameLeaseAndRecordingState() throws {
         let storage = UserDefaults.standard
-        let keys = ["teleprompter.backgroundOpacity", "teleprompter.showsPreview"]
+        let keys = [
+            "OpenZCine.teleprompter.backgroundOpacity", "OpenZCine.teleprompter.showsPreview",
+        ]
         let saved = keys.map { storage.object(forKey: $0) }
         defer {
             for (key, value) in zip(keys, saved) {
@@ -405,12 +407,18 @@ extension SettingsSharedOwnerTests {
         let domain = "teleprompter-clean-pin-" + UUID().uuidString
         let storage = try #require(UserDefaults(suiteName: domain))
         defer { storage.removePersistentDomain(forName: domain) }
-        let state = NikonAssistState.restore(storage: storage)
+        let reader = MonitorTeleprompterModel(
+            defaults: storage, keyPrefix: "test.",
+            scriptFile: URL.temporaryDirectory.appendingPathComponent(domain)
+        ) { _ in throw CancellationError() }
+        let state = NikonAssistState.restore(storage: storage, teleprompter: reader)
         state.teleprompterEnabled = true
         state.toggleCleanViewPin(.teleprompter)
         state.persist()
-        let restored = NikonAssistState.restore(storage: storage)
+        let restored = NikonAssistState.restore(storage: storage, teleprompter: reader)
         #expect(restored.teleprompterEnabled)
         #expect(restored.cleanViewPinnedTools.contains(.teleprompter))
+        let withoutReader = NikonAssistState.restore(storage: storage)
+        #expect(!withoutReader.cleanViewPinnedTools.contains(.teleprompter))
     }
 }

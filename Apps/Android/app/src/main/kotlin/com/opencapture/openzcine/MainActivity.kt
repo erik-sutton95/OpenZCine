@@ -765,7 +765,7 @@ class MainActivity : ComponentActivity() {
                     }
                     val watchAssist =
                         remember(watching) {
-                            restoreNikonAssists(applicationContext, availableStoredLut = lutLibrary::contains)
+                            restoreNikonAssists(applicationContext, availableStoredLut = lutLibrary::contains, teleprompter = root.teleprompter)
                         }
                     // Follow Host (the default), Off or this device's own LUT, over the
                     // broadcaster's shared look (iOS `liveLUTSelection`).
@@ -804,7 +804,6 @@ class MainActivity : ComponentActivity() {
                             commonSession = watchCommon,
                             commonControl = watchControl,
                             operatorSession = watchOperatorSession,
-                            teleprompter = root.teleprompter,
                             frameSource = watching.frameSource,
                             assists = watchAssist,
                             operatorSettings = operatorSettings,
@@ -852,7 +851,6 @@ class MainActivity : ComponentActivity() {
                                 controlSession = watchCommon,
                                 assists = watchAssist,
                                 operatorSession = watchOperatorSession,
-                                teleprompter = root.teleprompter,
                                 settings = operatorSettings,
                                 mediaCacheStore = mediaCacheStore,
                                 frameioController = frameioController,
@@ -972,7 +970,7 @@ class MainActivity : ComponentActivity() {
                     var monitorSessionRecoveryEnabled by remember(monitored) { mutableStateOf(true) }
                     val monitorAssist = remember(monitored) {
                         monitored?.let {
-                            restoreNikonAssists(applicationContext, debugAssistEffects, debugScopes, lutLibrary::contains).also { assists ->
+                            restoreNikonAssists(applicationContext, debugAssistEffects, debugScopes, lutLibrary::contains, root.teleprompter).also { assists ->
                                 debugSplitComparison?.let {
                                     assists.shared.setSplitComparison(true, vertical = it == FeedSplitOrientation.VERTICAL)
                                 }
@@ -1200,7 +1198,6 @@ class MainActivity : ComponentActivity() {
                                 commonSession = shellSessions.acquire(active),
                                 commonControl = shell.control,
                                 operatorSession = operatorSession,
-                                teleprompter = root.teleprompter,
                                 frameSource = demo?.second ?: uvcSource,
                                 assists = assist,
                                 operatorSettings = operatorSettings,
@@ -1357,7 +1354,6 @@ class MainActivity : ComponentActivity() {
                                         operatorSession = operatorSession,
                                         monitorPresets = monitorPresets,
                                         interfaceLayout = interfaceLayout,
-                                        teleprompter = root.teleprompter,
                                         editsLiveView = true,
                                         settings = operatorSettings,
                                         mediaCacheStore = mediaCacheStore,
@@ -1477,7 +1473,7 @@ class MainActivity : ComponentActivity() {
                         val primary = offlineBuckets.firstOrNull()
                         val offlineAssist =
                             remember(primary?.cameraID, offlineBuckets.size) {
-                                restoreNikonAssists(applicationContext, availableStoredLut = lutLibrary::contains)
+                                restoreNikonAssists(applicationContext, availableStoredLut = lutLibrary::contains, teleprompter = root.teleprompter)
                             }
                         MediaBrowseScreen(
                             cacheStore = mediaCacheStore,
@@ -1514,7 +1510,7 @@ class MainActivity : ComponentActivity() {
                     fun StandaloneSettings() {
                         val standaloneAssist =
                             remember {
-                                restoreNikonAssists(applicationContext, availableStoredLut = lutLibrary::contains)
+                                restoreNikonAssists(applicationContext, availableStoredLut = lutLibrary::contains, teleprompter = root.teleprompter)
                             }
                         val standaloneSession = remember(standaloneAssist) {
                             MonitorOperatorSessionModel(shell, standaloneAssist.shared, operatorSettings.displayPreferences,
@@ -1533,7 +1529,6 @@ class MainActivity : ComponentActivity() {
                                     interfaceLayout)
                             },
                             interfaceLayout = interfaceLayout,
-                            teleprompter = root.teleprompter,
                             settings = operatorSettings,
                             mediaCacheStore = mediaCacheStore,
                             frameioController = frameioController,

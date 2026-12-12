@@ -51,8 +51,8 @@ On the live monitor, tap **PROMPT** in View Assist to show or hide the reader.
 Hold PROMPT for text size, speed, mirroring, background opacity and live-preview
 controls. The existing camera picture and recording controls stay in place;
 teleprompter controls never start or stop recording. Without a camera, use
-**Read** in the script manager. Playback pauses when you hide the reader
-or leave the app. This version uses timed scrolling without speech tracking.
+**Read** in the script manager. Opening the zoom ruler, hiding the reader
+or leaving the app pauses playback. This version uses timed scrolling without speech tracking.
 
 Pinch the live view to zoom anywhere in the frame; tap-to-focus follows the
 zoom. Fit shows the whole 16:9 picture; in portrait, pinch switches between fit

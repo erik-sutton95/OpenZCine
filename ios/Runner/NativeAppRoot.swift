@@ -1367,7 +1367,6 @@ final class NativeAppModel {
     /// internet-capable route. Root ownership keeps this visible after the monitor and Settings
     /// panel collapse with the camera session.
     private(set) var internetDestinationPreparationTitle: String?
-    var isTeleprompterPresented = false
 
     func closeOperatorSettings() {
         settingsAccount.retire()
@@ -1375,10 +1374,11 @@ final class NativeAppModel {
         dismissMediaLibrary()
     }
 
-    @ObservationIgnored lazy var teleprompter: MonitorTeleprompterModel = {
+    @ObservationIgnored private(set) lazy var teleprompter: MonitorTeleprompterModel = {
         let storage = DemoHarness.teleprompterStorage
         return MonitorTeleprompterModel(
-            defaults: storage.defaults, keyPrefix: "teleprompter.", scriptFile: storage.file,
+            defaults: storage.defaults, keyPrefix: "OpenZCine.teleprompter.",
+            scriptFile: storage.file,
             requiresInternetConsent: { [weak self] in self?.isOnCameraAccessPoint == true },
             loadLink: { [weak self] url in
                 guard let self else { throw CancellationError() }
@@ -3204,8 +3204,8 @@ final class NativeAppModel {
         self.mediaClipStore = mediaClipStore
         mediaCacheDirectory = .init(
             root: mediaClipStore.root, fileManager: mediaClipStore.fileManager)
-        self.assist = assist ?? .restore()
         self.scopePanels = scopePanels ?? NikonScopePanels()
+        if let assist { self.assist = assist }
         self.assist.looks.selection = assistConfiguration.selectedLUT
         liveStream = makeLiveStream()
     }
@@ -3223,7 +3223,8 @@ final class NativeAppModel {
     }
     /// The shared Pocket / Insta assist state: which tools are on (live and playback), the clean
     /// view pins and every shared option. Persists itself.
-    let assist: NikonAssistState
+    @ObservationIgnored private(set) lazy var assist = NikonAssistState.restore(
+        teleprompter: teleprompter)
     /// The shared scope panel stores: each scope's options, size and place.
     let scopePanels: NikonScopePanels
     /// How often each palette tool is used: the shared ranking that orders live and playback.
@@ -17122,18 +17123,21 @@ struct NativeAppRoot: View {
         // mounts its own (`MediaPlayerView`).
         .redDownloadCover(model, host: .root)
         .fullScreenCover(
-            isPresented: Bindable(model).isTeleprompterPresented,
-            onDismiss: model.teleprompter.cancelImport
+            isPresented: Bindable(model.assist).teleprompterSettingsPresented,
+            onDismiss: { model.assist.teleprompter?.cancelImport() }
         ) {
-            MonitorTeleprompterScreen(
-                model: model.teleprompter, onClose: { model.isTeleprompterPresented = false },
-                onUseScript: model.isMonitorPresented
-                    ? {
-                        model.assist.teleprompterEnabled = true
-                        model.assist.persist()
-                        model.isTeleprompterPresented = false
-                        model.closeOperatorSettings()
-                    } : nil)
+            if let teleprompter = model.assist.teleprompter {
+                MonitorTeleprompterScreen(
+                    model: teleprompter,
+                    onClose: { model.assist.teleprompterSettingsPresented = false },
+                    onUseScript: model.isMonitorPresented
+                        ? {
+                            model.assist.teleprompterEnabled = true
+                            model.assist.persist()
+                            model.assist.teleprompterSettingsPresented = false
+                            model.closeOperatorSettings()
+                        } : nil)
+            }
         }
         .observeMonitorWindowGeometry()
         .gyroFeature(

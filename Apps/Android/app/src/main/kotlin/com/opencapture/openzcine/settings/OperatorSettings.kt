@@ -135,8 +135,7 @@ public class OperatorSettings(private val preferences: SharedPreferences) {
     ) : this(context.getSharedPreferences(STORE_NAME, Context.MODE_PRIVATE))
 
     internal fun teleprompter(context: Context) =
-        MonitorTeleprompterModel(preferences, "OpenZCine.teleprompter.", context.filesDir.resolve("teleprompter/script.properties"),
-            legacyPreferences = context.getSharedPreferences("teleprompter", Context.MODE_PRIVATE)) { link ->
+        MonitorTeleprompterModel(preferences, "OpenZCine.teleprompter.", context.filesDir.resolve("teleprompter/script.properties")) { link ->
             MonitorTeleprompterImport.remoteOnInternet(context, link)
         }
 

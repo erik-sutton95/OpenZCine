@@ -148,7 +148,6 @@ internal fun OperatorSettingsScreen(
     assists: NikonAssists,
     /** The display owner the Display rows edit. */
     operatorSession: MonitorOperatorSessionModel,
-    teleprompter: com.opencapture.opencine.appkit.MonitorTeleprompterModel,
     /** Whether a live monitor sits under these settings, so Edit view can open on it. */
     editsLiveView: Boolean = false,
     settings: OperatorSettings,
@@ -192,6 +191,7 @@ internal fun OperatorSettingsScreen(
     interfaceLayout: com.opencapture.opencine.appkit.MonitorInterfaceLayoutModel? = null,
     onClose: () -> Unit,
 ) {
+    val teleprompter = assists.shared.teleprompter
     var teleprompterPresented by rememberSaveable { mutableStateOf(false) }
     val cameraProperties = if (session == null) null else session.cameraProperties.collectAsState().value
     val capabilities = if (controlSession == null) null else controlSession.snapshots.collectAsState().value.capabilities
@@ -397,7 +397,7 @@ internal fun OperatorSettingsScreen(
     // Seeds the session once per requested landing tab, before the first frame draws.
     remember(operatorSession, initialTab) { initialTab?.also { operatorSession.settingsTab = it } }
     MonitorOperatorSettingsScreen(configuration, assistSections, display, operatorSession, cacheOwner)
-    if (teleprompterPresented) {
+    if (teleprompterPresented && teleprompter != null) {
         MonitorTeleprompterDialog(teleprompter,
             keepAwake = settings.keepScreenAwake.value,
             onClose = { teleprompterPresented = false },

@@ -43,11 +43,6 @@ class SystemRowsComposeTest {
                     controlSession = null,
                     assists = assists,
                     operatorSession = rememberTestOperatorSession(assists, settings),
-                    teleprompter = androidx.compose.runtime.remember {
-                        com.opencapture.opencine.appkit.MonitorTeleprompterModel(
-                            preferences, "test.", cacheDirectory.resolve("script.properties").toFile(),
-                        ) { error("This test does not load a script link") }
-                    },
                     settings = settings,
                     mediaCacheStore = cache,
                     systemSettingsActions = actions,
