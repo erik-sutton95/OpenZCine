@@ -74,6 +74,7 @@
 		C0DE00000000000000000026 /* StartupDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000027 /* StartupDesign.swift */; };
 		C0DE00000000000000000028 /* MonitorExperience.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000029 /* MonitorExperience.swift */; };
 		C0DE0000000000000000002A /* MonitorPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE0000000000000000002B /* MonitorPanels.swift */; };
+		L10N00000000000000000004 /* Localization.swift in Sources */ = {isa = PBXBuildFile; fileRef = L10N00000000000000000003 /* Localization.swift */; };
 		LDDR0000000000000000001A /* LadderPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = LDDR0000000000000000001B /* LadderPicker.swift */; };
 		DZ105000000000000000031A /* NikonCapturePopupParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = DZ105000000000000000031B /* NikonCapturePopupParts.swift */; };
 		DZ105000000000000000021A /* NikonFocusMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = DZ105000000000000000021B /* NikonFocusMarks.swift */; };
@@ -279,6 +280,7 @@
 		C0DE00000000000000000027 /* StartupDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartupDesign.swift; sourceTree = "<group>"; };
 		C0DE00000000000000000029 /* MonitorExperience.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorExperience.swift; sourceTree = "<group>"; };
 		C0DE0000000000000000002B /* MonitorPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorPanels.swift; sourceTree = "<group>"; };
+		L10N00000000000000000003 /* Localization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Localization.swift; sourceTree = "<group>"; };
 		LDDR0000000000000000001B /* LadderPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LadderPicker.swift; sourceTree = "<group>"; };
 		DZ105000000000000000031B /* NikonCapturePopupParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonCapturePopupParts.swift; sourceTree = "<group>"; };
 		DZ105000000000000000021B /* NikonFocusMarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonFocusMarks.swift; sourceTree = "<group>"; };
@@ -533,6 +535,7 @@
 				C0DE00000000000000000059 /* CameraWiFiCredentialStore.swift */,
 				C0DE00000000000000000029 /* MonitorExperience.swift */,
 				C0DE0000000000000000002B /* MonitorPanels.swift */,
+				L10N00000000000000000003 /* Localization.swift */,
 				LDDR0000000000000000001B /* LadderPicker.swift */,
 				DZ105000000000000000031B /* NikonCapturePopupParts.swift */,
 				DZ105000000000000000021B /* NikonFocusMarks.swift */,
@@ -903,6 +906,7 @@
 				C0DE00000000000000000026 /* StartupDesign.swift in Sources */,
 				C0DE00000000000000000028 /* MonitorExperience.swift in Sources */,
 				C0DE0000000000000000002A /* MonitorPanels.swift in Sources */,
+				L10N00000000000000000004 /* Localization.swift in Sources */,
 				LDDR0000000000000000001A /* LadderPicker.swift in Sources */,
 				DZ105000000000000000031A /* NikonCapturePopupParts.swift in Sources */,
 				DZ105000000000000000021A /* NikonFocusMarks.swift in Sources */,
