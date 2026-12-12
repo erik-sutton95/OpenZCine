@@ -1,5 +1,6 @@
 package com.opencapture.openzcine.media
 
+import androidx.compose.ui.res.stringResource
 import com.opencapture.opencine.cameracontrols.MonitorOperatorMediaDelivery
 import com.opencapture.opencine.cameracontrols.MonitorOperatorMediaPresentation
 import com.opencapture.opencine.cameracontrols.MonitorOperatorMediaScreen
@@ -49,6 +50,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.collectAsState
+import com.opencapture.openzcine.R
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.setValue
@@ -64,7 +66,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
@@ -73,7 +74,6 @@ import androidx.compose.ui.unit.dp
 import com.opencapture.openzcine.ExposureAssistCameraInput
 import com.opencapture.openzcine.FeedLutSelection
 import com.opencapture.openzcine.LiveDesign
-import com.opencapture.openzcine.R
 import com.opencapture.openzcine.bridge.SwiftCore
 import com.opencapture.opencine.cameracontrols.chromeClickable
 import com.opencapture.openzcine.chromeStyle
@@ -645,7 +645,7 @@ internal fun MediaBrowseScreen(
                     cameraID = record.payload.bucket, cameraConnected = effectiveCameraConnected,
                     connectionOwner = connectionOwner, cacheStore = cacheStore, modifier = modifier, admission = admitted)
             }
-            MonitorOperatorMediaScreen(library = actual, title = cameraDisplayName ?: "OpenZCine",
+            MonitorOperatorMediaScreen(library = actual, title = cameraDisplayName ?: stringResource(R.string.app_name),
                 sourceAvailable = effectiveCameraConnected, operations = galleryOperations(actual),
                 facts = { record -> MonitorMediaGalleryFileFacts(record.payload.clip.badgeLabel) },
                 close = { closeRequested = true }, begin = {},
@@ -836,8 +836,8 @@ internal fun MediaBrowseScreen(
         }
         if (library == null) com.opencapture.opencine.cameracontrols.MediaEmptyState(
             listing = true,
-            subtitle = if (librarySource == MediaLibrarySource.CAMERA) "Querying card storage…" else "Checking persisted complete cache entries…",
-            title = if (librarySource == MediaLibrarySource.CAMERA) "Listing clips on camera…" else "Opening local library…",
+            subtitle = if (librarySource == MediaLibrarySource.CAMERA) stringResource(R.string.ui_querying_card_storage) else stringResource(R.string.ui_checking_persisted_complete_cache_entries),
+            title = if (librarySource == MediaLibrarySource.CAMERA) stringResource(R.string.ui_listing_clips_on_camera) else stringResource(R.string.ui_opening_local_library),
         )
         MonitorOperatorDeliveryHost(deliveryPopup, onDismissPopup = { deliveryPopup = null }, mediaDelivery.coordinator)
     }

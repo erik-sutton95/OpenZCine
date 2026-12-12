@@ -1,5 +1,6 @@
 package com.opencapture.openzcine
 
+import androidx.compose.ui.res.stringResource
 import com.opencapture.opencine.appkit.MonitorReadoutTile
 import com.opencapture.opencine.cameracontrols.CaptureCodecColorSectionView
 import com.opencapture.opencine.cameracontrols.CaptureCodecColorTabs
@@ -48,7 +49,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
@@ -1299,9 +1299,9 @@ internal fun movieAfSpeedApplyRequest(current: String?): CommandControlRequest =
 @Composable
 private fun AfSpeedApplyRow(applyWhen: String?, enabled: Boolean, locked: Boolean, onSelect: (String) -> Unit) {
     PrefToggle(
-        title = "REC only",
+        title = stringResource(R.string.ui_rec_only),
         help = NikonMovieAutofocus.lockedReason(isRecording = locked)
-            ?: "Applies the AF speed only while recording; standby focuses at normal speed.",
+            ?: stringResource(R.string.ui_applies_the_af_speed_only_while),
         checked = applyWhen == "REC only",
         enabled = enabled,
         onCheckedChange = { on -> onSelect(if (on) "REC only" else "Always") },
@@ -1312,7 +1312,7 @@ private fun AfSpeedApplyRow(applyWhen: String?, enabled: Boolean, locked: Boolea
 @Composable
 private fun TouchFocusStyleRow(style: TouchFocusStyle, onSelect: (TouchFocusStyle) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Tap focus", style = chromeStyle(11.5f, FontWeight.SemiBold), color = LiveDesign.text)
+        Text(stringResource(R.string.ui_tap_focus), style = chromeStyle(11.5f, FontWeight.SemiBold), color = LiveDesign.text)
         ModeBar(
             tabs = TouchFocusStyle.entries.map { it.label },
             selected = TouchFocusStyle.entries.indexOf(style),
@@ -1339,7 +1339,7 @@ internal fun touchFocusStyleHelp(style: TouchFocusStyle): String =
 @Composable
 private fun FocusPullToggleRow(enabled: Boolean, onToggle: () -> Unit) {
     PrefToggle(
-        title = "Focus pull",
+        title = stringResource(R.string.ui_focus_pull),
         help = FOCUS_PULL_TOGGLE_HELP,
         checked = enabled,
         enabled = true,
@@ -1356,7 +1356,7 @@ internal const val FOCUS_PULL_TOGGLE_HELP: String =
 private fun MfScrubToggleRow(enabled: Boolean, onToggle: () -> Unit) {
     PrefToggle(
         title = stringResource(R.string.camera_focus_scrub_toggle),
-        help = "Shows a manual focus dial beside the picture.",
+        help = stringResource(R.string.ui_shows_a_manual_focus_dial_beside),
         checked = enabled,
         enabled = true,
         onCheckedChange = { onToggle() },
@@ -1492,7 +1492,7 @@ internal fun MFDriveStrip(
                 )
             }
             Text(
-                "NEAR",
+                stringResource(R.string.ui_near),
                 style = chromeStyle(7f, FontWeight.SemiBold, mono = true),
                 color = if (atEnd == -1) LiveDesign.accent else LiveDesign.muted,
                 maxLines = 1,

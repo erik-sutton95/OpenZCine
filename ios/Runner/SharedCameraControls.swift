@@ -54,7 +54,8 @@ extension NativeAppModel: SessionRecoveryHost {
 
     /// The connect machinery's live step while a retry runs ("Reading the camera's card... 40%").
     var recoveryProgressDetail: String {
-        connectionStageDetail.isEmpty ? "Reconnecting to the camera\u{2026}" : connectionStageDetail
+        connectionStageDetail.isEmpty
+            ? localized("Reconnecting to the camera\u{2026}") : connectionStageDetail
     }
 
     /// A Nikon body drops its session when another device scans for cameras, so a paused drop

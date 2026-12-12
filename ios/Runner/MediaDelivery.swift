@@ -218,7 +218,7 @@ extension NativeAppModel {
         admission: MonitorDeliveryAdmission
     ) -> MonitorDeliveryRemoteRun<MediaClip> {
         .init(
-            progressCaption: "Uploading to Frame.io",
+            progressCaption: localized("Uploading to Frame.io"),
             upload: { [weak self] clip, url, progress in
                 guard let self else { throw CancellationError() }
                 try await self.uploadCapturedFrameio(
@@ -245,7 +245,8 @@ extension NativeAppModel {
             )
         }
         return .init(
-            presentation: .init(displayName: "Frame.io", progressCaption: "Uploading to Frame.io"),
+            presentation: .init(
+                displayName: "Frame.io", progressCaption: localized("Uploading to Frame.io")),
             observe: { [weak self] in
                 let saved = capture.frameioDestination
                 return .init(

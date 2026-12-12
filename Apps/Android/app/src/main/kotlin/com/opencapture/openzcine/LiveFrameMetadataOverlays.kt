@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -297,7 +298,7 @@ private fun CameraLevelOverlay(
         }
         if (reading.source == LiveLevelSource.DEVICE_GRAVITY) {
             androidx.compose.material3.Text(
-                text = reading.deviceTiltProvenance?.visibleLabel ?: "DEVICE TILT",
+                text = reading.deviceTiltProvenance?.visibleLabel ?: stringResource(R.string.ui_device_tilt),
                 style = chromeStyle(9.5f, FontWeight.Bold, mono = true),
                 color = LiveDesign.muted,
                 modifier =
@@ -321,7 +322,7 @@ private fun DebugMetadataBadge(show: Boolean, feed: LiveOverlayRect) {
     if (!show) return
     val density = LocalDensity.current
     androidx.compose.material3.Text(
-        text = "DEBUG FIXTURE: NOT CAMERA METADATA",
+        text = stringResource(R.string.ui_debug_fixture_not_camera_metadata),
         style = chromeStyle(9.5f, FontWeight.Bold, mono = true),
         color = LiveDesign.text,
         modifier =

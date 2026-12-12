@@ -18,7 +18,9 @@ extension RelayAppleHost where Codec == DeployedMonitorRelayCodec {
             codec: DeployedMonitorRelayCodec(), profile: profile,
             network: .init(prohibitsCellular: false),
             versionMismatchReason:
-                "That device is running a different version of OpenZCine. Update both to connect.",
+                localized(
+                    "That device is running a different version of OpenZCine. Update both to connect."
+                ),
             requiresVersionMatch: false, journal: { logConnection($0) })
     }
 }
@@ -28,7 +30,9 @@ extension RelayAppleClient where Codec == DeployedMonitorRelayCodec {
             codec: DeployedMonitorRelayCodec(), network: .init(prohibitsCellular: false),
             racePeerToPeer: true, watcherID: Self.savedWatcherID,
             versionMismatchReason:
-                "That device is running a different version of OpenZCine. Update both to connect.",
+                localized(
+                    "That device is running a different version of OpenZCine. Update both to connect."
+                ),
             unreachableSuffix: " Make sure OpenZCine is open on it.", journal: { logConnection($0) }
         )
     }

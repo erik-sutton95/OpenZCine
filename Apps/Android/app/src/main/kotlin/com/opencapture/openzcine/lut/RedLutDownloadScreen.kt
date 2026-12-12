@@ -45,9 +45,8 @@ internal fun RedLutDownloadScreen(
         source = RED_LUT_PACK,
         readiness = { gate.readiness().network.packReadiness() },
         hop = frameioController?.let(::RedLutPackHop),
-        noHopMessage = "OpenZCine can't leave the camera Wi‑Fi from this surface. Reconnect from Your cameras on " +
-            "home Wi‑Fi to download RED LUTs.",
-        hopFailedMessage = "OpenZCine couldn't leave the camera Wi‑Fi for an internet route.",
+        noHopMessage = stringResource(R.string.ui_openzcine_can_t_leave_the_camera),
+        hopFailedMessage = stringResource(R.string.ui_openzcine_couldn_t_leave_the_camera),
         closeLabel = stringResource(R.string.action_close),
         importPack = { file -> lutLibrary.importPack(StoredLutCategory.RED, file, staging).redOutcome() },
         onClose = onClose,

@@ -254,7 +254,7 @@ final class ZCineMultiview {
         + "A camera not yet paired with this phone: pair it in Your cameras first."
 
     /// Under the Format tab's values. Android twin: `FORMAT_NOTE`.
-    static let formatNote = "Change the recording format on the camera."
+    static let formatNote = localized("Change the recording format on the camera.")
 
     /// The common setting a category's drum edits.
     static func key(_ category: MultiviewSettingsCategory) -> SettingKey? {
@@ -333,7 +333,7 @@ extension ZCineMultiview: MultiviewHost {
             storage: snapshot.storage.storageReadout?.free ?? MultiviewTally.unavailable,
             timecode: timecode, readouts: Self.readouts(properties), recordingSeconds: nil,
             power: snapshot.power, hasPicture: hasPicture,
-            accessibilityValue: hasPicture ? "Live" : "Waiting",
+            accessibilityValue: hasPicture ? localized("Live") : localized("Waiting"),
             tone: link.recordingTone?.label, audio: levels[slot])
     }
 
@@ -345,14 +345,17 @@ extension ZCineMultiview: MultiviewHost {
             : properties.shutterAngle ?? properties.shutterSpeed
         return [
             MultiviewReadout(
-                title: "ISO", value: properties.iso.map(String.init) ?? MultiviewTally.unavailable),
-            MultiviewReadout(title: "SHUTTER", value: shutter ?? MultiviewTally.unavailable),
+                title: localized("ISO"),
+                value: properties.iso.map(String.init) ?? MultiviewTally.unavailable),
             MultiviewReadout(
-                title: "WB",
+                title: localized("SHUTTER"), value: shutter ?? MultiviewTally.unavailable),
+            MultiviewReadout(
+                title: localized("WB"),
                 value: properties.wbKelvin.map { "\($0)K" } ?? properties.wbMode
                     ?? MultiviewTally.unavailable),
             MultiviewReadout(
-                title: "FOCUS", value: properties.focusMode ?? MultiviewTally.unavailable),
+                title: localized("FOCUS"), value: properties.focusMode ?? MultiviewTally.unavailable
+            ),
         ]
     }
 
@@ -480,7 +483,8 @@ extension ZCineMultiview: MultiviewScreenHost {
     }
 
     var stationBrand: StationNetworkBrand {
-        StationNetworkBrand(appName: "OpenZCine", cameraFamily: "Nikon", cameraNetworkPrefix: "")
+        StationNetworkBrand(
+            appName: localized("OpenZCine"), cameraFamily: "Nikon", cameraNetworkPrefix: "")
     }
 
     var stationServices: StationNetworkServices {

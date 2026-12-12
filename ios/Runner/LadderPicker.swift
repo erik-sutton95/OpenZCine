@@ -27,7 +27,8 @@ struct LadderPickerPanel: View {
                     amberBlueCell: $0.amberBlue ?? 0, greenMagentaCell: $0.greenMagenta)
             },
             tintHelp: picker == .whiteBalance
-                ? "Six steps each way, of 0.5 (A-B) and 0.25 (G-M), like the camera body."
+                ? localized(
+                    "Six steps each way, of 0.5 (A-B) and 0.25 (G-M), like the camera body.")
                 : nil,
             formats: picker == .resolution
                 ? nikonLadderFormats(

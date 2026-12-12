@@ -1,5 +1,6 @@
 package com.opencapture.openzcine
 
+import androidx.compose.ui.res.stringResource
 import com.opencapture.opencine.cameracontrols.CaptureDrumWheel
 import com.opencapture.opencine.nikon.NikonExposureCompensation
 import com.opencapture.opencine.nikon.StillPickerLadders
@@ -709,7 +710,7 @@ internal fun TimerShotsRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "SHOTS",
+            stringResource(R.string.ui_shots),
             style = chromeStyle(12f, FontWeight.SemiBold).copy(letterSpacing = 1.sp),
             color = LiveDesign.muted,
         )
@@ -771,7 +772,7 @@ internal fun FocusStackFooter(
 ) {
     val running = progress != null
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        FocusStackRow("STEP", enabled = enabled && !running) {
+        FocusStackRow(stringResource(R.string.ui_step), enabled = enabled && !running) {
             TimerShotsStepButton("−", enabled = enabled && !running && settings.step > 1) { onAdjustStep(-1) }
             Text(
                 "${settings.step}",
@@ -782,7 +783,7 @@ internal fun FocusStackFooter(
             )
             TimerShotsStepButton("+", enabled = enabled && !running && settings.step < 32) { onAdjustStep(1) }
         }
-        FocusStackRow("DIRECTION", enabled = enabled && !running) {
+        FocusStackRow(stringResource(R.string.ui_direction), enabled = enabled && !running) {
             NikonFocusStack.Direction.entries.forEach { direction ->
                 FocusStackChip(
                     direction.label.uppercase(),
@@ -793,12 +794,12 @@ internal fun FocusStackFooter(
             }
         }
         FocusStackRow(
-            if (running) "STACKING ${progress?.label.orEmpty()}" else "STACK",
+            if (running) stringResource(R.string.ui_stacking_x, progress?.label.orEmpty()) else stringResource(R.string.ui_stack),
             enabled = true,
         ) {
             if (running) {
                 FocusStackChip(
-                    if (progress?.cancelling == true) "CANCELLING" else "CANCEL STACK",
+                    if (progress?.cancelling == true) stringResource(R.string.ui_cancelling) else stringResource(R.string.ui_cancel_stack),
                     selected = false,
                     enabled = progress?.cancelling != true,
                     tag = "focusStack.cancel",
@@ -806,7 +807,7 @@ internal fun FocusStackFooter(
                 )
             } else {
                 FocusStackChip(
-                    "START STACK",
+                    stringResource(R.string.ui_start_stack),
                     selected = true,
                     enabled = enabled && blockedReason == null,
                     tag = "focusStack.start",
@@ -826,9 +827,9 @@ internal fun FocusStackFooter(
             color = LiveDesign.faint,
         )
         if (cameraFocusShift != null) {
-            FocusStackRow("CAMERA FOCUS SHIFT", enabled = enabled) {
+            FocusStackRow(stringResource(R.string.ui_camera_focus_shift), enabled = enabled) {
                 FocusStackChip(
-                    if (cameraFocusShiftRunning) "STOP" else "START",
+                    if (cameraFocusShiftRunning) stringResource(R.string.ui_stop) else stringResource(R.string.ui_start),
                     selected = false,
                     enabled = enabled && (cameraFocusShiftRunning || !running),
                     tag = if (cameraFocusShiftRunning) "focusShift.stop" else "focusShift.start",
@@ -897,19 +898,19 @@ internal fun IntervalSequenceFooter(
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val status = now.let { statusLabel() }
-        FocusStackRow(if (running) status.orEmpty().uppercase() else "SEQUENCE", enabled = true) {
+        FocusStackRow(if (running) status.orEmpty().uppercase() else stringResource(R.string.ui_sequence), enabled = true) {
             if (running) {
                 FocusStackChip(
-                    if (state.paused) "RESUME" else "PAUSE",
+                    if (state.paused) stringResource(R.string.ui_resume) else stringResource(R.string.ui_pause),
                     selected = false,
                     enabled = !state.pauseRequested,
                     tag = if (state.paused) "interval.resume" else "interval.pause",
                     onClick = if (state.paused) onResume else onPause,
                 )
-                FocusStackChip("STOP", selected = false, enabled = true, tag = "interval.stop", onClick = onStop)
+                FocusStackChip(stringResource(R.string.ui_stop), selected = false, enabled = true, tag = "interval.stop", onClick = onStop)
             } else {
                 FocusStackChip(
-                    "START",
+                    stringResource(R.string.ui_start),
                     selected = true,
                     enabled = enabled && blockedReason == null,
                     tag = "interval.start",
@@ -930,7 +931,7 @@ internal fun IntervalSequenceFooter(
             Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            FocusStackRow("SHUTTER", enabled = editable) {
+            FocusStackRow(stringResource(R.string.camera_label_shutter), enabled = editable) {
                 NikonIntervalSequence.Shutter.entries.forEach { shutter ->
                     FocusStackChip(
                         shutter.label.uppercase(),
@@ -941,9 +942,9 @@ internal fun IntervalSequenceFooter(
                 }
             }
             if (settings.shutter.isOpenExposure) {
-                IntervalStepRow("OPEN", NikonIntervalSequence.Field.OPEN, settings, editable, onStep)
+                IntervalStepRow(stringResource(R.string.ui_open), NikonIntervalSequence.Field.OPEN, settings, editable, onStep)
             }
-            FocusStackRow("FINISH", enabled = editable) {
+            FocusStackRow(stringResource(R.string.ui_finish), enabled = editable) {
                 NikonIntervalSequence.Finish.entries.forEach { finish ->
                     FocusStackChip(
                         finish.label.uppercase(),
@@ -955,12 +956,12 @@ internal fun IntervalSequenceFooter(
             }
             when (settings.finish) {
                 NikonIntervalSequence.Finish.SHOTS ->
-                    IntervalStepRow("SHOTS", NikonIntervalSequence.Field.SHOTS, settings, editable, onStep)
+                    IntervalStepRow(stringResource(R.string.ui_shots), NikonIntervalSequence.Field.SHOTS, settings, editable, onStep)
                 NikonIntervalSequence.Finish.DURATION ->
-                    IntervalStepRow("DURATION", NikonIntervalSequence.Field.DURATION, settings, editable, onStep)
+                    IntervalStepRow(stringResource(R.string.ui_duration), NikonIntervalSequence.Field.DURATION, settings, editable, onStep)
                 NikonIntervalSequence.Finish.STOPPED -> Unit
             }
-            FocusStackRow("SPACING", enabled = editable) {
+            FocusStackRow(stringResource(R.string.ui_spacing), enabled = editable) {
                 NikonIntervalSequence.Spacing.entries.forEach { spacing ->
                     FocusStackChip(
                         spacing.label.uppercase(),
@@ -970,33 +971,33 @@ internal fun IntervalSequenceFooter(
                     ) { onSpacing(spacing) }
                 }
             }
-            IntervalStepRow("START DELAY", NikonIntervalSequence.Field.DELAY, settings, editable, onStep)
-            FocusStackRow("PRESETS", enabled = true) {
-                FocusStackChip("SAVE", selected = false, enabled = true, tag = "interval.presets.save", onClick = onSavePreset)
+            IntervalStepRow(stringResource(R.string.ui_start_delay), NikonIntervalSequence.Field.DELAY, settings, editable, onStep)
+            FocusStackRow(stringResource(R.string.ui_presets), enabled = true) {
+                FocusStackChip(stringResource(R.string.ui_save), selected = false, enabled = true, tag = "interval.presets.save", onClick = onSavePreset)
             }
             presets.forEach { preset ->
                 FocusStackRow(preset.name.uppercase(), enabled = !running) {
                     FocusStackChip(
-                        "LOAD",
+                        stringResource(R.string.ui_load),
                         selected = false,
                         enabled = !running,
                         tag = "interval.preset.load",
                     ) { onApplyPreset(preset) }
                     FocusStackChip(
-                        "DELETE",
+                        stringResource(R.string.ui_delete),
                         selected = false,
                         enabled = true,
                         tag = "interval.preset.delete",
                     ) { onDeletePreset(preset.name) }
                 }
             }
-            IntervalSwitchRow("SHOW COUNTDOWN", showsCountdown, "interval.countdown", onShowsCountdown)
-            IntervalSwitchRow("SHOW PROGRESS", showsProgress, "interval.progress", onShowsProgress)
-            IntervalSwitchRow("RED NIGHT DISPLAY", redNightDisplay, "interval.redNight", onRedNightDisplay)
+            IntervalSwitchRow(stringResource(R.string.ui_show_countdown), showsCountdown, "interval.countdown", onShowsCountdown)
+            IntervalSwitchRow(stringResource(R.string.ui_show_progress), showsProgress, "interval.progress", onShowsProgress)
+            IntervalSwitchRow(stringResource(R.string.ui_red_night_display), redNightDisplay, "interval.redNight", onRedNightDisplay)
             if (cameraIntervalTimer != null) {
-                FocusStackRow("CAMERA INTERVAL TIMER", enabled = enabled) {
+                FocusStackRow(stringResource(R.string.ui_camera_interval_timer), enabled = enabled) {
                     FocusStackChip(
-                        if (cameraIntervalTimerRunning) "STOP" else "START",
+                        if (cameraIntervalTimerRunning) stringResource(R.string.ui_stop) else stringResource(R.string.ui_start),
                         selected = false,
                         enabled = enabled && (cameraIntervalTimerRunning || !running),
                         tag = if (cameraIntervalTimerRunning) "interval.camera.stop" else "interval.camera.start",
@@ -1106,7 +1107,7 @@ private fun IntervalStepRow(
 @Composable
 private fun IntervalSwitchRow(title: String, on: Boolean, tag: String, onChange: (Boolean) -> Unit) {
     FocusStackRow(title, enabled = true) {
-        FocusStackChip(if (on) "ON" else "OFF", selected = on, enabled = true, tag = tag) { onChange(!on) }
+        FocusStackChip(if (on) stringResource(R.string.ui_on) else stringResource(R.string.ui_off), selected = on, enabled = true, tag = tag) { onChange(!on) }
     }
 }
 
@@ -1258,10 +1259,10 @@ internal fun QualityPickerPanelBody(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                QualityColumnCaption("RAW")
+                QualityColumnCaption(stringResource(R.string.ui_raw))
                 CaptureDrumWheel(
                     options = listOf("On", "Off"),
-                    selection = if (config.rawEnabled) "On" else "Off",
+                    selection = if (config.rawEnabled) stringResource(R.string.settings_auto_usb_connect_on) else stringResource(R.string.settings_auto_usb_connect_off),
                     interactive = controlsEnabled,
                     onSelect = { settled ->
                         if (!controlsEnabled) return@CaptureDrumWheel
@@ -1309,7 +1310,7 @@ internal fun QualityPickerPanelBody(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                QualityColumnCaption("JPEG · HEIF")
+                QualityColumnCaption(stringResource(R.string.ui_jpeg_heif))
                 CaptureDrumWheel(
                     options = StillQualityConfig.TIER_OPTIONS,
                     selection = config.tier,
@@ -1338,7 +1339,7 @@ internal fun QualityPickerPanelBody(
                 val starEnabled = controlsEnabled && config.tier != StillQualityConfig.TIER_OFF
                 Box(Modifier.fillMaxWidth().alpha(if (starEnabled) 1f else 0.35f)) {
                     QualityOptionChip(
-                        label = "★ Optimal quality",
+                        label = stringResource(R.string.ui_optimal_quality),
                         active = config.starred,
                         enabled = starEnabled,
                     ) {

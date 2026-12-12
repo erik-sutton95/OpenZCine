@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The languages OpenZCine ships (S13-001): Android Settings and the in-app Language card both
+  offer these. Add a language here with its values-<qualifier> resources. -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+</locale-config>

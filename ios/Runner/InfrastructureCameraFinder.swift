@@ -73,7 +73,7 @@ final class InfrastructureCameraFinder: @unchecked Sendable {
         await status(
             NativeNetworkInterfaceSnapshot.currentScanSubnetLabel().map {
                 "Searching \($0) for your camera…"
-            } ?? "Searching this network for your camera…")
+            } ?? localized("Searching this network for your camera…"))
 
         // Continuous Bonjour for the whole pass — pairing-wait bodies often announce briefly.
         // Raced against a sequential worker (directed → occupancy sweep). First camera wins;

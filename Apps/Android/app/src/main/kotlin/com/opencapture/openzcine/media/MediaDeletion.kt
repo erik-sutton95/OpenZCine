@@ -1,5 +1,6 @@
 package com.opencapture.openzcine.media
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.Dialog
@@ -11,6 +12,7 @@ import com.opencapture.opencine.nikon.NikonMediaObjectIdentity
 import com.opencapture.opencine.appkit.LocalOperatorHaptics
 import com.opencapture.monitorui.MonitorConfirmPopup
 import com.opencapture.monitorui.MonitorStarRating
+import com.opencapture.openzcine.R
 
 /**
  * Camera-card deletion confirmation and the star-rating chrome shared by the still viewer, the
@@ -129,7 +131,7 @@ internal fun MediaDeleteConfirmDialog(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         MonitorConfirmPopup(
             title = message,
-            confirmTitle = "Delete",
+            confirmTitle = stringResource(R.string.ui_delete_2),
             onDismiss = onDismiss,
             onConfirm = onDelete,
             onClickFeedback = { haptics.selection() },

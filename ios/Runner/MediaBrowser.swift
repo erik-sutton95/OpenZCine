@@ -143,7 +143,8 @@ struct MediaBrowserView: View {
             if let library = model.mediaLibrary {
                 let projection = model.mediaGalleryProjection
                 MonitorOperatorCatalogScreen(
-                    library: library, brand: model.connectedIdentity?.displayName ?? "OpenZCine",
+                    library: library,
+                    brand: model.connectedIdentity?.displayName ?? localized("OpenZCine"),
                     safeArea: resolvedSafeArea,
                     sourceAvailable: model.isConnected, operations: operations,
                     presentation: model.mediaGalleryPresentation(projection), navigation: navigate,
@@ -252,7 +253,7 @@ struct MediaBrowserView: View {
                 let name = record.payload.filename
                 let kind =
                     MediaClipFilename.isNRAW(name)
-                    ? "N-RAW" : MediaClipFilename.isR3D(name) ? "R3D" : nil
+                    ? "N-RAW" : MediaClipFilename.isR3D(name) ? localized("R3D") : nil
                 return kind.map {
                     "\($0) master. This phone cannot play it; record with proxies on to play the take here."
                 }
@@ -387,7 +388,7 @@ enum MediaClipCellPresentation {
         let photo = clip.mediaKind == .photo
         let caption = cacheProgress.map { progress in
             let percent = "\(Int(progress * 100))%"
-            return !list && isStreaming ? "CACHING \(percent)" : percent
+            return !list && isStreaming ? localized("CACHING \(percent)") : percent
         }
         let shownDuration = list || photo || selecting || cacheProgress != nil ? nil : duration
         return MonitorMediaItem(
@@ -396,9 +397,9 @@ enum MediaClipCellPresentation {
             favorite: clip.isFavorite, photo: photo, permissions: permissions,
             burstCount: list || selecting ? nil : burstCount,
             mediaBadge: !list && photo && hasRawSibling && !selecting && cacheProgress == nil
-                ? "RAW+J" : nil,
+                ? localized("RAW+J") : nil,
             completionBadge: !list && !photo && isDownloaded && cacheProgress == nil
-                && clip.exportStatus == .exported ? "EXPORTED" : nil,
+                && clip.exportStatus == .exported ? localized("EXPORTED") : nil,
             transferCaption: caption)
     }
 
@@ -420,7 +421,7 @@ enum MediaClipCellPresentation {
             parts.append(duration)
         }
         if parts.isEmpty {
-            return isDownloaded ? "Cached" : "On camera"
+            return isDownloaded ? localized("Cached") : localized("On camera")
         }
         return parts.joined(separator: " · ")
     }
@@ -537,7 +538,9 @@ private struct MediaClipThumbnail: View {
 /// above the operator's picks, so the shared deletion overlay reads e.g. "3 of 6 files".
 private func nikonDeletionDetail(_ progress: MonitorMediaDeletionProgress) -> String? {
     progress.total > progress.selectedCount
-        ? "\(progress.completed) of \(progress.total) files · incl. RAW + copies" : nil
+        ? localized(
+            "\(String(progress.completed)) of \(String(progress.total)) files · incl. RAW + copies")
+        : nil
 }
 
 /// The gallery's stills under one cover: a photo opens the photo page, a burst its series page,
@@ -815,8 +818,8 @@ struct MediaPhotoViewer: View {
             let variants =
                 raw.map {
                     [
-                        MonitorMediaPictureVariant(label: "JPG", record: record),
-                        .init(label: "RAW", record: $0),
+                        MonitorMediaPictureVariant(label: localized("JPG"), record: record),
+                        .init(label: localized("RAW"), record: $0),
                     ]
                 } ?? []
             let members = collection.compactMap { member in
@@ -902,7 +905,8 @@ struct MediaPhotoViewer: View {
     }
     private func burstDeletionMessage(_ targets: [MediaClip]) -> String {
         let plan = model.deletionPlan(for: targets)
-        let files = plan.fileCount > targets.count ? " (\(plan.fileCount) files)" : ""
+        let files =
+            plan.fileCount > targets.count ? localized(" (\(String(plan.fileCount)) files)") : ""
         var message =
             "Delete this burst of \(targets.count) frames\(files)? This removes every frame in the series from the card."
         if plan.pairCount > 0 {
@@ -931,7 +935,7 @@ struct MediaPhotoViewer: View {
             publication.publish(
                 status: .init(
                     message: model.mediaDownloadProgress[target.id] == nil
-                        ? "Preparing image…" : "Loading from camera…"))
+                        ? localized("Preparing image…") : localized("Loading from camera…")))
             guard let url = model.clipLocalURL(target) else { return nil }
             let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }
                 .value

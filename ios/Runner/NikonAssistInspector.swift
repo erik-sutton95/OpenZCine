@@ -82,7 +82,9 @@ struct NikonAssistOptions: View {
                     set: { model.assist.updateDesqueezeCustom($0) }),
                 horizontal: model.assist.binding(\.desqueezeHorizontal),
                 help:
-                    "Corrects an anamorphic squeeze on this monitor only. The recording and the scopes are never de-squeezed.",
+                    localized(
+                        "Corrects an anamorphic squeeze on this monitor only. The recording and the scopes are never de-squeezed."
+                    ),
                 selectionFeedback: selectionFeedback,
                 onSelect: {
                     if let preset = $0 {
@@ -113,9 +115,11 @@ struct NikonAssistOptions: View {
     private var instantReviewRows: some View {
         Group {
             MonitorSettingsInlineRow(
-                title: "Review Duration",
+                title: localized("Review Duration"),
                 help:
-                    "How long the captured frame stays up after a release. ∞ keeps it until tapped. A held burst reviews its last frame once the run ends.",
+                    localized(
+                        "How long the captured frame stays up after a release. ∞ keeps it until tapped. A held burst reviews its last frame once the run ends."
+                    ),
                 showTopDivider: false
             ) {
                 NikonSettingsChoices(
@@ -129,15 +133,16 @@ struct NikonAssistOptions: View {
                 }
             }
             NikonSettingsSwitch(
-                title: "Focus Point",
-                help: "Overlay the AF box the shot focused with on the review.",
+                title: localized("Focus Point"),
+                help: localized("Overlay the AF box the shot focused with on the review."),
                 isOn: model.assistConfiguration.instantReviewShowsFocusPoint
             ) {
                 model.assistConfiguration.instantReviewShowsFocusPoint.toggle()
             }
             NikonSettingsSwitch(
-                title: "Capture Info",
-                help: "Show the shot's ISO, shutter, iris, and quality under the review.",
+                title: localized("Capture Info"),
+                help: localized(
+                    "Show the shot's ISO, shutter, iris, and quality under the review."),
                 isOn: model.assistConfiguration.instantReviewShowsCaptureInfo
             ) {
                 model.assistConfiguration.instantReviewShowsCaptureInfo.toggle()

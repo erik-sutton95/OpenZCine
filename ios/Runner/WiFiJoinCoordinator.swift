@@ -17,9 +17,9 @@
 
             var errorDescription: String? {
                 switch self {
-                case .userDenied: "Join the camera Wi-Fi network to continue."
-                case .invalidSSID: "Couldn't identify the camera Wi-Fi network."
-                case .timedOut: "Timed out waiting for the camera Wi-Fi network."
+                case .userDenied: localized("Join the camera Wi-Fi network to continue.")
+                case .invalidSSID: localized("Couldn't identify the camera Wi-Fi network.")
+                case .timedOut: localized("Timed out waiting for the camera Wi-Fi network.")
                 case .system(let message): message
                 case .refused(let refusal): refusal.message
                 }
@@ -111,11 +111,11 @@
             var errorDescription: String? {
                 switch self {
                 case .userDenied:
-                    return "Join the camera Wi‑Fi network to continue."
+                    return localized("Join the camera Wi‑Fi network to continue.")
                 case .invalidSSID:
-                    return "Couldn't identify the camera Wi‑Fi network."
+                    return localized("Couldn't identify the camera Wi‑Fi network.")
                 case .timedOut:
-                    return "Timed out waiting for the camera Wi‑Fi network. Try again."
+                    return localized("Timed out waiting for the camera Wi‑Fi network. Try again.")
                 case .system(let message):
                     return message
                 case .refused(let refusal):

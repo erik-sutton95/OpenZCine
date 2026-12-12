@@ -35,7 +35,7 @@ extension UVCVideoSourceState {
             "Starting HDMI capture…"
         case .streaming(let deviceName, let format):
             format.map { "HDMI capture streaming from \(deviceName) at \($0)." }
-                ?? "HDMI capture streaming from \(deviceName)."
+                ?? localized("HDMI capture streaming from \(deviceName).")
         case .failed(let reason):
             reason
         }
@@ -44,13 +44,13 @@ extension UVCVideoSourceState {
     /// Short form for a settings row, where `message` would wrap to three lines.
     var shortStatus: String {
         switch self {
-        case .unsupportedDevice: "iPad only"
-        case .permissionDenied: "No camera access"
-        case .waitingForDevice: "Not connected"
-        case .starting: "Starting…"
+        case .unsupportedDevice: localized("iPad only")
+        case .permissionDenied: localized("No camera access")
+        case .waitingForDevice: localized("Not connected")
+        case .starting: localized("Starting…")
         case .streaming(let deviceName, let format):
             format.map { "\(deviceName) · \($0)" } ?? deviceName
-        case .failed: "Failed"
+        case .failed: localized("Failed")
         }
     }
 }
@@ -134,9 +134,9 @@ enum HDMIPillState: Equatable {
 
     var label: String {
         switch self {
-        case .off: "OFF"
-        case .starting: "STARTING"
-        case .on: "ON"
+        case .off: localized("OFF")
+        case .starting: localized("STARTING")
+        case .on: localized("ON")
         }
     }
 

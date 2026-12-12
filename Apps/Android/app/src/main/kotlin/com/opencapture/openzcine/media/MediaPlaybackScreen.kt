@@ -2,6 +2,7 @@
 
 package com.opencapture.openzcine.media
 
+import androidx.compose.ui.res.stringResource
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import com.opencapture.openzcine.ExposureAssistCameraInput
 import com.opencapture.openzcine.LiveDesign
 import com.opencapture.openzcine.NikonAssists
 import com.opencapture.openzcine.NikonLutOptions
+import com.opencapture.openzcine.R
 import com.opencapture.openzcine.chromeStyle
 import com.opencapture.openzcine.diagnostics.AndroidDiagnosticEvent
 import com.opencapture.openzcine.FeedLutSelection
@@ -207,7 +209,7 @@ internal fun MediaPlaybackScreen(
             },
             picture = { _, _, geometry -> picture?.picture?.invoke(geometry) })
         MonitorOperatorDeliveryHost(deliveryPopup, onDismissPopup = { deliveryPopup = null }, coordinator)
-        if (closing) PlaybackLoading("Closing camera media…")
+        if (closing) PlaybackLoading(stringResource(R.string.ui_closing_camera_media))
         if (redDownloadPresented && lutLibrary != null) {
             com.opencapture.openzcine.lut.RedLutDownloadScreen(
                 lutLibrary = lutLibrary,

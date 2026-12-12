@@ -19,7 +19,8 @@ struct LinkExperience: View {
         // The pages' ground and ink; the monitor keeps its own.
         let pages = model.shell.monitor == nil
         AppShell(
-            model: model.shell, brand: ShellBrand(name: "OpenZCine", nearbyNote: "on this network"),
+            model: model.shell,
+            brand: ShellBrand(name: "OpenZCine", nearbyNote: localized("on this network")),
             actions: actions, extraNearby: extraNearby, phoneLinks: model.phoneLinks,
             coverPresentation: .shell, prePage: prePage
         ) { _ in
@@ -39,7 +40,9 @@ struct LinkExperience: View {
                         networkInstructions:
                             "Join the same regular Wi-Fi as the sharing device. Leave the camera's own Wi-Fi before watching; it may block traffic between devices.",
                         emptyMessage:
-                            "No shared feeds on this network. Check that sharing is on and both devices can reach each other. Allow Local Network if asked."
+                            localized(
+                                "No shared feeds on this network. Check that sharing is on and both devices can reach each other. Allow Local Network if asked."
+                            )
                     )
                     .environment(model)
                 }
@@ -120,7 +123,7 @@ struct LinkExperience: View {
         ) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(model.diagnosticsErrorMessage ?? "Please try again.")
+            Text(model.diagnosticsErrorMessage ?? localized("Please try again."))
         }
     }
 
@@ -192,20 +195,23 @@ struct LinkExperience: View {
             items.append(
                 CameraListItem(
                     id: Self.filterNoticeID, name: "This network",
-                    subtitle: "Cameras below were found directly",
+                    subtitle: localized("Cameras below were found directly"),
                     status: "", actionTitle: "", isAvailable: false,
                     failure: CameraConnectFailure(
-                        title: "Discovery is filtered",
+                        title: localized("Discovery is filtered"),
                         message:
-                            "This network blocks device discovery (multicast/mDNS is filtered), so devices can be unstable or missing here. OpenZCine is reaching them directly instead. For reliable discovery, disable multicast filtering and multicast minimum-rate limits on the router.",
+                            localized(
+                                "This network blocks device discovery (multicast/mDNS is filtered), so devices can be unstable or missing here. OpenZCine is reaching them directly instead. For reliable discovery, disable multicast filtering and multicast minimum-rate limits on the router."
+                            ),
                         actions: [])))
         }
         for broadcast in model.visibleRelayBroadcasts {
             items.append(
                 CameraListItem(
                     id: Self.relayPrefix + broadcast.id, name: broadcast.name,
-                    subtitle: "Live feed from another device",
-                    badge: "LIVE", status: "Watch this device's feed", actionTitle: "Watch"))
+                    subtitle: localized("Live feed from another device"),
+                    badge: localized("LIVE"), status: localized("Watch this device's feed"),
+                    actionTitle: localized("Watch")))
         }
         return items
     }
@@ -223,13 +229,13 @@ struct LinkExperience: View {
 
     private var pairingAlertMessage: String {
         guard let challenge = model.pendingPairingChallenge else {
-            return "Confirm the pairing request on the camera, then tap Pair."
+            return localized("Confirm the pairing request on the camera, then tap Pair.")
         }
-        let cameraName = challenge.cameraName ?? "your camera"
+        let cameraName = challenge.cameraName ?? localized("your camera")
         if let pin = challenge.pin {
-            return "Make sure code \(pin) matches on \(cameraName), then tap Pair."
+            return localized("Make sure code \(pin) matches on \(cameraName), then tap Pair.")
         }
-        return "Confirm the pairing request from \(cameraName), then tap Pair."
+        return localized("Confirm the pairing request from \(cameraName), then tap Pair.")
     }
 }
 

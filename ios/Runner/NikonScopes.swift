@@ -55,7 +55,7 @@ final class NikonScopePanels {
         let restoredHistogram = histogram
         let restoredTrafficLights = trafficLights
         func stores(playback: Bool) -> AssistPanelStores {
-            let prefix = playback ? "OpenZCine.Playback" : "OpenZCine"
+            let prefix = playback ? "OpenZCine.Playback" : localized("OpenZCine")
             let audioKey = prefix + ".Assist.audio.v1"
             let referenceKey = prefix + ".Assist.falseColorReference.positions.v1"
             let audio = MonitorAudioPreferenceStore(storage: storage, key: audioKey)

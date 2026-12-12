@@ -391,11 +391,13 @@ enum FalseColorReference {
             case .nikonNLog: "N-Log"
             case .rec709: "709"
             case .srgb: "sRGB"
-            case .hlg: "HLG"
+            case .hlg: localized("HLG")
             }
         return MonitorFalseColorReferenceValues(
             subtitle:
-                "\(selection.referenceScaleLabel) · \(FalseColorMap.readsThroughLook(mapping: mapping, read709: read709) ? "709" : curveLabel)",
+                localized(
+                    "\(selection.referenceScaleLabel) · \(FalseColorMap.readsThroughLook(mapping: mapping, read709: read709) ? "709" : curveLabel)"
+                ),
             segments: segments(scale: scale, mapping: mapping, read709: read709).map {
                 MonitorFalseColorReferenceSegment(
                     id: $0.id, lowerFraction: $0.lowerFraction, upperFraction: $0.upperFraction,

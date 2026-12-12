@@ -132,7 +132,7 @@ final class NativeCameraConnectionStore {
         ).map {
             PTPIPSavedCameraRecord(
                 host: $0,
-                displayName: "Camera \($0)",
+                displayName: localized("Camera \($0)"),
                 transport: "Wi-Fi",
                 lastSeenAt: nil
             )

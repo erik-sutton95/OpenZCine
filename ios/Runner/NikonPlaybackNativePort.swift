@@ -283,7 +283,8 @@ import OpenCineMedia
                 Task { @MainActor in
                     self?.publishFailure(
                         item, admitted: admitted,
-                        message: item.error?.localizedDescription ?? "Could not open that clip.")
+                        message: item.error?.localizedDescription
+                            ?? localized("Could not open that clip."))
                 }
             case .readyToPlay:
                 Task { @MainActor in

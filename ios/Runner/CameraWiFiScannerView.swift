@@ -103,10 +103,13 @@ struct CameraWiFiScannerScreen: View {
 
     private var header: some View {
         VStack(spacing: 8) {
-            Text(showsManualEntry ? "Enter Wi‑Fi Details" : "Scan Wi‑Fi Details")
-                .font(.title3.weight(.bold))
-                .foregroundStyle(.primary)
-                .multilineTextAlignment(.center)
+            Text(
+                showsManualEntry
+                    ? localized("Enter Wi‑Fi Details") : localized("Scan Wi‑Fi Details")
+            )
+            .font(.title3.weight(.bold))
+            .foregroundStyle(.primary)
+            .multilineTextAlignment(.center)
 
             Text(headerDetail)
                 .font(.subheadline)
@@ -119,9 +122,10 @@ struct CameraWiFiScannerScreen: View {
 
     private var headerDetail: String {
         if showsManualEntry {
-            return "Copy the SSID and key exactly as they appear on the camera screen."
+            return localized("Copy the SSID and key exactly as they appear on the camera screen.")
         }
-        return "Point your phone at the camera's Connection wizard screen showing the SSID and key."
+        return localized(
+            "Point your phone at the camera's Connection wizard screen showing the SSID and key.")
     }
 
     /// Rounded viewfinder window holding the live scan feed (or a placeholder when unsupported).
