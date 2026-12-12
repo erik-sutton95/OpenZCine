@@ -187,6 +187,7 @@ internal fun OperatorSettingsScreen(
     liveStream: com.opencapture.opencine.cameracontrols.MonitorSettingsLiveStreamSource? = null,
     /** The Controls tab's camera presets card; `null` leaves it out. */
     cameraPresets: CameraSettingsPresetsModel? = null,
+    voicePreferences: com.opencapture.opencine.appkit.MonitorVoicePreferences? = null,
     /** Monitor presets, first on the Display tab ([com.opencapture.openzcine.nikonMonitorPresets]). */
     monitorPresets: com.opencapture.opencine.appkit.MonitorSetupPresetsModel? = null,
     /** Readout switches and camera values size ([com.opencapture.openzcine.nikonInterfaceLayout]); the card's
@@ -389,6 +390,7 @@ internal fun OperatorSettingsScreen(
             "Current OpenZCine build from the native project metadata."),
         gyro = gyro,
         cameraPresets = cameraPresets,
+        voicePreferences = voicePreferences,
         liveStream = liveStream,
         monitorPresets = monitorPresets,
         interfaceLayout = interfaceLayout,

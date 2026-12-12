@@ -636,7 +636,10 @@ struct NikonMonitorShell: View {
                 if let tool = MonitorAssistTool(rawValue: $0.rawValue) {
                     model.toggleAssist(tool, context: .liveView)
                 }
-            })
+            },
+            voice: .init(
+                control: model.voiceControl, target: model.voiceControlTarget,
+                settingsOpen: model.voiceSettingsOpen, execute: model.executeVoiceCommand))
     }
     /// The accessory beside REC: the MF dial, the power zoom rocker for a PZ lens or a body with
     /// Hi-Res Zoom, or both stacked (the rocker on top) when both apply. Like the dial, the rocker

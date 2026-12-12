@@ -146,6 +146,36 @@ With a Nikon connected, go to **Settings → Controls → Camera presets** and c
 **Save current settings** to save its exposure and white balance. Choose **Recall** beside a
 saved preset to restore the settings the camera currently supports. Presets are saved per camera model.
 
+### Voice control
+
+On supported iPhones running iOS 26 or later, expand View Assist in the Field
+Monitor. Tap **Voice**, the last tool, to start listening. Allow microphone
+access when asked. Recognition runs on the iPhone after the English speech
+model downloads.
+
+Long-press **Voice** to open **Settings → Controls** at the **Voice control**
+card, even when all three commands are off. Turn on at least one of Start
+recording, Stop recording or Recall preset before tapping **Voice** to listen.
+
+- “Camera, start” or “Camera, record” starts a clip.
+- “Camera, stop” ends the current clip.
+- “Camera, load three” recalls the saved **Preset 3** while the camera is idle.
+  “Camera, preset three” also works. To use a number, save the preset as
+  **Preset** followed by that number. Leaving the name blank when saving
+  suggests the first unused preset number.
+- “Camera, load next” and “Camera, load previous” follow the order shown in
+  Settings. They move from the last successful recall on this camera, including
+  a recall from Settings. In a fresh session, next starts at the first preset
+  and previous starts at the last. Both stop at the end of the list.
+
+Opening Settings pauses listening. Voice resumes only if it was already on, at
+least one command is enabled and you return to the same camera and mode
+without reconnecting. Locking the monitor, leaving the app or starting a live
+stream turns listening off.
+
+While Voice is armed, the mic stays visible when you collapse View Assist.
+Tap **Voice** again to stop listening.
+
 ## Photography mode
 
 Dedicated stills chrome with a real shutter (hold to burst in continuous

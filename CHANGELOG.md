@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Voice control
+
+- On supported iPhones and Android phones, tap Voice in View Assist to listen for commands.
+  Say “Camera, start” or “Camera, stop” to control recording. You can also recall a saved
+  preset while the camera is idle. Long-press Voice to choose which commands to allow in
+  Settings under Controls.
+
 ### Added: focus pull between AF points
 
 - A Focus pull switch in the FOCUS popup puts a Focus Panel on the picture in place of the focus

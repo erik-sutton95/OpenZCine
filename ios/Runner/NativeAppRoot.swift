@@ -1055,6 +1055,43 @@ final class NativeAppModel {
     /// preferences. Local writes take no dispatch admission, so neither does a recall.
     @ObservationIgnored lazy var cameraPresets = CameraSettingsPresetsModel(
         store: CameraSettingsPresetStore(storage: .standard), shell: shell)
+    let voiceControl = MonitorVoiceControl(preferences: MonitorVoicePreferences(storage: .standard))
+
+    var voiceSettingsOpen: Bool { shell.cover == .settings || activePanel == .settings }
+
+    /// Keep the camera identity while Settings pauses the microphone. Other panels retire it.
+    var voiceControlTarget: VoiceControlTarget? {
+        guard isMonitorPresented, shell.cover == nil || shell.cover == .settings,
+            activePanel == nil || activePanel == .settings, !interfaceLocked,
+            chromeEditorMode == nil,
+            !gyroCapture.logsPresented, gyroCapture.ring == nil, gyroCapture.setupSteps.isEmpty,
+            cameraPresetsCard != nil, cameraSession != nil, liveStream?.isRunning != true
+        else { return nil }
+        return shell.control.voiceTarget
+    }
+
+    func executeVoiceCommand(
+        _ command: VoiceCommand, arm: VoiceCommandPermit, armedTarget: VoiceControlTarget
+    ) async -> String {
+        guard UIApplication.shared.applicationState == .active, arm.isCurrent, !voiceSettingsOpen,
+            let target = voiceControlTarget, target.session == armedTarget.session,
+            target.epoch == armedTarget.epoch, target.mode == armedTarget.mode,
+            let source = cameraSession, let owner = source.commandOwner
+        else { return localized("Camera control is unavailable.") }
+        let permit = VoiceCommandPermit {
+            !voiceSettingsOpen && voiceControl.preferences.allows(command)
+                && voiceControlTarget == target
+                && (!command.changesSettings || !shell.control.recordPending)
+        }
+        let native = NikonCommandAdmission(
+            owner: owner, isCurrent: { arm.isCurrent && permit.isCurrent })
+        guard let admission = sharedCommandAdmission(native) else {
+            return localized("Camera control is unavailable.")
+        }
+        return await shell.control.executeVoiceCommand(
+            command, target: target, presets: cameraPresets,
+            admission: admission)
+    }
     /// Monitor presets (Settings > Display): the shared session's assists, pins and layouts, the
     /// scope panels, the tool bar's order and the Nikon-only assist settings (the LUT pick, level
     /// style, zebra unit and instant review). None is a camera value, so applying one never writes
@@ -10371,7 +10408,7 @@ final class NativeAppModel {
                     + pendingCameraWrites.filter {
                         $0.admission.map { !$0.admits(session.commandOwner) } == true
                     }
-                pendingCameraWrites.removeAll {
+                dropPendingCameraWrites {
                     $0.admission.map { !$0.admits(session.commandOwner) } == true
                 }
                 for refusedWrite in refused {
