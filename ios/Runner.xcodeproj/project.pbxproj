@@ -14,6 +14,7 @@
 		A25000555EDE55EDE0000004 /* NikonFeedIncidentProducerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A25000555EDE55EDE0000003 /* NikonFeedIncidentProducerTests.swift */; };
 		A25000555EDE55EDE0000002 /* NikonFeedIncidentProducer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A25000555EDE55EDE0000001 /* NikonFeedIncidentProducer.swift */; };
 		FC5719B6AC51426FBF028301 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = FC5719B6AC51426FBF028302 /* PrivacyInfo.xcprivacy */; };
+		L10N00000000000000000002 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = L10N00000000000000000001 /* Localizable.xcstrings */; };
 		5CA01A5203C108E5E0C97A63 /* FrozenNikonRuntimeEffects.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51C92AD0F4030EF563968E52 /* FrozenNikonRuntimeEffects.swift */; };
 		DA09C9A965A9A7BE0DF9AB81 /* FrozenNikonUIImageGraphProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C2BE976DD827DA9702D58CC /* FrozenNikonUIImageGraphProcessor.swift */; };
 		33E5374DD0792544E78B109F /* NikonMetalPresentPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40EB57B1007EDD19FCCD50ED /* NikonMetalPresentPolicyTests.swift */; };
@@ -220,6 +221,7 @@
 		A25000555EDE55EDE0000003 /* NikonFeedIncidentProducerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonFeedIncidentProducerTests.swift; sourceTree = "<group>"; };
 		A25000555EDE55EDE0000001 /* NikonFeedIncidentProducer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonFeedIncidentProducer.swift; sourceTree = "<group>"; };
 		FC5719B6AC51426FBF028302 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		L10N00000000000000000001 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		51C92AD0F4030EF563968E52 /* FrozenNikonRuntimeEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrozenNikonRuntimeEffects.swift; sourceTree = "<group>"; };
 		1C2BE976DD827DA9702D58CC /* FrozenNikonUIImageGraphProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrozenNikonUIImageGraphProcessor.swift; sourceTree = "<group>"; };
 		40EB57B1007EDD19FCCD50ED /* NikonMetalPresentPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonMetalPresentPolicyTests.swift; sourceTree = "<group>"; };
@@ -506,6 +508,7 @@
 				97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */,
 				97C147021CF9000F007C117D /* Info.plist */,
 				FC5719B6AC51426FBF028302 /* PrivacyInfo.xcprivacy */,
+				L10N00000000000000000001 /* Localizable.xcstrings */,
 				E7F2A1B03D4C5E6F7890ABCD /* Runner.entitlements */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
@@ -755,6 +758,7 @@
 				97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */,
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				FC5719B6AC51426FBF028301 /* PrivacyInfo.xcprivacy in Resources */,
+				L10N00000000000000000002 /* Localizable.xcstrings in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1064,6 +1068,8 @@
 				DEVELOPMENT_TEAM = 4V4EGQ6LZA;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1252,6 +1258,8 @@
 				DEVELOPMENT_TEAM = 4V4EGQ6LZA;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1283,6 +1291,8 @@
 				DEVELOPMENT_TEAM = 4V4EGQ6LZA;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = Runner/Info.plist;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

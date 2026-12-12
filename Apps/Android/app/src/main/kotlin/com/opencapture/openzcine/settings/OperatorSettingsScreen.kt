@@ -15,6 +15,9 @@ import com.opencapture.opencine.appkit.diagnostics.settingsStatus
 import com.opencapture.openzcine.NikonAssists
 import com.opencapture.monitorui.MonitorAssistTool
 import com.opencapture.opencine.cameracontrols.*
+import android.app.Activity
+import android.content.ContextWrapper
+import com.opencapture.opencine.appkit.AppLanguageStore
 import com.opencapture.opencine.appkit.CameraSettingsPresetsModel
 import com.opencapture.opencine.appkit.MonitorOperatorSessionModel
 import com.opencapture.opencine.appkit.MonitorSettingsCacheIdentity
@@ -390,6 +393,12 @@ internal fun OperatorSettingsScreen(
         monitorPresets = monitorPresets,
         interfaceLayout = interfaceLayout,
         resetPositions = { assists.shared.resetPanelPositions() },
+        // S13-001: System Default or a language the app ships (res/xml/locales_config.xml).
+        language = remember(context) {
+            val store = AppLanguageStore(context, AppLanguageStore.localeConfigTags(context, R.xml.locales_config))
+            MonitorSettingsLanguageSource.of(store, generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+                .filterIsInstance<Activity>().firstOrNull())
+        },
     )
     // Seeds the session once per requested landing tab, before the first frame draws.
     remember(operatorSession, initialTab) { initialTab?.also { operatorSession.settingsTab = it } }
