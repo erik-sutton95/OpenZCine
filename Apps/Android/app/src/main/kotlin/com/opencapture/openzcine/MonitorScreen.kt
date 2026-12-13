@@ -116,6 +116,7 @@ import com.opencapture.opencine.appkit.MonitorNativeWrites
 import com.opencapture.opencine.appkit.rememberPhoneBatteryReadout
 import com.opencapture.opencine.appkit.MonitorBackdropActivation
 import com.opencapture.opencine.appkit.MonitorControlModel
+import com.opencapture.opencine.core.SettingKey
 import com.opencapture.opencine.appkit.statusPresentation
 import com.opencapture.opencine.appkit.MonitorCaptureField
 import com.opencapture.opencine.appkit.MonitorCapturePresentation
@@ -318,7 +319,7 @@ internal fun MonitorScreen(
     /** The device holding this camera now; recovery stops with Camera taken over instead. */
     currentCameraHolder: suspend () -> String? = { null },
     linkHealth: AndroidLinkHealthMonitor? = null,
-    activeTransportIsUsb: Boolean = false,
+    activeTransportIsUsb: Boolean? = null,
     isDemoSession: Boolean = false,
     /**
      * What the monitor can truthfully display given who owns the camera — the iOS
@@ -361,6 +362,7 @@ internal fun MonitorScreen(
     clearNote: (String) -> Unit = {},
     gyroState: GyroCaptureState? = null,
     onOpenGyroLogs: () -> Unit = {},
+    rackHooks: FocusRackHooks? = null,
 ) {
     val appContext = LocalContext.current.applicationContext
     // A monitor-scoped relay means the wearable never becomes an independent
@@ -419,13 +421,47 @@ internal fun MonitorScreen(
     // MF focus-by-wire drive (on-feed vertical strip beside the system rail).
     val mfDrive = remember(session) { MFDriveController(session) }
     // Focus pull between AF points (#437): marks, the Focus Panel and the pull, for this session.
-    val focusPull = remember(session) { FocusPullHost() }
-    val focusPullDriver = remember(session) {
+    val rackOwner = session.focusRackConnectionOwner
+    val focusPull = remember(session, rackOwner) { FocusPullHost() }
+    val focusPullDriver = remember(session, rackOwner) {
         NikonFocusPullDriver.forSession(session) { android.os.SystemClock.elapsedRealtime() / 1000.0 }
     }
     DisposableEffect(focusPull) { onDispose { focusPull.stop() } }
     val focusPullEnabled = operatorSettings.focusPullEnabled.value
-    LaunchedEffect(focusPull, focusPullEnabled) { if (!focusPullEnabled) focusPull.disable() }
+    val rackScope = rememberCoroutineScope()
+    val focusRack = remember(session, rackOwner) {
+        FocusRackController(rackOwner ?: 0L, appContext.getSharedPreferences("focus-rack-timing", 0), rackScope)
+    }
+    val rackState by focusRack.state.collectAsState()
+    val rackThumbnails by focusRack.thumbnails.collectAsState()
+    val rackTemplates by focusRack.templates.collectAsState()
+    val focusRackVisible = focusPullEnabled && focusPull.timed
+    val rackLifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(focusRack, rackLifecycle) {
+        rackHooks?.current = focusRack
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                focusRack.interrupt()
+                focusPull.stop()
+            }
+        }
+        rackLifecycle.addObserver(observer)
+        onDispose {
+            rackLifecycle.removeObserver(observer)
+            if (rackHooks?.current === focusRack) rackHooks.current = null
+            focusRack.close()
+        }
+    }
+    val disableFocusPull = {
+        if (focusPull.timed) focusRack.closePanel()
+        focusPull.disable()
+    }
+    LaunchedEffect(focusPull, focusPullEnabled) { if (!focusPullEnabled) disableFocusPull() }
+    var rackExternalFocusRevision by remember(focusRack) { mutableStateOf(0L) }
+    val notifyRackExternalFocus = {
+        rackExternalFocusRevision += 1
+        if (focusPull.timed) focusRack.externalFocus()
+    }
     val mfDriveAtEnd by mfDrive.atEnd.collectAsState()
     val mfDriveNetPulses by mfDrive.netPulses.collectAsState()
     val mfDriveDialFraction by mfDrive.dialFraction.collectAsState()
@@ -683,6 +719,7 @@ internal fun MonitorScreen(
     LaunchedEffect(cameraProperties.captureSelector) {
         val previous = lastCaptureSelector
         lastCaptureSelector = cameraProperties.captureSelector
+        if (prefersPhotographyChrome(cameraProperties) && focusPull.timed) disableFocusPull()
         if (previous != null && cameraProperties.captureSelector != previous) {
             activeCommandControl = null
             activeCommandStabilization = false
@@ -914,6 +951,19 @@ internal fun MonitorScreen(
     val applyCameraControl: (CommandControlRequest, String) -> Unit =
         applyCameraControl@{ request, label ->
             if (!commandControlsEnabled) return@applyCameraControl
+            if (request.control in setOf(CameraControl.FOCUS_MODE, CameraControl.FOCUS_AREA, CameraControl.FOCUS_SUBJECT)) {
+                val current = focusRack.state.value
+                if (focusPull.running || current.active || current.modeSwitchPending || current.reconnectRequired) {
+                    commonControl.onNote(appContext.getString(R.string.focus_rack_busy))
+                    return@applyCameraControl
+                }
+                focusRack.manualAFSetting(when (request.control) {
+                    CameraControl.FOCUS_MODE -> "mode"
+                    CameraControl.FOCUS_AREA -> "area"
+                    else -> "subject"
+                })
+                notifyRackExternalFocus()
+            }
             if (request.control in NikonOpenCineSession.CONTROLS &&
                 (!isPhotographyMode || request.control !in setOf(CameraControl.SHUTTER, CameraControl.IRIS))) {
                 val value = NikonOpenCineSession.settingValue(request.control, label) ?: return@applyCameraControl
@@ -1583,11 +1633,7 @@ internal fun MonitorScreen(
                 )
                 .minOrNull()
         val levelGaugeBottomChromeInset =
-            with(density) {
-                bottomChromeTop?.let { chromeTop ->
-                    maxOf(0f, fieldLayout.picture.maxY - chromeTop).dp.toPx()
-                } ?: 0f
-            }
+            levelGaugeBottomChromeInsetPx(fieldLayout.picture.maxY, bottomChromeTop, density)
 
         // An explicit demo source wins; otherwise a connected Swift-core
         // session streams its own live view. Media ownership gates collection,
@@ -1714,7 +1760,7 @@ internal fun MonitorScreen(
             actualLinkHealth.updateSession(
                 state = sessionState,
                 streamRequested = healthFrameSource != null,
-                transportIsUsb = activeTransportIsUsb,
+                transportIsUsb = activeTransportIsUsb == true,
                 targetFramesPerSecond = healthTargetFramesPerSecond,
                 isDemoSession = isDemoSession || frameSource != null,
                 connectionOwner = (session as? SwiftCoreCameraSession)?.connectionOwner,
@@ -1902,6 +1948,201 @@ internal fun MonitorScreen(
         // through the same content-rect resolver. Command unmounts the feed.
         val feedFocus = liveFeedPresentation.focus
         SideEffect { captureReviewFocus.set(feedFocus) }
+        val rackForeground = isMonitorFront && liveViewEnabled && !isCommand && editingDisplay == null &&
+            !controlsSurrendered && !mediaOwnsCommandChannel && availability.canDriveCamera && frameSource == null &&
+            !isDemoSession && !isPhotographyMode && relayedState == null && rackOwner != null &&
+            (recoveryStateOverride ?: sessionRecoveryState) == SessionRecoveryUi.Idle &&
+            monitorFrameSource === swiftLiveFrameSource && swiftLiveFrameSource != null &&
+            lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+        val rackFocusIdle by rememberUpdatedState {
+            val focusControls = setOf(CameraControl.FOCUS_MODE, CameraControl.FOCUS_AREA, CameraControl.FOCUS_SUBJECT)
+            val sharedFocusPending = commonControl.state.value.pending.keys.any {
+                it == SettingKey.FOCUS_MODE || it == SettingKey.FOCUS_POINT
+            }
+            !focusPull.running && !focusStack.isRunning && !cameraFocusShiftRunning && !stillCapturing &&
+                !mfDrive.isBusy && !powerZoom.isBusy && focusMoveRequestsInFlight == 0 && !focusResetPending &&
+                !sharedFocusPending && pendingCommandControl !in focusControls &&
+                focusControls.none(nativeWrites::isWaiting)
+        }
+        var focusAFCompletedSequence by remember(session, rackOwner) { mutableStateOf<Long?>(null) }
+        var previousAFSelector by remember(session, rackOwner) { mutableStateOf<String?>(null) }
+        var previousAFReadback by remember(session, rackOwner) {
+            mutableStateOf<Triple<String?, String?, String?>?>(null)
+        }
+        val settingsInput by rememberUpdatedState {
+            val reported = session.reportedCameraProperties.value
+            val values = Triple(reported.focusMode, reported.focusArea, reported.focusSubject)
+            if (previousAFReadback != null && (previousAFReadback != values || previousAFSelector != reported.captureSelector))
+                focusAFCompletedSequence = liveFeedPresentation.acceptedFrameSequence
+            previousAFSelector = reported.captureSelector
+            previousAFReadback = values
+            val frameAt = liveFeedPresentation.acceptedAtSeconds
+            val age = if (frameAt == null) 999.0 else android.os.SystemClock.elapsedRealtimeNanos() / 1e9 - frameAt
+            val focus = liveFeedPresentation.focus?.takeUnless { it.isDebugFixture }
+            org.json.JSONObject()
+                .put("sessionID", if (session.state.value is CameraSessionState.Connected)
+                    session.focusRackConnectionOwner?.toString() ?: org.json.JSONObject.NULL else org.json.JSONObject.NULL)
+                .put("values", org.json.JSONObject()
+                    .put("mode", reported.focusMode ?: org.json.JSONObject.NULL)
+                    .put("area", reported.focusArea ?: org.json.JSONObject.NULL)
+                    .put("subject", reported.focusSubject ?: org.json.JSONObject.NULL))
+                .put("recording", session.reportedRecording.value ?: org.json.JSONObject.NULL)
+                .put("recordingPending", recordCommandPending)
+                .put("movie", reported.captureSelector == "video")
+                .put("foreground", rackForeground && !locked)
+                .put("focusIdle", age >= 0 && age <= 0.5 && focus != null && rackFocusIdle())
+                .put("focusResult", focus?.result?.name ?: org.json.JSONObject.NULL)
+                .put("commandsIdle", rackFocusIdle() && pendingCommandControl == null && !recordCommandPending)
+                .put("frameSequence", liveFeedPresentation.acceptedFrameSequence)
+                .put("focusAfterSequence", focusAFCompletedSequence ?: org.json.JSONObject.NULL)
+        }
+        SideEffect {
+            focusRack.configureAFSettings { change, admitted ->
+                val control = when (change.getString("property")) {
+                    "mode" -> CameraControl.FOCUS_MODE
+                    "area" -> CameraControl.FOCUS_AREA
+                    else -> CameraControl.FOCUS_SUBJECT
+                }
+                val commandAuthority = commonSession.captureCommandAuthority()
+                val refusedBeforeSend = java.util.concurrent.atomic.AtomicBoolean()
+                val admission = com.opencapture.opencine.nikon.CameraCommandAdmission(session) {
+                    val allowed = session.focusRackConnectionOwner == rackOwner && commandAuthority() && admitted() &&
+                        change.optJSONObject("expectedValues")?.let {
+                            focusAFSettingsReadbacksMatch(it, session.reportedCameraProperties.value)
+                        } == true && session.reportedRecording.value == false &&
+                        session.recordingState.value == CameraRecordingState.STANDBY
+                    if (!allowed) refusedBeforeSend.set(true)
+                    allowed
+                }
+                try {
+                    session.applyControl(control, change.getString("value"), admission)
+                } catch (error: CameraControlException) {
+                    // The SDK also uses CommandRejected for real camera refusals. Only defer unsent writes.
+                    if (error == CameraControlException.CommandRejected && refusedBeforeSend.get())
+                        return@configureAFSettings null
+                    throw error
+                }
+                session.refreshProperties()
+                focusAFCompletedSequence = liveFeedPresentation.acceptedFrameSequence
+                settingsInput()
+            }
+        }
+        val rackObservation by rememberUpdatedState {
+            val connected = rackOwner != null && session.focusRackConnectionOwner == rackOwner && !isDemoSession
+            val frameAt = liveFeedPresentation.acceptedAtSeconds
+            val now = android.os.SystemClock.elapsedRealtimeNanos() / 1e9
+            org.json.JSONObject()
+                .put("sessionID", session.focusRackConnectionOwner?.toString() ?: "unavailable")
+                .put("cameraID", (session.state.value as? CameraSessionState.Connected)?.identity?.serialNumber
+                    ?.takeIf(String::isNotBlank) ?: org.json.JSONObject.NULL)
+                .put("transport", activeTransportIsUsb?.let { if (it) "usb" else "ptpIP" } ?: org.json.JSONObject.NULL)
+                .put("connected", connected)
+                .put("foregroundOwner", focusRackVisible && rackForeground)
+                .put("recording", session.reportedRecording.value ?: org.json.JSONObject.NULL)
+                .put("frameSequence", if (frameAt == null) org.json.JSONObject.NULL else liveFeedPresentation.acceptedFrameSequence)
+                .put("frameAgeSeconds", if (frameAt == null) 999.0 else now - frameAt)
+                .put("focus", focusRackFocusJSON(liveFeedPresentation.focus) ?: org.json.JSONObject.NULL)
+                .put("focusResult", liveFeedPresentation.focus?.result?.name ?: org.json.JSONObject.NULL)
+                .put("externalFocusRevision", rackExternalFocusRevision)
+                .put("externalFocusIdle", rackFocusIdle())
+                .put("afSettings", settingsInput())
+        }
+        LaunchedEffect(focusPull, isMonitorFront, isCommand, editingDisplay, controlsSurrendered, mediaOwnsCommandChannel) {
+            if (!isMonitorFront || isCommand || editingDisplay != null || controlsSurrendered || mediaOwnsCommandChannel) {
+                focusPull.stop()
+            }
+        }
+        val observeRack = focusRackVisible || rackState.afSettingsPending || rackState.modeSwitchPending
+        LaunchedEffect(focusRack, observeRack) {
+            if (observeRack) {
+                focusRack.activate()
+                while (true) { focusRack.observe(rackObservation()); delay(100) }
+            }
+        }
+        DisposableEffect(liveFeedPresentation, focusRack, observeRack) {
+            val accepted: () -> Unit = {
+                if (observeRack) focusRack.observe(rackObservation())
+            }
+            liveFeedPresentation.rackFrameAccepted = accepted
+            onDispose { if (liveFeedPresentation.rackFrameAccepted === accepted) liveFeedPresentation.rackFrameAccepted = null }
+        }
+
+        LaunchedEffect(focusRack, rackForeground, locked) {
+            if (!rackForeground) focusRack.interrupt()
+            focusRack.observe(rackObservation())
+            focusRack.resumeAFSettings(rackForeground && !locked)
+        }
+        LaunchedEffect(rackState.afSettingsPending, rackState.afSettingsFailure, focusRackVisible) {
+            if (!focusRackVisible) {
+                rackState.afSettingsFailure?.let { commonControl.onNote(it) }
+                if (rackState.afSettingsFailure == null && rackState.afSettingsRestoring) commonControl.onNote(appContext.getString(R.string.focus_rack_restore))
+            }
+        }
+        val rackHaptics = com.opencapture.opencine.appkit.LocalOperatorHaptics.current
+        var previousRackCaptures by remember(focusRack) { mutableStateOf<Map<String, Long>>(emptyMap()) }
+        LaunchedEffect(rackState.marks) {
+            val current = rackState.marks.associate { it.id to it.revision }
+            if (focusRackVisible && current.any { (id, revision) -> previousRackCaptures[id] != revision }
+                && operatorSettings.hapticsEnabled.value) rackHaptics.confirm()
+            previousRackCaptures = current
+        }
+
+        // The panel sits above monitor notes. A refused tab change belongs in its status line.
+        var timedRefusal by remember(focusPull, focusPull.expanded, focusPull.mode) { mutableStateOf<String?>(null) }
+        LaunchedEffect(timedRefusal) {
+            if (timedRefusal != null) {
+                delay((com.opencapture.opencine.vocabulary.ControlHud.TOAST_HOLD_SECONDS * 1000).toLong())
+                timedRefusal = null
+            }
+        }
+        val switchTimed: (Boolean) -> Boolean = switch@{ timed ->
+            if (operatorSession.locked || focusPull.running) return@switch false
+            if (timed) {
+                if (!rackForeground || !rackFocusIdle() || focusRack.state.value.blocksOtherFocus()) {
+                    timedRefusal = appContext.getString(R.string.focus_rack_requires_camera)
+                    return@switch false
+                }
+                mfDrive.cancel()
+                focusRack.observe(rackObservation().put("foregroundOwner", true))
+                focusRack.openPanel().also { opened ->
+                    timedRefusal = if (opened) null else focusRack.state.value.error
+                }
+            } else {
+                focusRack.state.value.canChangeFocusMode && focusRack.closePanel()
+            }
+        }
+
+        @Composable fun RackContent(compact: Boolean, modes: List<String>, select: (Int) -> Unit) {
+            FocusRackPanel(rackState, rackThumbnails, rackTemplates, compact, modes, select,
+                onExpanded = { expanded ->
+                    if (!operatorSession.locked) {
+                        if (expanded && isClean) operatorSession.select(MonitorDisplayMode.LIVE)
+                        focusPull.expanded = expanded
+                    }
+                },
+                onCapture = { id ->
+                    val candidate = liveFeedPresentation.rackThumbnail()
+                    focusRack.observe(rackObservation())
+                    focusRack.capture(id, candidate)
+                },
+                onNudge = { near, steps -> focusRack.observe(rackObservation()); focusRack.nudge(near, steps) },
+                onTiming = focusRack::timing,
+                onPause = focusRack::pause,
+                onResume = { focusRack.observe(rackObservation()); focusRack.resume() },
+                onStop = focusRack::stop,
+                onReset = { focusRack.observe(rackObservation()); focusRack.reset() },
+                onSave = focusRack::saveTemplate, onLoad = focusRack::loadTemplate,
+                onDelete = focusRack::deleteTemplate,
+                setupEnabled = !locked && rackForeground,
+                onRetry = { focusRack.observe(rackObservation()); focusRack.openPanel() },
+                onGoTo = { id -> focusRack.observe(rackObservation()); focusRack.goTo(id) },
+                onRun = { direction ->
+                    focusRack.observe(rackObservation())
+                    focusRack.run(direction)
+                    focusPull.expanded = false
+                },
+                onCalibrate = { focusRack.observe(rackObservation()); focusRack.calibrate() })
+        }
 
         // A half-press on the body clears the instant review at once, instead of the operator
         // waiting out a countdown they have already decided to abandon. Twin of iOS
@@ -1976,6 +2217,12 @@ internal fun MonitorScreen(
                     generation = liveFeedPresentation.focusGestureGeometryGeneration,
                 )
             }
+        fun FocusRackViewState.blocksCameraFocus() = blocksOtherFocus(
+            confirmedPhoto = isPhotographyMode && session.reportedCameraProperties.value.captureSelector == "photo")
+        fun focusIsBusy(): Boolean {
+            val current = focusRack.state.value
+            return focusPull.running || current.blocksCameraFocus() || (focusPull.timed && !current.canAutofocus)
+        }
         val otherCameraCommandPending = pendingCommandControl != null || recordCommandPending
         val focusGestureContext =
             FocusFeedGestureContext(
@@ -2004,13 +2251,9 @@ internal fun MonitorScreen(
         val handleFocusFeedAction: (FocusFeedGestureAction) -> Unit = handleFocusFeedAction@{ action ->
             when (action) {
                 is FocusFeedGestureAction.SetFocusPoint -> {
-                    if (!focusGestureContext.canSetFocusPoint) {
-                        return@handleFocusFeedAction
-                    }
-                    // Focus pull (#437): Add points turns taps into marks, and a running pull owns
-                    // the AF point until it ends (iOS `setFocusPoint`).
-                    if (focusPullEnabled && focusPull.running) {
-                        commonControl.onNote("Stop the focus pull to move the AF point.")
+                    if (!focusGestureContext.canSetFocusPoint) return@handleFocusFeedAction
+                    if (focusIsBusy()) {
+                        commonControl.onNote(appContext.getString(R.string.focus_rack_busy))
                         return@handleFocusFeedAction
                     }
                     if (focusPullEnabled && focusPull.addingPoints) {
@@ -2024,6 +2267,7 @@ internal fun MonitorScreen(
                     }
                     // The operator chose to AF at a point — subsequent releases resume normal
                     // AF focus (iOS clears the same flag before changeAfArea).
+                    notifyRackExternalFocus()
                     mfDrive.clearManualFocus()
                     // …and the tap wins the command channel: drop any retrying focus drive so
                     // changeAfArea isn't stuck behind it on cameraCommandMutex (iOS
@@ -2043,6 +2287,7 @@ internal fun MonitorScreen(
                             commonControl.onNote(error.message
                                 ?: appContext.getString(R.string.focus_change_rejected))
                         } finally {
+                            focusAFCompletedSequence = liveFeedPresentation.acceptedFrameSequence
                             focusMoveRequestsInFlight =
                                 (focusMoveRequestsInFlight - 1).coerceAtLeast(0)
                         }
@@ -2066,9 +2311,10 @@ internal fun MonitorScreen(
                 mounted(MonitorDisplaySection.FOCUS_BOX) &&
                 sessionState is CameraSessionState.Connected &&
                 !mediaOwnsCommandChannel &&
-                !otherCameraCommandPending
+                !otherCameraCommandPending && !focusIsBusy()
         val requestFocusReset: () -> Unit = resetFocusPoint@{
-            if (focusCommandPending) return@resetFocusPoint
+            if (focusCommandPending || focusIsBusy()) return@resetFocusPoint
+            notifyRackExternalFocus()
             focusResetPending = true
             // The recenter sequence owns the command channel next, not a retrying focus drive.
             mfDrive.cancel()
@@ -2081,6 +2327,7 @@ internal fun MonitorScreen(
                 } catch (error: CameraFocusException) {
                     commonControl.onNote(error.message ?: appContext.getString(R.string.focus_reset_failed))
                 } finally {
+                    focusAFCompletedSequence = liveFeedPresentation.acceptedFrameSequence
                     focusResetPending = false
                 }
             }
@@ -2211,7 +2458,12 @@ internal fun MonitorScreen(
             relayed = relayedState != null,
             connectedCamera = sessionState is CameraSessionState.Connected && !isDemoSession && frameSource == null,
             route = focusPullRoute,
-        )
+        ) ?: when {
+            rackState.blocksCameraFocus() || focusStack.isRunning || cameraFocusShiftRunning ||
+                focusCommandPending || controlsSurrendered || mediaOwnsCommandChannel || locked ->
+                stringResource(R.string.focus_rack_busy)
+            else -> null
+        }
         val reset = if (focusResetVisible) MonitorOperatorFocusReset(
             stringResource(when { focusResetPending -> R.string.focus_resetting
                 focusMoveRequestsInFlight > 0 -> R.string.focus_reset_moving; else -> R.string.focus_reset }),
@@ -2384,7 +2636,8 @@ internal fun MonitorScreen(
                 sessionState !is CameraSessionState.Connected,
             borrowed = borrowed, returnToStage = returnToStage, coverOpen = !isMonitorFront,
             note = note, clearNote = clearNote, vpnActive = { com.opencapture.opencine.platform.LocalVPNProbe.isActive(appContext) },
-            settings = onOpenSettings, media = onOpenMedia,
+            settings = { focusRack.interrupt(); onOpenSettings() },
+            media = { focusRack.interrupt(); onOpenMedia() },
             audioLevels = if (renderedAudioMeters) MonitorOperatorLiveAudio(liveAudioLevels?.let { levels ->
                 com.opencapture.opencine.media.MonitorAudioMeterLevels(
                     com.opencapture.opencine.media.MonitorAudioMeterChannel(levels.left.levelDb, levels.left.peakDb),
@@ -2492,7 +2745,8 @@ internal fun MonitorScreen(
                                 commandExplanation = commandTileExplanation(reason, commandPresentation.tiles.map { it.title })
                             })
                     },
-                    focusDrive = if (showsMfStrip || showsZoom || showsHiRes) { accepts ->
+                    focusDrive = if (!rackState.blocksCameraFocus() && !focusPull.running &&
+                        (showsMfStrip || showsZoom || showsHiRes)) { accepts ->
                         Column(
                             Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -2552,9 +2806,15 @@ internal fun MonitorScreen(
                         }
                     } else null,
                     resetFocus = reset, comparison = comparison,
-                    focusAccessory = if (focusPullEnabled) {
-                        focusPull.accessory(unavailable = focusPullBlocked) {
-                            if (focusPullBlocked != null) return@accessory
+                    focusAccessory = if (focusPullEnabled && (activeMonitorPickerKind != MonitorPickerKind.FOCUS ||
+                        focusPull.running || rackState.active)) {
+                        focusPull.accessory(unavailable = timedRefusal ?: focusPullBlocked, locked = { operatorSession.locked },
+                            switchTimed = switchTimed, timedActive = rackState.active,
+                            live = !isClean && !isCommand && editingDisplay == null && isMonitorFront,
+                            openLive = { if (isClean) operatorSession.select(MonitorDisplayMode.LIVE) },
+                            timedContent = { compact, modes, select -> RackContent(compact, modes, select) }) {
+                            if (focusPullBlocked != null || focusRack.state.value.blocksCameraFocus() ||
+                                focusPull.timed || !isMonitorFront || !availability.canDriveCamera) return@accessory
                             // The pull owns the command channel next, not a retrying focus drive.
                             mfDrive.cancel()
                             focusPull.start(
@@ -2614,8 +2874,8 @@ internal fun MonitorScreen(
                         aspectFill = portraitRasterFill,
                         splitComparison = renderedEffects.activeSplitComparison,
                     )
-                    if (focusPullEnabled) {
-                        FocusPullMarksOverlay(focusPull, liveFeedPresentation, renderedFraming, portraitRasterFill)
+                    if (focusPullEnabled && !focusPull.timed) {
+                        FocusPullMarksOverlay(focusPull, liveFeedPresentation, renderedFraming, portraitRasterFill, locked)
                     }
                     LiveFrameMetadataOverlay(
                         presentationState = liveFeedPresentation,
@@ -2850,14 +3110,14 @@ internal fun MonitorScreen(
                                             onAdjustStep = focusStack::adjustStep,
                                             onDirection = focusStack::setDirection,
                                             onStartStack = {
-                                                focusStack.start(
+                                                if (!focusIsBusy()) focusStack.start(
                                                     recordScope,
                                                     NikonFocusStack.blockedReason(
                                                         isPhotographyMode, cameraProperties.stillFocusMode),
                                                 )
                                             },
                                             onCancelStack = focusStack::cancel,
-                                            onStartFocusShift = { focusStack.startCameraFocusShift(recordScope) },
+                                            onStartFocusShift = { if (!focusIsBusy()) focusStack.startCameraFocusShift(recordScope) },
                                             onStopFocusShift = { focusStack.stopCameraFocusShift(recordScope) },
                                         )
                                     }
@@ -2935,7 +3195,10 @@ internal fun MonitorScreen(
                             mfScrubEnabled = operatorSettings.mfDriveScrubEnabled.value,
                             onToggleMfScrub = { operatorSettings.mfDriveScrubEnabled.toggle() },
                             focusPullEnabled = operatorSettings.focusPullEnabled.value,
-                            onToggleFocusPull = { operatorSettings.focusPullEnabled.toggle() },
+                            onToggleFocusPull = {
+                                if (focusPullEnabled) disableFocusPull()
+                                operatorSettings.focusPullEnabled.toggle()
+                            },
                             afSpeedApply = cameraProperties.movieAfSpeedApply,
                             touchFocusStyle = operatorSettings.touchFocusStyle,
                             onTouchFocusStyle = { operatorSettings.touchFocusStyle = it },
@@ -3190,6 +3453,15 @@ internal fun MonitorDataAvailability.monitorSections(
  */
 internal fun portraitPhoneSafeTop(safeTop: Float, width: Float, height: Float): Float =
     com.opencapture.monitorui.MonitorLayoutPolicy.portraitHeaderSafeTop(width, height, safeTop)
+
+// Keep this conversion outside the monitor lambda to avoid invalid D8 high-register spills.
+private fun levelGaugeBottomChromeInsetPx(
+    pictureBottom: Float,
+    chromeTop: Float?,
+    density: androidx.compose.ui.unit.Density,
+): Float = with(density) {
+    chromeTop?.let { maxOf(0f, pictureBottom - it).dp.toPx() } ?: 0f
+}
 
 /** Localized DISP mode label for the monitor's accessibility description. */
 @StringRes

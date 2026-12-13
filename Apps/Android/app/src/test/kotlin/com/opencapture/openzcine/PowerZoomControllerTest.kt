@@ -65,9 +65,11 @@ class PowerZoomControllerTest {
         // Released while the start is still on the wire: the stop waits behind it.
         controller.stop(this)
         assertNull(controller.held.value)
+        assertTrue(controller.isBusy)
         gate.complete(Unit)
         advanceUntilIdle()
 
+        assertFalse(controller.isBusy)
         assertEquals(listOf("TELE 3", "stop", "refresh"), session.calls)
     }
 

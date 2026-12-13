@@ -1,6 +1,8 @@
 package com.opencapture.openzcine
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -10,6 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.opencapture.monitorui.MonitorScopeStoredCenter
 import com.opencapture.opencine.cameracontrols.MonitorFocusPullMarks
 import com.opencapture.opencine.cameracontrols.MonitorFocusPullPanelActions
@@ -42,6 +46,8 @@ internal class FocusPullHost {
     private var driver: NikonFocusPullDriver? by mutableStateOf(null)
 
     var mode: NikonFocusPullMode by mutableStateOf(NikonFocusPullMode.SEQUENCE)
+    var timed: Boolean by mutableStateOf(false)
+        private set
     var expanded: Boolean by mutableStateOf(false)
 
     /** Taps on the picture add marks instead of moving the AF point. */
@@ -80,6 +86,7 @@ internal class FocusPullHost {
 
     /** The switch went off: setup closes and a running pull stops. */
     fun disable() {
+        timed = false
         addingPoints = false
         expanded = false
         stop()
@@ -97,31 +104,52 @@ internal class FocusPullHost {
                 )
             }
         return MonitorFocusPullPanelState(
-            modes = NikonFocusPullMode.entries.map { it.label },
-            mode = mode.ordinal,
+            modes = NikonFocusPullMode.entries.map { it.label } + "TIMED",
+            mode = if (timed) NikonFocusPullMode.entries.size else mode.ordinal,
             marks = marks,
             holds = NikonFocusPullPlan.HOLD_OPTIONS.map(NikonFocusPullPlan::holdLabel),
             newHold = NikonFocusPullPlan.holdLabel(plan.newHold),
             addingPoints = addingPoints,
-            running = running,
+            running = running || timed,
             status = focusPullStatusLine(status, marks.size, mode),
             unavailable = if (running) null else unavailable,
             capacity = NikonFocusPullPlan.MAX_POINTS,
         )
     }
 
-    fun actions(run: () -> Unit): MonitorFocusPullPanelActions =
+    fun actions(
+        switchTimed: (Boolean) -> Boolean = { false },
+        locked: () -> Boolean = { false },
+        openLive: () -> Unit = {},
+        run: () -> Unit,
+    ): MonitorFocusPullPanelActions =
         MonitorFocusPullPanelActions(
-            selectMode = { index -> NikonFocusPullMode.entries.getOrNull(index)?.let { mode = it } },
+            selectMode = select@{ index ->
+                if (running || locked()) return@select
+                val afMode = NikonFocusPullMode.entries.getOrNull(index)
+                val toTimed = index == NikonFocusPullMode.entries.size
+                if (afMode == null && !toTimed) return@select
+                if (timed != toTimed) {
+                    if (!switchTimed(toTimed)) return@select
+                    addingPoints = false
+                    timed = toTimed
+                }
+                if (afMode != null) mode = afMode
+            },
             setAddingPoints = { addingPoints = it },
             setHold = { id, label -> NikonFocusPullPlan.hold(label)?.let { hold -> edit { setHold(hold, id) } } },
             setNewHold = { label -> NikonFocusPullPlan.hold(label)?.let { hold -> edit { setNewHold(hold) } } },
             remove = { id -> edit { remove(id) } },
             clear = { edit { removeAll() } },
-            run = run,
-            next = { driver?.nextMark() },
+            run = { if (!locked() && !timed) run() },
+            next = { if (!locked()) driver?.nextMark() },
             stop = ::stop,
-            expand = { expanded = it },
+            expand = {
+                if (!locked()) {
+                    if (it) openLive()
+                    expanded = it
+                }
+            },
         )
 
     /**
@@ -136,14 +164,14 @@ internal class FocusPullHost {
         coordinateSpace: () -> Pair<Int, Int>?,
         onFailed: (String) -> Unit,
     ): Boolean {
-        if (running) return false
+        if (timed || running) return false
         val run = NikonFocusPullRun.start(plan, route, mode) ?: return false
         addingPoints = false
         expanded = false
         missed = emptyList()
         status = run.status
         this.driver = driver
-        scope.launch {
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             val outcome =
                 try {
                     driver.drive(run, focusMode, coordinateSpace) { publish(run) }
@@ -166,14 +194,36 @@ internal class FocusPullHost {
     }
 
     /** The Focus Panel on the shared live surface. */
-    fun accessory(unavailable: String?, run: () -> Unit): MonitorOperatorFocusAccessoryViews {
+    fun accessory(
+        unavailable: String?,
+        locked: () -> Boolean,
+        switchTimed: (Boolean) -> Boolean,
+        timedActive: Boolean,
+        live: Boolean = true,
+        openLive: () -> Unit = {},
+        timedContent: @Composable (compact: Boolean, modes: List<String>, select: (Int) -> Unit) -> Unit,
+        run: () -> Unit,
+    ): MonitorOperatorFocusAccessoryViews {
         val state = panelState(unavailable)
-        val actions = actions(run)
+        val actions = actions(switchTimed, locked, openLive, run)
+        val setup = @Composable {
+            if (timed) timedContent(false, state.modes, actions.selectMode)
+            else MonitorFocusPullSetup(state, actions)
+        }
         return MonitorOperatorFocusAccessoryViews(
             isExpanded = expanded,
-            active = running,
-            expanded = { MonitorFocusPullSetup(state, actions) },
-            compact = { MonitorFocusPullTransport(state, actions) },
+            active = running || timedActive,
+            expanded = { setup() },
+            compact = {
+                if (timed) timedContent(true, state.modes, actions.selectMode)
+                else MonitorFocusPullTransport(state, actions)
+                // Live may only have room for the strip. Keep Edit reachable on short phones.
+                if (live && expanded && !locked() && !running) {
+                    Dialog(onDismissRequest = { expanded = false }) {
+                        Box(Modifier.size(300.dp, 420.dp)) { setup() }
+                    }
+                }
+            },
             storePosition = { center, portrait ->
                 if (portrait) panelPortraitCenter = center else panelCenter = center
             },
@@ -183,7 +233,7 @@ internal class FocusPullHost {
     }
 
     private fun edit(change: NikonFocusPullPlan.() -> Unit) {
-        if (running) return
+        if (timed || running) return
         plan.change()
         planVersion += 1
     }
@@ -259,6 +309,7 @@ internal fun FocusPullMarksOverlay(
     presentationState: LiveFeedPresentationState,
     configuration: LocalFramingAssistConfiguration,
     aspectFill: Boolean,
+    locked: Boolean = false,
 ) {
     val points = host.points
     if (points.isEmpty()) return
@@ -298,7 +349,7 @@ internal fun FocusPullMarksOverlay(
                     val (x, y) = frame.screen(point.x, point.y)
                     MonitorFocusPullPlacedMark(point.id, index + 1, x, y, index == active, index in missed)
                 },
-            draggable = !host.running,
+            draggable = !locked && !host.running,
             onMove = { id, x, y -> frame.unit(x, y)?.let { (ux, uy) -> host.move(id, ux, uy) } },
         )
     }

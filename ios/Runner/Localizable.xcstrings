@@ -7,6 +7,9 @@
     " This device is on the camera's own Wi-Fi. Leave that network and " : {
 
     },
+    "%@ %@ · %@%%" : {
+
+    },
     "%@ RED LUTs added" : {
 
     },
@@ -49,6 +52,9 @@
           }
         }
       }
+    },
+    "%@ s" : {
+
     },
     "%@ · %@" : {
       "localizations" : {
@@ -153,6 +159,9 @@
     "A set router or house Wi‑Fi" : {
 
     },
+    "A to B" : {
+
+    },
     "AF Mode" : {
 
     },
@@ -166,6 +175,9 @@
 
     },
     "AF mode · area · subject" : {
+
+    },
+    "AF settings will restore after recording and focus movement stop." : {
 
     },
     "AF-C and AF-F rack to the point at the camera's AF speed." : {
@@ -268,6 +280,9 @@
     "Averages the live view against the frames either side of it to reduce sensor noise, which is worth having on a dim high-ISO set. It only removes grain that CHANGES between frames (the blocky structure of a compressed stream stays put), and it holds two frames back to see ahead, so the picture lags the camera slightly. The recording is never affected." : {
 
     },
+    "B to A" : {
+
+    },
     "Back" : {
 
     },
@@ -310,6 +325,9 @@
     "Camera + local cache" : {
 
     },
+    "Camera AF setup failed: %@" : {
+
+    },
     "Camera AP" : {
 
     },
@@ -326,6 +344,9 @@
 
     },
     "Camera control speaks standard PTP over USB and PTP-IP over Wi-Fi; no vendor SDK is bundled or required." : {
+
+    },
+    "Camera focus is still busy. Select the focus mode again when it stops." : {
 
     },
     "Camera focus shift" : {
@@ -439,6 +460,9 @@
     "Connect" : {
 
     },
+    "Connect a camera to set focus marks." : {
+
+    },
     "Connect my camera" : {
 
     },
@@ -499,6 +523,9 @@
     "Could not open that clip." : {
 
     },
+    "Could not read camera AF settings: %@" : {
+
+    },
     "Could not unlock shutter control on camera." : {
 
     },
@@ -551,6 +578,9 @@
     "Delete clip from camera?" : {
 
     },
+    "Delete template" : {
+
+    },
     "Demo cinema mode (press P for photo)." : {
 
     },
@@ -573,6 +603,9 @@
 
     },
     "Discovery is filtered" : {
+
+    },
+    "Done" : {
 
     },
     "Download RED's official looks. You'll accept RED's terms." : {
@@ -599,7 +632,13 @@
     "Each frame uses the camera's shutter speed." : {
 
     },
+    "Edit" : {
+
+    },
     "Electronic VR" : {
+
+    },
+    "Empty" : {
 
     },
     "End exposure" : {
@@ -661,6 +700,9 @@
     "Failed" : {
 
     },
+    "Far" : {
+
+    },
     "Feed Noise Reduction" : {
 
     },
@@ -679,6 +721,9 @@
     "Find them under the RED tab in the LUT picker." : {
 
     },
+    "Finish the focus move or reset marks before changing focus." : {
+
+    },
     "Float" : {
 
     },
@@ -688,6 +733,9 @@
     "Focus Point" : {
 
     },
+    "Focus pull" : {
+
+    },
     "Focus pull needs a connected camera." : {
 
     },
@@ -695,6 +743,9 @@
 
     },
     "Focus stack" : {
+
+    },
+    "Focus timing measurements could not be saved." : {
 
     },
     "Following latest · " : {
@@ -939,6 +990,12 @@
     "Load" : {
 
     },
+    "Load timing template?" : {
+
+    },
+    "Loading a template clears both marks." : {
+
+    },
     "Loading from camera…" : {
 
     },
@@ -1016,6 +1073,12 @@
 
     },
     "NEAR" : {
+
+    },
+    "Name" : {
+
+    },
+    "Near" : {
 
     },
     "Needs an iPad" : {
@@ -1127,6 +1190,9 @@
     "Opens fields for the camera network name and key" : {
 
     },
+    "Options" : {
+
+    },
     "Origin" : {
 
     },
@@ -1226,7 +1292,13 @@
     "Poor" : {
 
     },
+    "Position %@" : {
+
+    },
     "Power zoom speed %lld" : {
+
+    },
+    "Prepare lens" : {
 
     },
     "Prepare the camera and capture device" : {
@@ -1241,6 +1313,9 @@
     "Preparing image…" : {
 
     },
+    "Preparing lens" : {
+
+    },
     "Preparing…" : {
 
     },
@@ -1250,10 +1325,16 @@
     "Presets" : {
 
     },
+    "Previous AF settings restored. Manual changes were kept." : {
+
+    },
     "Privacy Policy" : {
 
     },
     "Profile" : {
+
+    },
+    "Pull focus between AF points or time a move between two lens positions. Replaces the focus dial while on." : {
 
     },
     "Pulling to mark %@ of %@." : {
@@ -1265,9 +1346,6 @@
           }
         }
       }
-    },
-    "Pulls focus between up to six AF points you place on the picture. Replaces the " : {
-
     },
     "Put both on the same network, then find the camera." : {
 
@@ -1341,6 +1419,9 @@
 
     },
     "R3D" : {
+
+    },
+    "RAMP" : {
 
     },
     "RAW" : {
@@ -1478,6 +1559,9 @@
     "Retire source" : {
 
     },
+    "Reconnect camera, then reset marks." : {
+
+    },
     "Returning from the internet hop and looking for the camera network." : {
 
     },
@@ -1552,7 +1636,22 @@
     "STARTING" : {
 
     },
+    "Save" : {
+
+    },
     "Save keeps these settings under their own name." : {
+
+    },
+    "Save mark" : {
+
+    },
+    "Save timing template" : {
+
+    },
+    "Saved" : {
+
+    },
+    "Saved focus timing measurements could not be loaded." : {
 
     },
     "Scan SSID & key" : {
@@ -1601,6 +1700,9 @@
 
     },
     "Sets the count back to 00:00:00:00." : {
+
+    },
+    "Setting up camera AF…" : {
 
     },
     "Setting up your camera for the first time…" : {
@@ -1714,10 +1816,16 @@
     "Start delay" : {
 
     },
+    "Start delay %@" : {
+
+    },
     "Starting the session…" : {
 
     },
     "Starting…" : {
+
+    },
+    "Starts in %@" : {
 
     },
     "Steers the selected stream preset toward smaller frames or more image detail." : {
@@ -1742,6 +1850,12 @@
 
     },
     "Stop keeps the frames taken so far." : {
+
+    },
+    "Stop the focus pull first." : {
+
+    },
+    "Stopping…" : {
 
     },
     "Stops of crush/clip tolerance before a channel indicator glows. Shared with histogram traffic lights." : {
@@ -1783,6 +1897,12 @@
     "TC" : {
 
     },
+    "TIMED" : {
+
+    },
+    "TIMED RACK" : {
+
+    },
     "Take the camera back. This device holds the link, so it never has to ask." : {
 
     },
@@ -1803,6 +1923,9 @@
 
     },
     "Tap the palette button to show or hide the centre crosshair." : {
+
+    },
+    "Tap to go. Hold to save." : {
 
     },
     "Terms of Use" : {
@@ -1829,6 +1952,12 @@
     "The broadcaster" : {
 
     },
+    "The camera could not confirm that focus movement stopped." : {
+
+    },
+    "The camera did not confirm its AF setting." : {
+
+    },
     "The camera did not confirm the still release." : {
 
     },
@@ -1851,6 +1980,9 @@
 
     },
     "The camera records video to this card." : {
+
+    },
+    "The camera session cannot authorize AF settings." : {
 
     },
     "The camera's own focus shift is running." : {
@@ -1908,6 +2040,9 @@
 
     },
     "Timecode reset to 00:00:00:00." : {
+
+    },
+    "Timed Rack needs a connected camera in video mode and idle focus controls." : {
 
     },
     "Timed out waiting for the camera Wi‑Fi network. Try again." : {
@@ -2006,10 +2141,16 @@
     "Waiting for an internet connection before opening %@." : {
 
     },
+    "Waiting for camera focus to settle." : {
+
+    },
     "Waiting for the capture device" : {
 
     },
     "Waiting to open %@" : {
+
+    },
+    "Waiting to restore AF settings…" : {
 
     },
     "Watch" : {

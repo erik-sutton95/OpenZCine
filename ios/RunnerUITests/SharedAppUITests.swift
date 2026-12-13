@@ -1413,3 +1413,149 @@ final class NikonPhotoQuickDragUITests: SharedAppUITestCase {
         }
     }
 }
+
+/// SIMULATED product UI. Every fixture is driver-free and cannot operate a camera.
+final class FocusRackFlowTests: OpenCineAppUITesting.SharedAppUITestCase {
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testTimedRackUsesTheExistingFocusPanel() {
+        let app = launch("ready", extra: ["ZC_DEMO_ORIENTATION": "portrait"])
+        defer { app.terminate() }
+        XCTAssertTrue(waitUntilHittable(app.buttons["focusPull.mode.PULL"]))
+        XCTAssertTrue(app.buttons["focusPull.mode.SEQ"].exists)
+        XCTAssertTrue(app.buttons["focusPull.mode.TIMED"].exists)
+        XCTAssertTrue(app.buttons["focusRack.pull.aToB"].isEnabled)
+        XCTAssertFalse(app.buttons["focusRack.pull.bToA"].isEnabled)
+        app.buttons["focusPull.mode.PULL"].tap()
+        XCTAssertTrue(app.buttons["focusPull.runSetup"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["focusRack.ramp"].exists)
+        app.buttons["focusPull.mode.TIMED"].tap()
+        XCTAssertTrue(app.buttons["focusRack.ramp"].waitForExistence(timeout: 5))
+        app.buttons["focusRack.expand"].tap()
+        XCTAssertTrue(app.otherElements["focusRack.compact"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["focusRack.pull.aToB"].isHittable)
+        screenshot("SIMULATED-timed-rack-compact")
+    }
+
+    @MainActor
+    func testMarksAndRampUseTapTargetsAndDials() {
+        let app = launch("guidedUnprepared", extra: ["ZC_DEMO_ORIENTATION": "portrait"])
+        defer { app.terminate() }
+        for mark in ["A", "B"] {
+            let slot = app.buttons["focusRack.mark." + mark]
+            XCTAssertTrue(waitUntilHittable(slot))
+            XCTAssertGreaterThanOrEqual(slot.frame.height, 43.5)
+            XCTAssertTrue(slot.isHittable)
+        }
+        XCTAssertTrue(app.staticTexts["focusRack.status"].label.contains("13.88"))
+        XCTAssertFalse(app.staticTexts["focusRack.estimate"].exists)
+        screenshot("SIMULATED-timed-rack-setup")
+        app.buttons["focusRack.ramp"].tap()
+        for id in ["focusRack.duration", "focusRack.delay"] {
+            let dial = app.descendants(matching: .any)[id]
+            XCTAssertTrue(dial.waitForExistence(timeout: 5))
+            XCTAssertTrue(dial.isHittable)
+        }
+        XCTAssertFalse(app.textFields.firstMatch.exists)
+        screenshot("SIMULATED-timed-rack-ramp")
+    }
+
+    @MainActor
+    func testMovingTransportUnderLockAndAfterCleanViewRotation() {
+        let app = launch("moving")
+        defer {
+            app.terminate()
+            XCUIDevice.shared.orientation = .landscapeLeft
+        }
+        let lock = app.buttons["monitor.system.lock"]
+        let pause = app.buttons["focusRack.pause"]
+        let stop = app.buttons["focusRack.stop"]
+        XCTAssertTrue(waitUntilHittable(lock))
+        let unlockedLabel = lock.label
+        lock.tap()
+        XCTAssertNotEqual(lock.label, unlockedLabel)
+        XCTAssertTrue(waitUntilHittable(pause))
+        XCTAssertTrue(pause.isEnabled)
+        XCTAssertFalse(app.buttons["focusRack.expand"].exists)
+        XCTAssertTrue(stop.isHittable)
+        screenshot("SIMULATED-timed-rack-locked-landscape")
+
+        // The real interface lock also holds rotation and DISP.
+        lock.tap()
+        let display = app.buttons["monitor.system.display"]
+        XCTAssertTrue(waitUntilHittable(display))
+        display.tap()
+        rotate(.portrait, settling: stop)
+        XCTAssertTrue(pause.isHittable)
+        XCTAssertTrue(stop.isHittable)
+        screenshot("SIMULATED-timed-rack-clean-portrait")
+        stop.tap()
+        XCTAssertFalse(stop.isEnabled)
+        XCTAssertFalse(pause.isEnabled)
+    }
+
+    @MainActor
+    func testPausedRackCannotResumeUnderLock() {
+        let app = launch("paused")
+        defer { app.terminate() }
+        let lock = app.buttons["monitor.system.lock"]
+        let resume = app.buttons["focusRack.resume"]
+        XCTAssertTrue(waitUntilHittable(lock))
+        XCTAssertTrue(resume.isEnabled)
+        let unlockedLabel = lock.label
+        lock.tap()
+        XCTAssertNotEqual(lock.label, unlockedLabel)
+        XCTAssertTrue(waitUntilHittable(app.buttons["focusRack.stop"]))
+        XCTAssertFalse(resume.isEnabled)
+        XCTAssertFalse(app.buttons["focusRack.ramp"].exists)
+        screenshot("SIMULATED-timed-rack-locked-paused")
+        lock.tap()
+        XCTAssertEqual(lock.label, unlockedLabel)
+        XCTAssertTrue(waitUntilHittable(resume))
+        XCTAssertTrue(resume.isEnabled)
+        XCTAssertFalse(app.buttons["focusRack.pause"].exists)
+    }
+
+    @MainActor private func launch(_ fixture: String, extra: [String: String] = [:])
+        -> XCUIApplication
+    {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        app.launchEnvironment["ZC_DEMO_AUTOSTART"] = "1"
+        self.app = app
+        app.launchEnvironment["ZC_DEMO_FOCUS_RACK"] = fixture
+        app.launchEnvironment["ZC_DEMO_DISP"] = "live"
+        app.launchEnvironment["ZC_DEMO_ORIENTATION"] = "landscapeLeft"
+        for (key, value) in extra { app.launchEnvironment[key] = value }
+        app.launch()
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if alert.waitForExistence(timeout: 1), alert.buttons["Allow"].exists {
+            alert.buttons["Allow"].tap()
+        }
+        let expected = app.otherElements.matching(
+            NSPredicate(
+                format: "identifier == %@ OR identifier == %@", "focusRack.expanded",
+                "focusRack.compact")
+        ).firstMatch
+        XCTAssertTrue(expected.waitForExistence(timeout: 20))
+        let wantsPortrait = extra["ZC_DEMO_ORIENTATION"] == "portrait"
+        let orientation = expectation(
+            for: NSPredicate { _, _ in
+                wantsPortrait
+                    ? app.frame.height > app.frame.width : app.frame.width > app.frame.height
+            }, evaluatedWith: app)
+        wait(for: [orientation], timeout: 8)
+        return app
+    }
+
+    @MainActor private func screenshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

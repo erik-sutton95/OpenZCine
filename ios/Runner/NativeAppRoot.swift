@@ -1251,6 +1251,9 @@ final class NativeAppModel {
     /// Join target staged while the connect popup awaits operator confirmation.
     private(set) var pendingCameraWiFiJoinTarget: CameraWiFiJoinPolicy.ProactiveJoinTarget?
     var isMonitorPresented = false {
+        willSet {
+            if !newValue { focusRack?.interrupt() }
+        }
         didSet {
             syncScreenWakePolicy()
             publishWatchState()
@@ -1391,8 +1394,21 @@ final class NativeAppModel {
     /// The one display owner (Core): the DISP modes this source offers and the current one, each
     /// mode's chrome, the chrome editor, the interface lock and the connect-tap arming. Layouts
     /// saved before it seed once from the video side of the retired per-capture layouts.
-    @ObservationIgnored lazy var operatorSession = MonitorOperatorSessionModel(
-        shell: shell, assist: assist, display: PreferencesStore.display(seededFrom: preferences))
+    @ObservationIgnored lazy var operatorSession = {
+        let owner = MonitorOperatorSessionModel(
+            shell: shell, assist: assist, display: PreferencesStore.display(seededFrom: preferences)
+        )
+        owner.onModeWillChange = { [weak self] mode in
+            if mode == .command { self?.focusRack?.interrupt() }
+        }
+        owner.onEditingWillBegin = { [weak self] in
+            self?.focusRack?.interrupt()
+        }
+        owner.onLockWillChange = { [weak self] locked in
+            self?.focusRack?.interfaceLockChanged(locked)
+        }
+        return owner
+    }()
     var displayMode: MonitorDisplayMode { operatorSession.mode }
     /// Operator interface lock (the rail lock button): the monitor's controls are inert so nothing
     /// changes by accident on set, record included. It lasts one monitor lifetime.
@@ -1410,6 +1426,11 @@ final class NativeAppModel {
     /// control while its picture arrives over HDMI through a capture device, and a capture device
     /// can drive the monitor with no camera session behind it at all.
     var videoSource: VideoSourceKind = .cameraLiveView {
+        willSet {
+            if newValue != videoSource {
+                focusRack?.interrupt()
+            }
+        }
         didSet {
             if oldValue != videoSource {
                 nikonGyro.disconnected()
@@ -1676,6 +1697,9 @@ final class NativeAppModel {
     var relayPendingRequest: RelayHostControl.PendingRequest?
     var relayControlHeldBy: String? {
         willSet {
+            if newValue != nil, newValue != relayControlHeldBy {
+                focusRack?.interrupt()
+            }
             let surrendered = isRelayBroadcasting && newValue != nil && !applyingRelayCommand
             if surrendered != relayControlSurrendered { groupedStabilizationProducer?.retire() }
         }
@@ -1992,6 +2016,7 @@ final class NativeAppModel {
         case .toggleRecording:
             toggleRecording(admission: admission)
         case .focusPoint(let x, let y, let width, let height):
+            guard !focusPanelOwnsLens else { return }
             applyFocusPoint(
                 cameraX: x, cameraY: y, coordinateWidth: width, coordinateHeight: height,
                 admission: admission)
@@ -3028,6 +3053,11 @@ final class NativeAppModel {
     /// The lasting reason the monitor last announced, so a poll repeating it stays quiet.
     @ObservationIgnored private var lastAnnouncedRecordBlock: RecordBlock?
     var activePanel: ActivePanel? {
+        willSet {
+            if newValue?.coversFullScreen == true {
+                focusRack?.interrupt()
+            }
+        }
         didSet {
             if case .picker(let picker) = activePanel, let setting = picker.nikonControlSetting {
                 refreshCommonControlFacts()
@@ -5674,10 +5704,27 @@ final class NativeAppModel {
             guard let cameraSession else { return false }
             return await performNextPendingCameraWrite(session: cameraSession)
         }
-        func debugEnqueueCameraWrite(_ property: PTPPropertyCode) {
+        /// SIMULATED accepted focus header and recording readback for the real AF safe-point tests.
+        func debugSeedFocusAF(recording: Bool?, result: PTPLiveViewFocusInfo.FocusResult = .focused)
+        {
+            reportedRecording = recording
+            isRecording = recording == true
+            focusRackAcceptedFrameAt = ProcessInfo.processInfo.systemUptime
+            focusRackAcceptedFrameRevision &+= 1
+            liveViewFocus = .init(
+                coordinateWidth: 1000, coordinateHeight: 562, focusResult: result,
+                subjectDetectionActive: false, selectedBoxIndex: 0, boxes: [])
+        }
+        /// SIMULATED completion of the same native AF work that fences accepted real frames.
+        func debugFenceFocusAFHeader() { fenceFocusAFHeader() }
+        func debugServiceFocusAFSettings() async -> Bool {
+            guard let cameraSession else { return false }
+            return await serviceFocusAFSettings(session: cameraSession)
+        }
+        func debugEnqueueCameraWrite(_ property: PTPPropertyCode, picker: CameraPicker = .iso) {
             enqueueCameraWrite(
                 PendingCameraWrite(
-                    picker: .iso,
+                    picker: picker,
                     value: "debug",
                     write: PTPCameraPropertyWrite(property: property, data: Data([1]))))
         }
@@ -5918,15 +5965,268 @@ final class NativeAppModel {
     /// The shared assist engine every live picture source's scopes run through (A1-05).
     @ObservationIgnored private let scopeEngine = MonitorAssistEngine(configuration: .nikonMonitor)
     private var cameraSession: NativeCameraSession? {
+        willSet {
+            if cameraSession !== newValue {
+                focusRack?.interrupt()
+                focusPullRun = nil
+                focusPullAFPolls = 0
+                focusPullStatus = nil
+            }
+        }
         didSet {
             if oldValue !== cameraSession {
                 retireMediaProducer()
+                focusRackAcceptedFrameAt = nil
+                focusAFReadyAt = nil
+                focusAFFrameFence = nil
+                focusRackAcceptedFrameRevision &+= 1
+                focusRackFocusRevision &+= 1
+                focusRack?.sessionChanged()
                 mediaReadSpeed.reset()
                 linkSpeedStatus = nil
             }
             syncReportingCameraPath()
         }
     }
+    /// Root-owned session controller. Collapsing the panel never retires movement ownership.
+    var focusRack: FocusRackModel?
+    @ObservationIgnored private var focusRackAcceptedFrameRevision: UInt64 = 0
+    @ObservationIgnored private var focusRackAcceptedFrameAt: Double?
+    @ObservationIgnored private var focusRackFocusRevision = 0
+    @ObservationIgnored private var focusRackFocusCommandsInFlight = 0
+
+    var focusControlExternalFocusIdle: Bool { focusRackExternalFocusIdle }
+    var focusControlInPhotoMode: Bool {
+        isPhotographyMode && reportedPropertySnapshot.captureSelector == .photo
+    }
+
+    private var focusAFSessionID: String? {
+        guard let cameraSession else { return nil }
+        return "\(connectionGeneration):\(ObjectIdentifier(cameraSession).hashValue)"
+    }
+
+    private var reportedFocusAFSettings: FocusAFSettingsValues {
+        .init(
+            mode: reportedPropertySnapshot.focusMode,
+            area: reportedPropertySnapshot.focusArea, subject: reportedPropertySnapshot.focusSubject
+        )
+    }
+
+    @ObservationIgnored private var focusAFReadyAt: Double?
+    @ObservationIgnored private var focusAFFrameFence: UInt64?
+
+    /// A pre-action focused frame cannot acknowledge autonomous AF movement after that action.
+    private func fenceFocusAFHeader() {
+        focusAFReadyAt = nil
+        focusAFFrameFence = focusRackAcceptedFrameRevision
+    }
+
+    private var focusAFHasFreshHeader: Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard focusRackAcceptedFrameAt.map({ now >= $0 && now - $0 <= 2 }) == true,
+            focusAFFrameFence.map({ focusRackAcceptedFrameRevision > $0 }) != false,
+            liveViewFocus != nil
+        else { return false }
+        return true
+    }
+
+    func showFocusAFNotice(_ message: String) { showMonitorNotice(message) }
+
+    private func focusAFObservation(executingWrite: Bool = false) -> FocusAFSettingsObservation {
+        let context = focusRackObservation()
+        let now = ProcessInfo.processInfo.systemUptime
+        let commandsIdle =
+            !lensBusy && pendingFocusPoint == nil && focusResetStep == nil
+            && focusAFSettlePolls == 0 && mfDriveTask == nil
+            && focusRackFocusCommandsInFlight == (executingWrite ? 1 : 0)
+            && focusRack?.modeSwitchPending != true
+            && shell.control.pending[.focusMode] == nil
+            && !pendingCameraWrites.contains(where: { $0.picker == .focus })
+        let ready = focusAFReadyAt.map { now >= $0 && now - $0 <= 0.5 } == true
+        return .init(
+            sessionID: isConnected ? focusAFSessionID : nil, values: reportedFocusAFSettings,
+            recording: reportedRecording,
+            recordingPending: pendingRecordToggle || shell.control.recordPending,
+            movie: reportedPropertySnapshot.captureSelector == .video,
+            foreground: context.foregroundOwner && !interfaceLocked,
+            focusIdle: focusAFHasFreshHeader && ready && commandsIdle,
+            restorationFocusSettled: reportedFocusAFSettings.permitsRestoration(
+                focusResult: liveViewFocus?.focusResult),
+            commandsIdle: commandsIdle, rack: focusRack?.state)
+    }
+
+    /// Performs one bounded preparation at the same safe point as existing picker writes.
+    private func serviceFocusAFSettings(session: NativeCameraSession) async -> Bool {
+        guard let rack = focusRack, rack.afSettingsPending, rack.afSettingsFailure == nil,
+            !rack.modeSwitchPending, rack.afSettings.pending == nil
+        else { return false }
+        var eligibility = focusAFObservation()
+        if !rack.afSetupRequested {
+            var noWrite = eligibility
+            noWrite.focusIdle = false
+            _ = rack.nextAFChange(noWrite)
+            if !rack.afSettingsPending { return false }
+        }
+        if rack.afSetupRequested, eligibility.sessionID != nil,
+            eligibility.values == .timedRack
+        {
+            _ = rack.nextAFChange(eligibility)
+            return false
+        }
+        // DeviceReady is evidence collected below, never inferred from an idle UI snapshot.
+        eligibility.focusIdle = eligibility.commandsIdle && focusAFHasFreshHeader
+        let restoring = rack.afSettings.restoring && !rack.afSetupRequested
+        guard eligibility.permitsWrite(restoring: restoring) else { return false }
+        let sourceID = focusAFSessionID
+        do {
+            for property: PTPPropertyCode in [
+                .liveViewSelector, .movieFocusMode, .movieFocusMeteringMode,
+                .movieAFSubjectDetection,
+            ] {
+                let data = try await session.readCameraProperty(property)
+                guard cameraSession === session, focusAFSessionID == sourceID else { return true }
+                guard data.count >= (property == .movieFocusMeteringMode ? 2 : 1),
+                    property != .liveViewSelector
+                        || data.first.map({ CameraCaptureSelector.decode(raw: $0) != nil }) == true
+                else { throw FocusAFSettingsError.unavailable }
+                applyCameraRead(property, data)
+            }
+            let readiness = try await session.pollStillReleaseReadiness()
+            guard cameraSession === session, focusAFSessionID == sourceID else { return true }
+            guard rack.observesAFReadiness(readiness) else { return true }
+            focusAFReadyAt = ProcessInfo.processInfo.systemUptime
+            let observation = focusAFObservation()
+            guard observation.permitsWrite(restoring: restoring),
+                let change = rack.nextAFChange(observation),
+                let write = change.property.write(change.value)
+            else { return true }
+            focusRackExternalFocusAction()
+            focusAFReadyAt = ProcessInfo.processInfo.systemUptime
+            guard let authority = rack.admitAFChange(change, observation: observation) else {
+                rack.defersAFChange(change)
+                return true
+            }
+            guard let commandOwner = session.commandOwner else {
+                rack.failsAFPreparation(
+                    localized("The camera session cannot authorize AF settings."))
+                return true
+            }
+            let admission = NikonCommandAdmission(owner: commandOwner) {
+                authority.isAdmitted
+            }
+            enqueueCameraWrite(
+                .init(
+                    picker: .focus, value: change.value, write: write, admission: admission,
+                    focusAFChange: change))
+        } catch {
+            guard cameraSession === session, focusAFSessionID == sourceID else { return true }
+            rack.failsAFPreparation(
+                localized("Could not read camera AF settings: \(error.localizedDescription)"))
+        }
+        return true
+    }
+
+    private var lensBusy: Bool {
+        focusPullRunning || isFocusStackRunning || isIntervalRunning || isStillCapturing
+            || cameraOpenCaptureRunning != nil || powerZoomHeld != nil
+            || pendingPowerZoomCommands > 0
+    }
+
+    private var focusMotionPending: Bool {
+        focusPullRunning || focusRack?.running == true || focusRack?.modeSwitchPending == true
+            || focusRack?.state?.reconnectRequired == true
+    }
+
+    private var focusPanelOwnsLens: Bool {
+        focusMotionPending || focusRack?.isActive == true || focusRack?.afSettingsBlockFocus == true
+    }
+
+    /// The operator may override idle setup or restoration, but not a moving or unsettled lens.
+    private func blocksFocusSetting(_ picker: CameraPicker, mode: Int = 0) -> Bool {
+        (picker == .focus || picker == .stillFocus) && mode < 3 && focusMotionPending
+    }
+
+    private var focusRackExternalFocusIdle: Bool {
+        !lensBusy && pendingFocusPoint == nil && focusResetStep == nil && focusAFSettlePolls == 0
+            && mfDriveTask == nil && focusRackFocusCommandsInFlight == 0
+            && shell.control.pending[.focusMode] == nil
+            && !pendingCameraWrites.contains(where: { $0.picker == .focus })
+    }
+
+    private func focusRackExternalFocusAction() {
+        focusRack?.revokeAFWrite()
+        focusAFReadyAt = nil
+        focusRackFocusRevision &+= 1
+        focusRack?.externalFocusAction()
+    }
+
+    func openFocusRack() {
+        guard !interfaceLocked else { return }
+        let context = focusRackObservation()
+        guard isDemoSession || (context.connected && context.foregroundOwner),
+            !isPhotographyMode, context.externalFocusIdle, focusRack?.canChangeMode != false,
+            focusRack?.afSettings.restoring != true
+        else {
+            showMonitorNotice(
+                localized(
+                    "Timed Rack needs a connected camera in video mode and idle focus controls."))
+            return
+        }
+        focusPullAddingPoints = false
+        focusPullExpanded = true
+        if focusRack?.isActive == true { return }
+        #if DEBUG
+            if isDemoSession, let fixture = DemoHarness.focusRackFixtureState {
+                focusRack = FocusRackModel(fixture: fixture, model: self)
+                return
+            }
+        #endif
+        if focusRack == nil { focusRack = FocusRackModel(model: self) }
+        focusRack?.open()
+    }
+
+    func focusRackAccess(authority: FocusRackAuthority) -> NikonFocusRackAccess? {
+        cameraSession?.focusRackAccess(
+            cadence: .standard, isAdmitted: { authority.isAdmitted })
+    }
+
+    func focusRackObservation() -> FocusRackObservation {
+        return .init(
+            sessionID:
+                "\(connectionGeneration):\(cameraSession.map { ObjectIdentifier($0).hashValue } ?? 0)",
+            connected: isConnected && cameraSession != nil && !isDemoSession,
+            foregroundOwner: UIApplication.shared.applicationState == .active
+                && isMonitorPresented && videoSource == .cameraLiveView
+                && displayMode != .command && !relayControlSurrendered
+                && activePanel?.coversFullScreen != true && chromeEditorMode == nil
+                && !shouldPauseLiveFeed,
+            recording: reportedRecording,
+            frameSequence: focusRackAcceptedFrameAt.map { _ in
+                Int64(truncatingIfNeeded: focusRackAcceptedFrameRevision)
+            },
+            focus: liveViewFocus.map {
+                .init(
+                    trackingAFActive: $0.trackingAFActive,
+                    subjectDetectionActive: $0.subjectDetectionActive,
+                    boxCount: $0.boxes.count, selectedBoxIndex: $0.selectedBoxIndex)
+            },
+            externalFocusRevision: Int64(truncatingIfNeeded: focusRackFocusRevision),
+            externalFocusIdle: focusRackExternalFocusIdle,
+            frameAgeSeconds: focusRackAcceptedFrameAt.map {
+                max(0, ProcessInfo.processInfo.systemUptime - $0)
+            } ?? 0,
+            focusResult: liveViewFocus.map { String(describing: $0.focusResult) },
+            cameraID: cameraSession?.identity.serialNumber,
+            transport: cameraSession?.transportKind.rawValue)
+    }
+
+    func focusRackFrame() -> FocusRackAcceptedFrame? {
+        guard let session = cameraSession, let timestamp = focusRackAcceptedFrameAt,
+            nativePictureOwner?.matches(.camera(session)) == true, let image = liveFrameImage
+        else { return nil }
+        return .init(revision: focusRackAcceptedFrameRevision, timestamp: timestamp, image: image)
+    }
+
     @ObservationIgnored private var mediaProducer:
         (io: NikonMediaCatalogAdapter, service: NikonMediaService)?
 
@@ -6257,6 +6557,11 @@ final class NativeAppModel {
     @ObservationIgnored private var reportedRecording: Bool? {
         didSet {
             guard let reportedRecording else { return }
+            if reportedRecording {
+                focusRack?.revokeAFWrite()
+            } else if oldValue == true {
+                focusRack?.recordingWillStop()
+            }
             lastReportedRecording = reportedRecording
             if stillRecordingNoticePending {
                 stillRecordingNoticePending = false
@@ -6308,17 +6613,19 @@ final class NativeAppModel {
         let value: String
         let write: PTPCameraPropertyWrite
         let admission: NikonCommandAdmission?
+        let focusAFChange: FocusAFSettingChange?
         let completion: ((Bool) -> Void)?
         let gyroRestore: Bool?
         init(
             picker: CameraPicker, value: String, write: PTPCameraPropertyWrite,
-            admission: NikonCommandAdmission? = nil,
+            admission: NikonCommandAdmission? = nil, focusAFChange: FocusAFSettingChange? = nil,
             completion: ((Bool) -> Void)? = nil, gyroRestore: Bool? = nil
         ) {
             self.picker = picker
             self.value = value
             self.write = write
             self.admission = admission
+            self.focusAFChange = focusAFChange
             self.completion = completion
             self.gyroRestore = gyroRestore
         }
@@ -6338,7 +6645,10 @@ final class NativeAppModel {
         where shouldDrop: (PendingCameraWrite) -> Bool = { _ in true }
     ) {
         let dropped = pendingCameraWrites.filter(shouldDrop)
-        for pending in dropped { pending.completion?(false) }
+        for pending in dropped {
+            if let change = pending.focusAFChange { focusRack?.defersAFChange(change) }
+            pending.completion?(false)
+        }
         pendingCameraWrites.removeAll(where: shouldDrop)
     }
 
@@ -9411,6 +9721,7 @@ final class NativeAppModel {
     /// worst battery/thermal profile on set, and enough sustained work for iOS to jetsam-kill the
     /// app so it vanishes mid-shoot. The session object is kept so `enterForeground()` can resume.
     func enterBackground() {
+        focusRack?.interrupt()
         retireOperatorQuickPresentation()
         gyroCapture.appDidEnterBackground()
         AppDiagnostics.shared.record(.enteredBackground)
@@ -9523,6 +9834,7 @@ final class NativeAppModel {
     /// `didBecomeActive` reconciliation restarts the opt-in after Control Center, prompts, or an
     /// ordinary foreground transition.
     func enterInactive() {
+        focusRack?.interrupt()
         bluetoothShutter.stop()
     }
 
@@ -9558,6 +9870,8 @@ final class NativeAppModel {
         guard !Task.isCancelled, cameraSession === session, let image = decoded, let cleanFrame
         else { return false }
         recoverySourceFrameAt = Date.timeIntervalSinceReferenceDate
+        focusRackAcceptedFrameAt = ProcessInfo.processInfo.systemUptime
+        focusRackAcceptedFrameRevision &+= 1
         linkMeter.notePresented(at: CACurrentMediaTime())
         lastGoodFrameAt = Date()
         consecutiveBadLiveFrames = 0
@@ -9594,6 +9908,7 @@ final class NativeAppModel {
         recoveryPresentedAt = Date.timeIntervalSinceReferenceDate
         applyLiveViewHeaderState(frame)
         applyLiveViewHeaderTimecode(frame.timecode)
+        focusRack?.acceptedFrame()
         applyLinkChip()
         return true
     }
@@ -9617,6 +9932,11 @@ final class NativeAppModel {
         if await serviceFocusPull(session: session) { return }
         // AF-point taps are interactive — service them first so focus follows the finger promptly.
         if let point = pendingFocusPoint {
+            focusRackFocusCommandsInFlight += 1
+            defer {
+                focusRackFocusCommandsInFlight -= 1
+                if cameraSession === session { fenceFocusAFHeader() }
+            }
             pendingFocusPoint = nil
             let sourceGeneration = connectionGeneration
             guard cameraSession === session else { return }
@@ -9700,6 +10020,7 @@ final class NativeAppModel {
             return
         }
         if await monitorRuntime?.serviceControlSafePoint() == true { return }
+        if await serviceFocusAFSettings(session: session) { return }
         if await performNextPendingCameraWrite(session: session) {
             return
         }
@@ -9949,6 +10270,9 @@ final class NativeAppModel {
     }
 
     private func runFocusResetStep(_ step: FocusResetStep, session: NativeCameraSession) async {
+        defer {
+            if cameraSession === session, focusResetStep == nil { fenceFocusAFHeader() }
+        }
         switch step {
         case .endTracking(let context):
             // EndTracking (0x9425) must run while TargetTracking/Subject AF-area
@@ -10230,6 +10554,14 @@ final class NativeAppModel {
         defer { finish(false) }
         let sourceGeneration = connectionGeneration
         guard cameraSession === session else { return true }
+        let externalFocusWrite = pending.picker == .focus
+        if externalFocusWrite { focusRackFocusCommandsInFlight += 1 }
+        defer {
+            if externalFocusWrite {
+                focusRackFocusCommandsInFlight -= 1
+                if cameraSession === session { fenceFocusAFHeader() }
+            }
+        }
         let isShutterModeWrite = pending.write.property == .movieShutterMode
         let isRecordSlotWrite = pending.write.property == .movieRecordDestination
         let isBaseISOWrite = pending.write.property == .movieBaseISO
@@ -10241,12 +10573,38 @@ final class NativeAppModel {
         let isHiResZoomWrite = pending.write.property == .hiResZoom
         let isShutterLockWrite = pending.write.property == .movieTVLockSetting
         var confirmed = false
+        var focusAFWriteSent = false
         // The camera's own values before this write: a readback equal to them, when the write
         // asked for a change, means the camera kept its old value ("not applied").
         let reportedBefore = reportedPropertySnapshot
         var keptOldValue = false
         do {
             let writeStarted = ContinuousClock.now
+            if let change = pending.focusAFChange {
+                guard let rack = focusRack,
+                    rack.afSettings.allows(
+                        change, observation: focusAFObservation(executingWrite: true))
+                else {
+                    focusRack?.defersAFChange(change)
+                    return true
+                }
+                let actual = try await session.readCameraProperty(pending.write.property)
+                guard cameraSession === session, connectionGeneration == sourceGeneration else {
+                    return true
+                }
+                guard actual.count >= pending.write.data.count else {
+                    throw FocusAFSettingsError.unavailable
+                }
+                applyCameraRead(pending.write.property, actual)
+                guard
+                    rack.afSettings.allows(
+                        change, observation: focusAFObservation(executingWrite: true))
+                else {
+                    rack.defersAFChange(change)
+                    return true
+                }
+            }
+            focusAFWriteSent = true
             if let admission = pending.admission {
                 try await session.writeCameraProperty(pending.write, admission: admission)
             } else {
@@ -10292,6 +10650,17 @@ final class NativeAppModel {
                     property: pending.write.property,
                     data: pending.write.data
                 )
+            }
+            if let change = pending.focusAFChange {
+                if let readback, readback.count >= pending.write.data.count,
+                    let sessionID = focusAFSessionID
+                {
+                    focusRack?.confirmsAFChange(
+                        change, sessionID: sessionID, values: reportedFocusAFSettings)
+                } else {
+                    focusRack?.failsAFChange(
+                        change, message: localized("The camera did not confirm its AF setting."))
+                }
             }
             // A confirmed write supersedes any queued re-read of the same property.
             cameraAnnouncedPropertyChanges.cancel(pending.write.property)
@@ -10384,6 +10753,16 @@ final class NativeAppModel {
             guard cameraSession === session, connectionGeneration == sourceGeneration else {
                 return true
             }
+            if let change = pending.focusAFChange {
+                if case NativeCameraSessionError.commandAuthorityExpired = error {
+                    focusRack?.defersAFChange(change)
+                } else {
+                    focusRack?.failsAFChange(
+                        change,
+                        message: localized("Camera AF setup failed: \(error.localizedDescription)"))
+                    if !focusAFWriteSent { return true }
+                }
+            }
             if case NativeCameraSessionError.commandAuthorityExpired = error {
                 // Refused before the first send, not a camera lock. Keep any valid successor target.
                 let refused =
@@ -10391,7 +10770,7 @@ final class NativeAppModel {
                     + pendingCameraWrites.filter {
                         $0.admission.map { !$0.admits(session.commandOwner) } == true
                     }
-                pendingCameraWrites.removeAll {
+                dropPendingCameraWrites {
                     $0.admission.map { !$0.admits(session.commandOwner) } == true
                 }
                 for refusedWrite in refused {
@@ -10913,6 +11292,43 @@ final class NativeAppModel {
         let previous = reportedPropertySnapshot
         cameraPropertySnapshot = cameraPropertySnapshot.applying(property: property, data: data)
         reportedPropertySnapshot = reportedPropertySnapshot.applying(property: property, data: data)
+        if property == .liveViewSelector,
+            previous.captureSelector != reportedPropertySnapshot.captureSelector
+        {
+            fenceFocusAFHeader()
+            focusRack?.revokeAFWrite()
+            if reportedPropertySnapshot.captureSelector != .video {
+                focusRack?.observesAFSettings(reportedFocusAFSettings, movie: false)
+                focusRack?.closePanel()
+            }
+        }
+        if focusRack?.isActive == true,
+            previous.lensDiffers(from: reportedPropertySnapshot)
+                || previous.focalLength != reportedPropertySnapshot.focalLength
+        {
+            focusRackExternalFocusAction()
+        }
+        if [.movieFocusMode, .movieFocusMeteringMode, .movieAFSubjectDetection].contains(property) {
+            let changed: FocusAFProperty =
+                switch property {
+                case .movieFocusMode: .mode
+                case .movieFocusMeteringMode: .area
+                default: .subject
+                }
+            let previousValues = FocusAFSettingsValues(
+                mode: previous.focusMode, area: previous.focusArea, subject: previous.focusSubject)
+            let actual = reportedFocusAFSettings[changed]
+            let ownReadback =
+                focusRack?.afSettings.pending.map {
+                    $0.property == changed && ($0.value == actual || $0.expectedValue == actual)
+                } == true
+            if previousValues[changed] != actual, !ownReadback {
+                focusRackExternalFocusAction()
+                fenceFocusAFHeader()
+            }
+            focusRack?.observesAFSettings(
+                reportedFocusAFSettings, movie: reportedPropertySnapshot.captureSelector == .video)
+        }
         nikonGyro.receive(snapshot: reportedPropertySnapshot)
         if property == .movieFileType {
             stabilizationFileTypeReadback = reportedPropertySnapshot.fileType
@@ -11729,6 +12145,10 @@ final class NativeAppModel {
     /// follows the finger.
     func setFocusPoint(at point: CGPoint, feedSize: CGSize) {
         guard !interfaceLocked, !focusPointLocked else { return }
+        if let focusRack, !focusRack.allowsAutofocus {
+            showMonitorNotice(focusRack.autofocusDisabledReason)
+            return
+        }
         // A watcher without the control token cannot move focus — its tap is fully inert
         // (`applyFocusPoint` drops it), so the confirming haptic must not fire either (field
         // report: the buzz promised a move the relay never sent). With the token the tap
@@ -11775,6 +12195,7 @@ final class NativeAppModel {
         let coordinateHeight =
             liveViewFocus?.coordinateHeight ?? lastFocusCoordinateSpace?.height
             ?? Int((Double(coordinateWidth) * feedSize.height / feedSize.width).rounded())
+        focusRackExternalFocusAction()
         applyFocusPoint(
             cameraX: Int((Double(coordinateWidth) * normalizedX).rounded()),
             cameraY: Int((Double(coordinateHeight) * normalizedY).rounded()),
@@ -11826,7 +12247,12 @@ final class NativeAppModel {
     /// Release flags use live-view header state as well as picker values so demotion is not skipped
     /// when polls lag hardware. Tap-to-focus is unchanged (`applyFocusPoint` / `pendingFocusPoint`).
     func resetFocusPoint() {
-        guard !interfaceLocked, !focusPointLocked else { return }
+        guard !focusPullRunning, !interfaceLocked, !focusPointLocked else { return }
+        if let focusRack, !focusRack.allowsAutofocus {
+            showMonitorNotice(focusRack.autofocusDisabledReason)
+            return
+        }
+        focusRackExternalFocusAction()
         let coordinateWidth = liveViewFocus?.coordinateWidth ?? 1000
         let coordinateHeight =
             liveViewFocus?.coordinateHeight ?? Int((Double(coordinateWidth) * 9 / 16).rounded())
@@ -11910,7 +12336,9 @@ final class NativeAppModel {
             )
             return
         }
-        pendingFocusPoint = (UInt32(max(0, cameraX)), UInt32(max(0, cameraY)), admission)
+        pendingFocusPoint = (
+            UInt32(max(0, cameraX)), UInt32(max(0, cameraY)), admission
+        )
         // No optimistic box here on purpose. An app-drawn rectangle looks like the real AF box and
         // behaves like nothing — it cannot track, cannot show an eye, cannot go green — so it
         // implies the camera is doing work it isn't. The header pull reports the body's real boxes
@@ -12000,6 +12428,7 @@ final class NativeAppModel {
     /// on the camera itself flows straight into which tabs are live — the camera stays ground
     /// truth.
     func pickerModeDisabled(_ picker: CameraPicker, mode: Int) -> Bool {
+        if blocksFocusSetting(picker, mode: mode) { return true }
         if picker == .focus, mode >= 3 {
             // The body refuses AF speed and tracking writes during a take.
             return !NikonMovieAutofocus.isWritable(isRecording: isRecording)
@@ -12066,6 +12495,7 @@ final class NativeAppModel {
 
     /// Why Start Stack is unavailable now, or nil.
     var focusStackBlockedReason: String? {
+        if focusPanelOwnsLens { return localized("Stop the focus pull first.") }
         if isDemoSession { return nil }
         if cameraFocusShiftRunning { return localized("The camera's own focus shift is running.") }
         if cameraIntervalTimerRunning {
@@ -12239,7 +12669,8 @@ final class NativeAppModel {
 
     /// Starts (or resumes) the body's own run with its menu settings.
     func startCameraOpenCapture(_ sort: NikonOpenCaptureSort) {
-        guard !isFocusStackRunning, !isIntervalRunning, cameraOpenCaptureRunning == nil,
+        guard !focusPanelOwnsLens, !isFocusStackRunning, !isIntervalRunning,
+            cameraOpenCaptureRunning == nil,
             let session = cameraSession
         else { return }
         Task { @MainActor [weak self] in
@@ -12358,6 +12789,7 @@ final class NativeAppModel {
 
     /// Why Start is unavailable now, or nil.
     var intervalBlockedReason: String? {
+        if focusPanelOwnsLens { return localized("Stop the focus pull first.") }
         if isDemoSession { return nil }
         if isFocusStackRunning { return localized("A focus stack is running.") }
         if let sort = cameraOpenCaptureRunning { return localized("\(sort.title) is running.") }
@@ -12962,11 +13394,15 @@ final class NativeAppModel {
         didSet { PreferencesStore.saveTouchFocusStyle(touchFocusStyle) }
     }
 
-    /// Focus pull between AF points (#437): the switch, the operator's marks and PULL or SEQ.
+    /// The switch persists. TIMED is an explicit choice for this camera session only.
     var focusPullEnabled: Bool = PreferencesStore.loadFocusPullEnabled() {
         didSet {
             PreferencesStore.saveFocusPullEnabled(focusPullEnabled)
-            if !focusPullEnabled {
+            if focusPullEnabled {
+                cancelManualFocusDrive()
+                stopPowerZoom()
+            } else {
+                focusRack?.closePanel()
                 focusPullAddingPoints = false
                 focusPullExpanded = false
                 stopFocusPull()
@@ -13028,7 +13464,10 @@ final class NativeAppModel {
     }
 
     var showsMFDriveScrub: Bool {
-        guard mfDriveScrubEnabled, mfDriveEligibility != .unavailable else { return false }
+        guard focusRack?.isActive != true, mfDriveScrubEnabled, mfDriveEligibility != .unavailable
+        else {
+            return false
+        }
         return isConnected && !isDemoSession && activePanel == nil
     }
 
@@ -13086,6 +13525,8 @@ final class NativeAppModel {
     private(set) var powerZoomHeld: NikonPowerZoomDirection?
     /// The last start or stop, so a quick press and release reach the camera in order.
     @ObservationIgnored private var powerZoomTask: Task<Void, Never>?
+    /// A release still owns the lens through its focal read, even if another press is queued.
+    private var pendingPowerZoomCommands = 0
 
     /// Whether the W / T rocker belongs on the monitor: a camera session with a power zoom lens,
     /// never the demo or a relay watcher, who see the picture but do not drive the lens.
@@ -13116,19 +13557,25 @@ final class NativeAppModel {
 
     /// Starts the power zoom while W or T is held. A second press the other way re-drives.
     func startPowerZoom(_ direction: NikonPowerZoomDirection) {
-        guard showsPowerZoom, let session = cameraSession, powerZoomHeld != direction else {
+        guard !focusPanelOwnsLens, showsPowerZoom, let session = cameraSession,
+            powerZoomHeld != direction
+        else {
             return
         }
         powerZoomHeld = direction
+        pendingPowerZoomCommands += 1
         let speed = powerZoomSpeed
         let previous = powerZoomTask
         powerZoomTask = Task { [weak self] in
             await previous?.value
+            defer { self?.pendingPowerZoomCommands -= 1 }
+            guard self?.cameraSession === session else { return }
             do {
                 try await session.powerZoom(direction, speed: speed)
             } catch {
                 guard let self, self.cameraSession === session else { return }
-                if self.powerZoomHeld == direction { self.powerZoomHeld = nil }
+                // A failed start must not release a later press in the same direction.
+                if self.pendingPowerZoomCommands == 1 { self.powerZoomHeld = nil }
                 self.showMonitorNotice("The camera did not start the power zoom.")
             }
         }
@@ -13140,10 +13587,12 @@ final class NativeAppModel {
         guard powerZoomHeld != nil else { return }
         powerZoomHeld = nil
         guard let session = cameraSession else { return }
+        pendingPowerZoomCommands += 1
         let speed = powerZoomSpeed
         let previous = powerZoomTask
         powerZoomTask = Task { [weak self] in
             await previous?.value
+            defer { self?.pendingPowerZoomCommands -= 1 }
             try? await session.powerZoom(nil, speed: speed)
             guard let data = try? await session.readCameraProperty(.focalLength),
                 let self, self.cameraSession === session
@@ -13187,7 +13636,12 @@ final class NativeAppModel {
     /// and the strip is never hidden. [verify-on-HW: per-lens pulse feel + which codes a given
     /// lens answers]
     func driveManualFocus(pulses: Int) {
-        guard pulses != 0, !isDemoSession, cameraSession != nil else { return }
+        guard !focusPanelOwnsLens,
+            pulses != 0, !isDemoSession, cameraSession != nil
+        else {
+            return
+        }
+        focusRackExternalFocusAction()
         mfDrivePendingPulses += pulses
         // Focus is now operator-set; the next release preserves it (no AF) until a tap-to-AF.
         focusManuallyDialed = true
@@ -13215,10 +13669,12 @@ final class NativeAppModel {
             {
                 let pending = self.mfDrivePendingPulses
                 self.mfDrivePendingPulses = 0
+                self.focusRackFocusCommandsInFlight += 1
                 let outcome = await session.mfDrive(
                     towardNear: pending < 0,
                     pulses: UInt32(min(abs(pending), 32767))
                 )
+                self.focusRackFocusCommandsInFlight -= 1
                 switch outcome {
                 case .complete, .stepTooSmall:
                     // Position already advanced optimistically on the drag (above).
@@ -14757,6 +15213,11 @@ final class NativeAppModel {
     /// tabs and the AUDIO tabs route to their own settings, everything else to the shared camera
     /// write.
     func applyPicker(_ picker: CameraPicker, mode: Int, value: String) {
+        guard !blocksFocusSetting(picker, mode: mode) else {
+            showMonitorNotice(
+                localized("Finish the focus move or reset marks before changing focus."))
+            return
+        }
         if picker == .timecode {
             guard Self.timecodeControls.indices.contains(mode) else { return }
             applyTimecode(Self.timecodeControls[mode], value: value)
@@ -14862,11 +15323,19 @@ final class NativeAppModel {
     /// Queues a movie-AF control write (focus mode / AF-area / subject detection). No-op in the
     /// demo (the optimistic local update stands).
     private func applyFocusControl(_ control: PTPCameraControl, value: String) {
+        let property: FocusAFProperty =
+            switch control {
+            case .focusArea: .area
+            case .focusSubject: .subject
+            default: .mode
+            }
+        focusRack?.manualAFChange(property)
         guard !isDemoSession else { return }
         guard let write = PTPCameraPropertyWrite.request(control: control, label: value) else {
             connectionMessage = "FOCUS value \(value) could not be encoded."
             return
         }
+        focusRackExternalFocusAction()
         if control == .focusMode {
             cameraPropertySnapshot = cameraPropertySnapshot.applying(
                 property: write.property, data: write.data)
@@ -16118,7 +16587,7 @@ final class NativeAppModel {
     private func applyPickerValue(
         _ value: String, for picker: CameraPicker, admission: NikonCommandAdmission?
     ) {
-        guard admitsCameraCommand(admission) else { return }
+        guard admitsCameraCommand(admission), !blocksFocusSetting(picker) else { return }
         if videoSource == .relay {
             guard relayHoldsControl else { return }
             relayClient?.send(
@@ -16167,7 +16636,7 @@ final class NativeAppModel {
     private func queuePickerWrites(
         _ value: String, for picker: CameraPicker, admission: NikonCommandAdmission?
     ) -> Int {
-        guard admitsCameraCommand(admission) else { return 0 }
+        guard admitsCameraCommand(admission), !blocksFocusSetting(picker) else { return 0 }
         guard let cameraControl = picker.cameraControl else {
             connectionMessage =
                 "\(picker.title) is not wired to a verified Nikon property write yet."
@@ -16283,6 +16752,15 @@ extension NativeAppModel {
             if active { self?.enterForeground() } else { self?.enterBackground() }
         }
         shell.control.onNote = { [weak self] in self?.showMonitorNotice($0) }
+        shell.control.onSettingQueued = { [weak self] key in
+            if key == .focusMode {
+                self?.focusRack?.manualAFChange(.mode)
+                self?.focusRackExternalFocusAction()
+            }
+        }
+        shell.control.onRecordingStopRequested = { [weak self] in
+            self?.focusRack?.recordingWillStop()
+        }
         let fallback = shell.control.noteFor
         shell.control.noteFor = { [weak self] stage, label in
             Self.recordNote(
@@ -16347,10 +16825,12 @@ extension NativeAppModel {
             runtime.onReadback = { [weak self, weak runtime] write, readback in
                 guard let self, monitorRuntime === runtime else { return }
                 if let readback { applyCameraRead(write.property, readback) }
+                if write.property == .movieFocusMode { fenceFocusAFHeader() }
                 publishCameraDisplayState()
             }
             runtime.onRecordQueued = { [weak self, weak runtime] start in
                 guard let self, monitorRuntime === runtime else { return }
+                focusRack?.revokeAFWrite()
                 isRecording = start
                 pendingRecordToggle = true
                 recordEventSinceCommand = false
@@ -18243,6 +18723,12 @@ extension NativeAppModel {
         if isDemoSession || cameraSession == nil {
             return localized("Focus pull needs a connected camera.")
         }
+        if let state = focusRack?.state, state.reconnectRequired {
+            return state.recoveryInstruction ?? localized("Reconnect camera, then reset marks.")
+        }
+        if !focusRackExternalFocusIdle || focusPanelOwnsLens {
+            return focusRack?.afSettingsStatus ?? localized("Waiting for camera focus to settle.")
+        }
         if case .unavailable(let reason) = focusPullRoute { return reason }
         return nil
     }
@@ -18263,8 +18749,10 @@ extension NativeAppModel {
                 active: index == active, missed: focusPullMissed.contains(index))
         }
         return MonitorFocusPullPanelState(
-            modes: NikonFocusPullMode.allCases.map(\.label),
-            mode: NikonFocusPullMode.allCases.firstIndex(of: focusPullMode) ?? 1,
+            modes: NikonFocusPullMode.allCases.map(\.label) + [localized("TIMED")],
+            mode: focusRack?.isActive == true
+                ? NikonFocusPullMode.allCases.count
+                : NikonFocusPullMode.allCases.firstIndex(of: focusPullMode) ?? 1,
             marks: marks, holds: NikonFocusPullPlan.holdOptions.map(NikonFocusPullPlan.holdLabel),
             newHold: NikonFocusPullPlan.holdLabel(focusPullPlan.newHold),
             addingPoints: focusPullAddingPoints, running: focusPullRunning,
@@ -18277,8 +18765,17 @@ extension NativeAppModel {
     var focusPullActions: MonitorFocusPullPanelActions {
         MonitorFocusPullPanelActions(
             selectMode: { [weak self] index in
-                guard let self, NikonFocusPullMode.allCases.indices.contains(index) else { return }
-                self.focusPullMode = NikonFocusPullMode.allCases[index]
+                guard let self, !self.interfaceLocked, self.focusPullEnabled, !self.focusPullRunning
+                else { return }
+                if index == NikonFocusPullMode.allCases.count {
+                    self.openFocusRack()
+                } else if NikonFocusPullMode.allCases.indices.contains(index) {
+                    if let rack = self.focusRack, rack.isActive {
+                        guard rack.canChangeMode else { return }
+                        rack.closePanel()
+                    }
+                    self.focusPullMode = NikonFocusPullMode.allCases[index]
+                }
             },
             setAddingPoints: { [weak self] in self?.focusPullAddingPoints = $0 },
             setHold: { [weak self] id, label in
@@ -18294,18 +18791,61 @@ extension NativeAppModel {
             run: { [weak self] in self?.startFocusPull() },
             next: { [weak self] in self?.focusPullNext() },
             stop: { [weak self] in self?.stopFocusPull() },
-            expand: { [weak self] in self?.focusPullExpanded = $0 })
+            expand: { [weak self] expanded in
+                guard let self, !self.interfaceLocked else { return }
+                if expanded && self.displayMode == .clean { self.setDisplayMode(.live) }
+                self.focusPullExpanded = expanded
+            })
     }
 
-    /// The Focus Panel on the shared live surface, while the operator has focus pull on.
+    func setFocusPullFromPicker(_ enabled: Bool) {
+        focusPullEnabled = enabled
+        if enabled { dismissActivePanel() }
+    }
+
+    /// The picker and idle panel share the same space. Always keep an active transport reachable.
     var focusPullAccessory: MonitorOperatorFocusAccessoryViews? {
         guard focusPullEnabled else { return nil }
+        let rack = focusRack.flatMap { $0.isActive ? $0 : nil }
+        let active = focusPullRunning || rack?.running == true
+        if !active, activePanel == .picker(.focus) || activePanel == .picker(.stillFocus) {
+            return nil
+        }
         let state = focusPullPanelState
         let actions = focusPullActions
-        return MonitorOperatorFocusAccessoryViews(
-            isExpanded: focusPullExpanded, active: focusPullRunning,
-            expanded: { _ in AnyView(MonitorFocusPullSetup(state: state, actions: actions)) },
-            compact: AnyView(MonitorFocusPullTransport(state: state, actions: actions)),
+        let locked = interfaceLocked
+        let compact: AnyView
+        let expanded: AnyView
+        if let rack {
+            compact = AnyView(
+                FocusRackView(
+                    rack: rack, panel: state, actions: actions, compact: true, locked: locked))
+            expanded = AnyView(
+                FocusRackView(
+                    rack: rack, panel: state, actions: actions, compact: false, locked: locked))
+        } else {
+            compact = AnyView(MonitorFocusPullTransport(state: state, actions: actions))
+            expanded = AnyView(MonitorFocusPullSetup(state: state, actions: actions))
+        }
+        return .init(
+            isExpanded: focusPullExpanded, active: active,
+            expanded: { _ in expanded },
+            compact: AnyView(
+                compact.sheet(
+                    isPresented: Binding(
+                        get: { [weak self] in
+                            guard let self else { return false }
+                            // Only compact layouts mount this view when Edit asks for more room.
+                            return self.focusPullExpanded && self.displayMode == .live
+                                && !self.interfaceLocked
+                                && self.chromeEditorMode == nil && !self.focusPullRunning
+                                && rack?.running != true
+                        },
+                        set: { [weak self] in self?.focusPullExpanded = $0 }
+                    )
+                ) {
+                    expanded.frame(maxWidth: 340).padding()
+                }),
             storePosition: { [weak self] center, slot in
                 if slot == .portrait {
                     self?.focusPullPanelPortraitCenter = center
@@ -18347,7 +18887,7 @@ extension NativeAppModel {
 
     /// A dragged mark's drop point on the presented picture of `size`, mapped back to the camera.
     func moveFocusPullMark(_ id: Int, to point: CGPoint, in size: CGSize) {
-        guard !focusPullRunning,
+        guard !focusPullRunning, !interfaceLocked, focusRack?.isActive != true,
             let unit = focusPullUnitPoint(point, in: size)
         else { return }
         focusPullPlan.move(id, x: unit.x, y: unit.y)
@@ -18373,7 +18913,7 @@ extension NativeAppModel {
     }
 
     func startFocusPull() {
-        guard focusPullRun == nil, focusPullUnavailable == nil,
+        guard focusPullEnabled, !interfaceLocked, focusPullRun == nil, focusPullUnavailable == nil,
             let run = NikonFocusPullRun(
                 plan: focusPullPlan, route: focusPullRoute, mode: focusPullMode)
         else { return }
@@ -18386,6 +18926,7 @@ extension NativeAppModel {
     }
 
     func focusPullNext() {
+        guard !interfaceLocked else { return }
         focusPullRun?.handle(.nextMark, now: ProcessInfo.processInfo.systemUptime)
         publishFocusPull()
     }
@@ -18412,10 +18953,11 @@ extension NativeAppModel {
 
     /// One step of a running pull at the control safe point. True when it used the safe point.
     func serviceFocusPull(session: NativeCameraSession) async -> Bool {
-        guard var run = focusPullRun else { return false }
+        guard cameraSession === session, var run = focusPullRun else { return false }
         if focusPullAFPolls > 0 {
             focusPullAFPolls -= 1
             let readiness = try? await session.pollStillReleaseReadiness()
+            guard cameraSession === session else { return true }
             switch readiness {
             case .inProgress? where focusPullAFPolls > 0:
                 return true
@@ -18453,8 +18995,9 @@ extension NativeAppModel {
                 publishFocusPull()
                 return true
             }
-            await performFocusPullCommand {
+            await performFocusPullCommand(session: session) {
                 try await session.writeCameraProperty(write)
+                guard self.cameraSession === session else { return }
                 // The restore check reads the focus mode back; do not wait a poll for it.
                 self.cameraPropertySnapshot = self.cameraPropertySnapshot.applying(
                     property: write.property, data: write.data)
@@ -18473,11 +19016,12 @@ extension NativeAppModel {
             }
             let cameraX = UInt32(max(0, min(Double(space.0), (x * Double(space.0)).rounded())))
             let cameraY = UInt32(max(0, min(Double(space.1), (y * Double(space.1)).rounded())))
-            await performFocusPullCommand {
+            await performFocusPullCommand(session: session) {
                 self.focusManuallyDialed = false
                 try await session.changeAfArea(x: cameraX, y: cameraY)
-                if drive {
+                if drive, self.cameraSession === session {
                     try await session.afDrive()
+                    guard self.cameraSession === session else { return }
                     // The AF answer arrives over the next safe points, one DeviceReady poll each,
                     // so the feed never stalls behind a drive.
                     self.focusPullAFPolls = 8
@@ -18488,13 +19032,17 @@ extension NativeAppModel {
     }
 
     /// Runs one pull command and reports its answer; a driven mark reports later from DeviceReady.
-    private func performFocusPullCommand(_ command: () async throws -> Void) async {
+    private func performFocusPullCommand(
+        session: NativeCameraSession, _ command: () async throws -> Void
+    ) async {
         do {
             try await command()
+            guard cameraSession === session else { return }
             if focusPullAFPolls == 0 {
                 focusPullRun?.handle(.commandSucceeded, now: ProcessInfo.processInfo.systemUptime)
             }
         } catch {
+            guard cameraSession === session else { return }
             let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             focusPullRun?.handle(.commandFailed(reason), now: ProcessInfo.processInfo.systemUptime)
         }

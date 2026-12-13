@@ -1375,7 +1375,7 @@ struct OperatorSettingsPanel: View {
                 hdr: .init(
                     value: Binding(get: { model.hdrDisplay }, set: { model.hdrDisplay = $0 }),
                     help: MonitorSettingsCopy.hdrPanel(cameraMode: "N-Log or HLG tone mode")),
-                sections: model.controlCapabilities.displaySections),
+                sections: model.controlCapabilities.displaySections, focusAccessory: true),
             cache: .init(
                 source: model.captureOperatorMediaCacheSource(),
                 clearHelp:

@@ -130,6 +130,17 @@ continues; Android cannot report a miss yet. Movie AF speed (above) sets how
 fast a continuous pull racks. Not yet tested on camera hardware
 ([OpenCine #437](https://github.com/erik-sutton95/OpenCine/issues/437)).
 
+## Timed Rack between lens positions
+
+In movie mode with recording stopped, enable **Focus pull**, tap **Edit** and choose
+**TIMED**. Check the first subject and tap **A**. Move with **Near** or **Far** and the
+step buttons, then save **B**. Tap a saved slot to go there or hold to replace it.
+
+Use **RAMP** to set duration and start delay. Rehearse before recording and check both
+subjects for sharpness. A slow lens can take longer than the target. During a move the
+interface lock keeps **Pause** and **Stop** available. Unlock to resume. Leaving TIMED
+clears its lens marks.
+
 ## Tracking release
 
 A focus reset that must recenter while subject tracking is engaged runs a

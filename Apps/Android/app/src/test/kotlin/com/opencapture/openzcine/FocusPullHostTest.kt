@@ -45,6 +45,28 @@ class FocusPullHostTest {
     }
 
     @Test
+    fun `Timed is explicit and leaves the six AF marks independent of the lens ledger`() {
+        val host = FocusPullHost()
+        host.addingPoints = true
+        repeat(6) { host.add(it / 10.0, 0.5) }
+        val original = host.points
+        val setup = host.panelState(null)
+        assertEquals(listOf("PULL", "SEQ", "TIMED"), setup.modes)
+        assertEquals("SEQ", setup.modes[setup.mode])
+        val requests = mutableListOf<Boolean>()
+        val actions = host.actions(switchTimed = { requests.add(it) }) {}
+        actions.selectMode(2)
+        assertTrue(host.timed)
+        assertFalse(host.addingPoints)
+        assertFalse(host.panelState(null).canRun)
+        actions.selectMode(0)
+        assertFalse(host.timed)
+        assertEquals(NikonFocusPullMode.PULL, host.mode)
+        assertEquals(listOf(true, false), requests)
+        assertEquals(original, host.points)
+    }
+
+    @Test
     fun `a mark draws where the AF box would and a drag maps back through mirroring`() {
         val frame = FocusPullFeedFrame(left = 10f, top = 0f, width = 400f, height = 225f)
         assertEquals(110f to 112.5f, frame.screen(0.25, 0.5))
@@ -85,6 +107,8 @@ class FocusPullHostTest {
             failure = it
         })
         assertTrue(host.running)
+        host.actions(switchTimed = { error("The active pull owns the lens") }) {}.selectMode(2)
+        assertFalse(host.timed)
         assertFalse(host.addingPoints)
         host.add(0.1, 0.1)
         assertEquals(2, host.points.size)

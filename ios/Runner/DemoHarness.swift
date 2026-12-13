@@ -19,6 +19,9 @@ import os
 /// `applyLaunchEnvironment(to:)` for launch-time staging) and call it from the feature — no
 /// `ProcessInfo` reads and no raw `ZC_` strings at call sites.
 enum DemoHarness {
+    /// SIMULATED product layouts, never connected to a camera driver.
+    static let focusRackFixture = value("ZC_DEMO_FOCUS_RACK")
+
     // MARK: Hook registry — every env toggle, one place.
 
     /// `ZC_DEMO_OPEN_MEDIA` opens the Media browser on launch; the value `play` also starts the
@@ -143,6 +146,53 @@ enum DemoHarness {
     #if !DEBUG
         /// Release stub — the launch harness does not exist outside Debug builds.
         @MainActor static func applyLaunchEnvironment(to model: NativeAppModel) async {}
+    #endif
+
+    #if DEBUG
+        /// Driver-free panel layouts for the SIMULATED UI tests only.
+        @MainActor static var focusRackFixtureState: FocusRackState? {
+            guard let fixture = focusRackFixture,
+                ["ready", "guidedUnprepared", "moving", "paused"].contains(fixture)
+            else { return nil }
+            let active = fixture == "moving" || fixture == "paused"
+            let preparing = fixture == "guidedUnprepared"
+            var state = FocusRackState.initial
+            state.message = ""
+            state.program = .init(
+                marks: [
+                    .init(id: "A", stepPosition: 0),
+                    .init(id: "B", stepPosition: preparing ? 100 : 20),
+                ],
+                transitions: [state.transition])
+            state.captures = [
+                .init(markID: "A", revision: 1, sessionID: "SIMULATED", frameSequence: 1),
+                .init(markID: "B", revision: 2, sessionID: "SIMULATED", frameSequence: 2),
+            ]
+            state.referenceValid = true
+            state.stepPosition = active ? 8 : 0
+            state.phase = active ? (fixture == "paused" ? .paused : .moving) : .ready
+            state.busy = active
+            state.capabilities.canCaptureA = !active
+            state.capabilities.canCaptureB = !active
+            state.capabilities.canGoToB = !active
+            state.capabilities.canNudge = !active
+            state.capabilities.canEditTiming = !active
+            state.capabilities.canReset = !active
+            state.capabilities.canPause = fixture == "moving"
+            state.capabilities.canResume = fixture == "paused"
+            state.capabilities.canStop = active
+            if preparing {
+                state.preparationRecommended = true
+                state.estimatedDuration = 13.88
+                state.timingWarning = "3 s target · ~13.88 s estimated. Timing is advisory."
+                state.timingWarningIsEstimate = true
+                state.calibration = .init(
+                    kind: "calibrate", title: "Prepare lens", enabled: true,
+                    detail: "One pass A to B · recording stopped")
+            }
+            state.updateTimedActions(recording: false, ready: true)
+            return state
+        }
     #endif
 
     #if DEBUG
@@ -370,6 +420,10 @@ enum DemoHarness {
             #endif
             if env["ZC_DEMO_AUTOSTART"] == "1" {
                 model.startDemoSession()
+                if focusRackFixture != nil {
+                    model.focusPullEnabled = true
+                    model.openFocusRack()
+                }
                 if env["ZC_DEMO_GRAPHICAL_REVIEW"] == "1" {
                     model.seedGraphicalReviewTimecode()
                 }

@@ -92,6 +92,9 @@ internal class PowerZoomController(private val session: CameraSession) {
 
     private var tail: Job? = null
 
+    /** A released rocker still owns the lens until its queued stop completes. */
+    val isBusy: Boolean get() = _held.value != null || tail?.isActive == true
+
     fun setSpeed(speed: Int) {
         _speed.value = NikonPowerZoom.clampedSpeed(speed)
     }

@@ -290,7 +290,8 @@ internal fun OperatorSettingsScreen(
     // One layout per DISP mode over the shared owner; Edit view opens on the live monitor and Done
     // returns here, to Display.
     val display = MonitorOperatorDisplaySource(operatorSession, cameraControls.displaySections,
-        if (editsLiveView) ({ mode -> retainedAccount.retire(); operatorSession.beginEditing(mode) }) else null)
+        if (editsLiveView) ({ mode -> retainedAccount.retire(); operatorSession.beginEditing(mode) }) else null,
+        focusAccessory = true)
     val unavailable = stringResource(R.string.settings_image_processing_unavailable)
     val assistSections = listOf(MonitorAssistTool.FALSE, MonitorAssistTool.ZEBRA, MonitorAssistTool.WAVE,
         MonitorAssistTool.PARADE, MonitorAssistTool.HISTO, MonitorAssistTool.VECTOR, MonitorAssistTool.PEAK,

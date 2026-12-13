@@ -72,13 +72,12 @@ struct NikonLadderFooter: View {
                     get: { model.mfDriveScrubEnabled }, set: { model.mfDriveScrubEnabled = $0 })
             )
             MonitorCaptureToggle(
-                "Focus pull",
-                help:
-                    localized(
-                        "Pulls focus between up to six AF points you place on the picture. Replaces the "
-                    )
-                    + "focus dial while on.",
-                isOn: Binding(get: { model.focusPullEnabled }, set: { model.focusPullEnabled = $0 })
+                localized("Focus pull"),
+                help: localized(
+                    "Pull focus between AF points or time a move between two lens positions. Replaces the focus dial while on."
+                ),
+                isOn: Binding(
+                    get: { model.focusPullEnabled }, set: { model.setFocusPullFromPicker($0) })
             )
             .accessibilityIdentifier("focusPull.enabled")
         }

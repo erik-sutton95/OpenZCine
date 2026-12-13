@@ -188,7 +188,9 @@ struct FocusPullMarksOverlay: View {
     let size: CGSize
 
     var body: some View {
-        if model.focusPullEnabled, !model.focusPullPlan.points.isEmpty {
+        if model.focusPullEnabled, model.focusRack?.isActive != true,
+            !model.focusPullPlan.points.isEmpty
+        {
             let state = model.focusPullPanelState
             MonitorFocusPullMarks(
                 marks: model.focusPullPlan.points.enumerated().map { index, point in
@@ -197,7 +199,7 @@ struct FocusPullMarksOverlay: View {
                         point: model.focusPullScreenPoint(point, in: size),
                         active: state.marks[index].active, missed: state.marks[index].missed)
                 },
-                draggable: !model.focusPullRunning,
+                draggable: !model.focusPullRunning && !model.interfaceLocked,
                 onMove: { id, point in model.moveFocusPullMark(id, to: point, in: size) }
             )
             .frame(width: size.width, height: size.height)

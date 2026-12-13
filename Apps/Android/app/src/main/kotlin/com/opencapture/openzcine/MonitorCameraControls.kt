@@ -1259,7 +1259,10 @@ internal fun MonitorControlPickerPanel(
                 MfScrubToggleRow(enabled = mfScrubEnabled, onToggle = onToggleMfScrub)
             }
             if (picker.kind == MonitorPickerKind.FOCUS && onToggleFocusPull != null) {
-                FocusPullToggleRow(enabled = focusPullEnabled, onToggle = onToggleFocusPull)
+                FocusPullToggleRow(enabled = focusPullEnabled) {
+                    onToggleFocusPull()
+                    if (!focusPullEnabled) onDismiss()
+                }
             }
             if (picker.kind == MonitorPickerKind.CODEC && codecColor?.showsColor == true) {
                 CaptureCodecColorSectionView(CaptureCodecColorSection.COLOR) {
@@ -1340,16 +1343,12 @@ internal fun touchFocusStyleHelp(style: TouchFocusStyle): String =
 private fun FocusPullToggleRow(enabled: Boolean, onToggle: () -> Unit) {
     PrefToggle(
         title = stringResource(R.string.ui_focus_pull),
-        help = FOCUS_PULL_TOGGLE_HELP,
+        help = stringResource(R.string.focus_pull_help),
         checked = enabled,
         enabled = true,
         onCheckedChange = { onToggle() },
     )
 }
-
-/** Same words as the iOS focus footer. */
-internal const val FOCUS_PULL_TOGGLE_HELP: String =
-    "Pulls focus between up to six AF points you place on the picture. Replaces the focus dial while on."
 
 /** The shared capture toggle, matching the iOS focus footer; the host owns focus-dial visibility. */
 @Composable

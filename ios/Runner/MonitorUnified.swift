@@ -671,12 +671,12 @@ struct NikonMonitorShell: View {
                 },
                 capture: { model.captureLiveReference() }),
             resetFocus: model.chromeSectionMounts(.focusBox) && model.isFocusResetAvailable
+                && !model.focusPullRunning && model.focusRack?.allowsAutofocus != false
                 ? (model.resetFocusPoint as () -> Void) : nil,
             // Framing marks ride the picture in the camera's own orientation (FeedAlignedAssists).
             feedMarks: AnyView(EmptyView()),
             waiting: model.videoSource == .relay && model.relayFailureReason != nil
                 ? AnyView(RelayJoinRecovery()) : nil,
-            // The Focus Panel's focus pull, while the operator has it on (it takes the dial's place).
             focusAccessory: model.focusPullAccessory)
     }
     private var connectionControl: AnyView? {

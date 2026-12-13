@@ -150,6 +150,11 @@ Feature work tracked as its own tasks on the Kaneo board, outside the Phase 0–
   stay in Gyroflow.
   See [the workflow and hardware validation requirements](gyro-logging.md).
 
+- **Programmable A/B focus racks** (in review, discussion #11). TIMED joins PULL and SEQ
+  in the existing Focus Panel on iOS and Android. Two relative lens marks, duration, optional
+  start delay, Pause, Resume and timing templates use one shared controller. A preparation
+  pass can measure the lens with recording stopped. Recorded qualification is still open.
+  See [the workflow](focus-racks.md) and [qualification plan](investigations/focus-rack-qualification.md).
 - **Monitoring & focus assists** (in progress) — focus peaking, vectorscope + waveform scopes,
   false color, 3D monitor LUT display, live audio meters.
 - **Android live focus and virtual-horizon parity** (OPE-58, in review) — carry camera-origin

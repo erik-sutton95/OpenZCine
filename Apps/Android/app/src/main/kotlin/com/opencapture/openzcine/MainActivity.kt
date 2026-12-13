@@ -585,11 +585,13 @@ class MainActivity : ComponentActivity() {
                     }
                 // The one note sink: refusals and interruptions show on the monitor (Pocket's placement).
                 val monitorNote = remember { mutableStateOf<String?>(null) }
+                val rackHooks = remember(camerasModel, connectionScope) { FocusRackHooks() }
                 val shell = remember(camerasModel, connectionScope) {
                     ShellModel(camerasModel, MonitorControlModel(connectionScope)).also {
                         val present = camerasModel.onConnected
                         camerasModel.onConnected = { camera -> present(shellSessions.cameraForMonitor(camera)) }
                         it.control.onNote = { note -> monitorNote.value = note }
+                        rackHooks.bind(it.control)
                         if (pairingScript != null) it.beginPairing()
                         if (debugInitialSettingsTab != null) it.open(ShellModel.Cover.SETTINGS)
                     }
@@ -988,6 +990,7 @@ class MainActivity : ComponentActivity() {
                     val monitorOperatorSession = remember(monitorAssist) {
                         monitorAssist?.let {
                             MonitorOperatorSessionModel(shell, it.shared, operatorSettings.displayPreferences, connectionScope)
+                                .also { model -> rackHooks.bind(model) }
                         }
                     }
                     LaunchedEffect(monitorOperatorSession, shellState.monitor?.id) {
@@ -1204,6 +1207,7 @@ class MainActivity : ComponentActivity() {
                                 reference = referenceStore,
                                 commonSession = shellSessions.acquire(active),
                                 commonControl = shell.control,
+                                rackHooks = rackHooks,
                                 operatorSession = operatorSession,
                                 frameSource = demo?.second ?: uvcSource,
                                 assists = assist,
@@ -1240,7 +1244,7 @@ class MainActivity : ComponentActivity() {
                                 linkHealth = monitorLinkHealth,
                                 incidentProducer = incidentProducer,
                                 activeTransportIsUsb =
-                                    activeSavedCamera?.transport == SavedCameraTransport.USB_C,
+                                    activeSavedCamera?.transport?.let { it == SavedCameraTransport.USB_C },
                                 isDemoSession = pairingScript != null || demo?.second != null,
                                 onOpenSettings = {
                                     mediaRemoteShutter.disarm()
