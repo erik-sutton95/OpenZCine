@@ -67,6 +67,7 @@ internal class AppRoot(
     val pairingScript: PairingScript?,
     private val diagnostics: AndroidAppDiagnostics,
     galleryFailure: MediaGalleryFailureInjection,
+    val teleprompter: com.opencapture.opencine.appkit.MonitorTeleprompterModel,
 ) : AutoCloseable {
     private val app = context.applicationContext
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

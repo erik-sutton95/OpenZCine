@@ -88,11 +88,14 @@ extension MonitorAssistState where Looks == NikonMonitorLooks {
     /// The app's assist state. A first launch on the shared state seeds it from the Nikon blobs;
     /// a fresh install takes the shared defaults (Nikon's zebra and compensation) with only the
     /// LUT preview on (S02-001, as on Android).
-    static func restore(storage: UserDefaults = .standard) -> NikonAssistState {
+    static func restore(
+        storage: UserDefaults = .standard, teleprompter: MonitorTeleprompterModel? = nil
+    ) -> NikonAssistState {
         let firstRun = storage.data(forKey: nikonKeys.assist) == nil
         let state = NikonAssistState(
             looks: NikonMonitorLooks(), storage: storage, keys: nikonKeys,
-            cleanPinCases: MonitorAssistTool.nikonCleanPinCases, defaults: .nikon)
+            cleanPinCases: MonitorAssistTool.nikonCleanPinCases, defaults: .nikon,
+            teleprompter: teleprompter)
         if firstRun { state.migrateNikonAssists(from: storage) }
         return state
     }
@@ -227,9 +230,7 @@ extension MonitorAssistState where Looks == NikonMonitorLooks {
             if isOn(tool) != live.contains(tool) { toggle(tool) }
         }
         if let pins = tools("cleanViewPinnedTools") {
-            let kept = MonitorAssistTool.nikonCleanPinCases.filter { pins.contains($0) }
-            cleanViewPinnedTools = Set(kept)
-            storage.set(kept.map(\.rawValue), forKey: Self.nikonKeys.cleanPins)
+            restoreCleanViewPins(pins)
         }
         if let playback = tools("playbackVisibleAssistTools") {
             playbackVisibleTools = playback.filter { $0 != .evMeter }

@@ -7,6 +7,8 @@ import com.opencapture.opencine.media.MonitorLUTCube
 import com.opencapture.opencine.media.MonitorPeakingColor
 import com.opencapture.opencine.media.MonitorZebraPaint
 import com.opencapture.opencine.appkit.MonitorDisplayMode
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -14,6 +16,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FeedEffectsTest {
+    @get:Rule val folder = TemporaryFolder()
+
     @Test
     fun `no extras means the identity feed`() {
         val effects = FeedEffects.parse(null, null, null)
@@ -122,7 +126,7 @@ class FeedEffectsTest {
     @Test
     fun `photography keeps its own aids and drops only the cinema-only ones`() {
         // One gate for every render path, so the tool table is the single source of truth.
-        val state = MonitorAssistState(pinnedNames = emptySet())
+        val state = folder.nikonAssistStateWithTeleprompter()
         state.syncVisible(MonitorAssistTool.entries.toSet())
         for (tool in MonitorAssistTool.entries) {
             state.pinned = emptySet()

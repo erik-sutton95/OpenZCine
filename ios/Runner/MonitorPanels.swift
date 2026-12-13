@@ -1324,11 +1324,7 @@ struct OperatorSettingsPanel: View {
                 ? "\(model.cameraState.cameraName) · \(transportLabel)" : model.linkHealthDetail,
             isLive: isConnected,
             sharingSubtitle: localized("Broadcast this feed and manage its watchers."),
-            close: {
-                model.settingsAccount.retire()
-                model.settingsSupport.retire()
-                model.dismissMediaLibrary()
-            },
+            close: model.closeOperatorSettings,
             disconnect: {
                 model.settingsAccount.retire()
                 model.settingsSupport.retire()

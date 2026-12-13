@@ -15,14 +15,14 @@ import com.opencapture.opencine.nikon.SwiftCoreCameraSession
 internal suspend fun executeNikonVoiceCommand(
     command: VoiceCommand, native: SwiftCoreCameraSession, source: NikonOpenCineSession,
     control: MonitorControlModel, presets: CameraSettingsPresetsModel, armedTarget: VoiceControlTarget,
-    isCurrent: () -> Boolean,
+    unavailableMessage: String, isCurrent: () -> Boolean,
 ): String {
     val target = VoiceControlTarget.from(source.snapshots.value)
     val owner = native.connectionOwner
     if (target == null || target.session != armedTarget.session || target.epoch != armedTarget.epoch ||
         target.mode != armedTarget.mode || owner == null || control.state.value.session !== source || !isCurrent()
     ) {
-        return "Camera control is unavailable."
+        return unavailableMessage
     }
     val authority = source.captureCommandAuthority()
     val eligible = {

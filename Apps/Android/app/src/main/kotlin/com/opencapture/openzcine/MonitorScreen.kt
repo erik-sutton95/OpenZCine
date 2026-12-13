@@ -2496,7 +2496,7 @@ internal fun MonitorScreen(
                     },
                     focusDrive = if (showsMfStrip || showsZoom || showsHiRes) { accepts ->
                         Column(
-                            Modifier.fillMaxSize(),
+                            Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -2995,7 +2995,8 @@ internal fun MonitorScreen(
                 layout.topDeck, layout.viewportWidth, layout.safeTop, layout.safeTrailing)
             com.opencapture.opencine.appkitnative.LiveStreamOverlay(it.coordinator,
                 Modifier.align(Alignment.TopStart).offset(0.dp, anchor.y.dp)
-                    .size(anchor.x.coerceAtLeast(0f).dp, (layout.viewportHeight - anchor.y).coerceAtLeast(0f).dp))
+                    .size(anchor.x.coerceAtLeast(0f).dp, (layout.viewportHeight - anchor.y).coerceAtLeast(0f).dp),
+                teleprompter = assists.shared.teleprompter)
         }
 
         gyroState?.takeIf { state ->

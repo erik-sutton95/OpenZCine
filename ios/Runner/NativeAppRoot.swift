@@ -1406,6 +1406,25 @@ final class NativeAppModel {
     /// internet-capable route. Root ownership keeps this visible after the monitor and Settings
     /// panel collapse with the camera session.
     private(set) var internetDestinationPreparationTitle: String?
+
+    func closeOperatorSettings() {
+        settingsAccount.retire()
+        settingsSupport.retire()
+        dismissMediaLibrary()
+    }
+
+    @ObservationIgnored private(set) lazy var teleprompter: MonitorTeleprompterModel = {
+        let storage = DemoHarness.teleprompterStorage
+        return MonitorTeleprompterModel(
+            defaults: storage.defaults, keyPrefix: "OpenZCine.teleprompter.",
+            scriptFile: storage.file,
+            requiresInternetConsent: { [weak self] in self?.isOnCameraAccessPoint == true },
+            loadLink: { [weak self] url in
+                guard let self else { throw CancellationError() }
+                return try await MonitorTeleprompterLoader.remote(
+                    url, hop: self.internetHop, route: self.hopRoute())
+            })
+    }()
     /// The one display owner (Core): the DISP modes this source offers and the current one, each
     /// mode's chrome, the chrome editor, the interface lock and the connect-tap arming. Layouts
     /// saved before it seed once from the video side of the retired per-capture layouts.
@@ -3204,7 +3223,8 @@ final class NativeAppModel {
     @ObservationIgnored let watchRelay = WatchRelay()
     @ObservationIgnored private var watchRelayActivated = false
     /// Bluetooth HID shutter remote → record toggle (volume-press mechanism, opt-in preference).
-    @ObservationIgnored private let bluetoothShutter = MonitorRemoteShutter(subsystem: "OpenZCine")
+    @ObservationIgnored private lazy var bluetoothShutter = MonitorRemoteShutter(
+        subsystem: "OpenZCine", voice: voiceControl)
     /// The camera's virtual-horizon roll/pitch (signed degrees) from the live-view header, driving the
     /// level overlay. Nil until the body reports a level — the overlay falls back to CoreMotion then.
     var cameraLevelRoll: Double?
@@ -3228,8 +3248,8 @@ final class NativeAppModel {
         self.mediaClipStore = mediaClipStore
         mediaCacheDirectory = .init(
             root: mediaClipStore.root, fileManager: mediaClipStore.fileManager)
-        self.assist = assist ?? .restore()
         self.scopePanels = scopePanels ?? NikonScopePanels()
+        if let assist { self.assist = assist }
         self.assist.looks.selection = assistConfiguration.selectedLUT
         liveStream = makeLiveStream()
     }
@@ -3247,7 +3267,8 @@ final class NativeAppModel {
     }
     /// The shared Pocket / Insta assist state: which tools are on (live and playback), the clean
     /// view pins and every shared option. Persists itself.
-    let assist: NikonAssistState
+    @ObservationIgnored private(set) lazy var assist = NikonAssistState.restore(
+        teleprompter: teleprompter)
     /// The shared scope panel stores: each scope's options, size and place.
     let scopePanels: NikonScopePanels
     /// How often each palette tool is used: the shared ranking that orders live and playback.
@@ -12599,6 +12620,9 @@ final class NativeAppModel {
     private func cancelStillTimer() {
         stillTimerTask?.cancel()
         stillTimerTask = nil
+        // Live view also resets an idle timer. Ending a beeper that never started
+        // would deactivate the remote shutter's audio session after the delay.
+        guard stillTimerRemaining != nil else { return }
         stillTimerRemaining = nil
         StillTimerBeeper.shared.end()
     }
@@ -17200,11 +17224,28 @@ struct NativeAppRoot: View {
         )
         .environment(model)
         .environment(model.delivery)
-        .observeMonitorWindowGeometry()
         // Root-level (not inside the LUT picker) so the cover survives the monitor collapsing
         // when the RED internet hop tears the camera session down mid-download. The clip player
         // mounts its own (`MediaPlayerView`).
         .redDownloadCover(model, host: .root)
+        .fullScreenCover(
+            isPresented: Bindable(model.assist).teleprompterSettingsPresented,
+            onDismiss: { model.assist.teleprompter?.cancelImport() }
+        ) {
+            if let teleprompter = model.assist.teleprompter {
+                MonitorTeleprompterScreen(
+                    model: teleprompter,
+                    onClose: { model.assist.teleprompterSettingsPresented = false },
+                    onUseScript: model.isMonitorPresented
+                        ? {
+                            model.assist.teleprompterEnabled = true
+                            model.assist.persist()
+                            model.assist.teleprompterSettingsPresented = false
+                            model.closeOperatorSettings()
+                        } : nil)
+            }
+        }
+        .observeMonitorWindowGeometry()
         .gyroFeature(
             model.gyroCapture,
             haptics: OperatorHaptics(isEnabled: { model.preferences.hapticsEnabled })

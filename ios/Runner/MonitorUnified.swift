@@ -778,6 +778,7 @@ struct NikonMonitorShell: View {
                     .offset(x: anchor.x - Self.liveStreamWidth, y: anchor.y)
             }
         }
+        .monitorTeleprompterChromeContainer()
         .overlay { MonitorRecoveryOverlay() }
         .alert(
             model.remoteModeOffer?.title ?? "",

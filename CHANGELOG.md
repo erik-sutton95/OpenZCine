@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
-### Voice control
+### Added: voice control
 
 - On supported iPhones and Android phones, tap Voice in View Assist to listen for commands.
   Say “Camera, start” or “Camera, stop” to control recording. You can also recall a saved
