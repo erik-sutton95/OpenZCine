@@ -1407,6 +1407,7 @@ struct OperatorSettingsPanel: View {
                 calibrate: model.gyroCapture.canCalibrate
                     ? { model.gyroCapture.beginCalibration() } : nil)
         ).withCameraPresets(model.cameraPresetsCard)
+            .withVoiceControl(MonitorVoiceControl.supported ? model.voiceControl.preferences : nil)
             .withMonitorPresets(model.monitorPresets)
             .withInterfaceLayout(
                 model.interfaceLayout,

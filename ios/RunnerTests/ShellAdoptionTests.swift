@@ -82,6 +82,49 @@ struct ShellAdoptionTests {
         model.shell.close()
     }
 
+    @Test("Settings keeps the voice camera for resume but refuses commands while covered")
+    func settingsPausesVoiceWithoutRetiringItsTarget() async throws {
+        let model = NativeAppModel()
+        let native = try await NativeCameraSession.establish(
+            transport: LargeTransferTransport(operations: []),
+            host: "usb:SIMULATED-voice", cameraName: "SIMULATED", requestPairing: false)
+        let runtime = NikonMonitorRuntime(link: native)
+        defer {
+            model.shell.close()
+            model.debugAttachMonitorRuntime(nil)
+            model.debugAdoptEstablishedMediaSession(nil)
+            native.close()
+        }
+        model.debugAdoptEstablishedMediaSession(native)
+        model.debugAttachMonitorRuntime(runtime)
+        model.isMonitorPresented = true
+        runtime.updateFacts(
+            .init(
+                liveViewReady: true, reported: PTPCameraPropertySnapshot(captureSelector: .video),
+                recording: false))
+        if model.shell.control.snapshot == nil {
+            await withCheckedContinuation { (ready: CheckedContinuation<Void, Never>) in
+                withObservationTracking {
+                    _ = model.shell.control.snapshot
+                } onChange: {
+                    ready.resume()
+                }
+            }
+        }
+
+        let target = try #require(model.voiceControlTarget)
+        model.activePanel = .settings
+        #expect(model.voiceControlTarget == target)
+        #expect(NikonMonitorShell.liveAssists(model).voice?.canToggle == false)
+        let result = await model.executeVoiceCommand(
+            .nextPreset, arm: VoiceCommandPermit(while: { true }), armedTarget: target)
+        #expect(result == "Camera control is unavailable.")
+        model.activePanel = nil
+        #expect(model.voiceControlTarget == target)
+        model.activePanel = .media
+        #expect(model.voiceControlTarget == nil)
+    }
+
     @Test("The shell's monitor is the camera monitor while it shows")
     func shellMonitorFollowsTheCameraMonitor() {
         let model = NativeAppModel()
