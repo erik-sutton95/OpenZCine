@@ -91,7 +91,7 @@ jobs:
           fail: true
 
       - name: EditorConfig check
-        uses: editorconfig-checker/action-editorconfig-checker@7e30171fc973d78099d7dfc78e27c07d3c4a639f # v2
+        uses: editorconfig-checker/action-editorconfig-checker@5422806fa6f9d3e51e4089cf0c91f7b1605b4b02 # v2
         with:
           # editorconfig-checker v4 renamed its release assets (ec-* → editorconfig-checker-*),
           # which the v2 action's "latest" lookup cannot find. Pin the last v3 release.
