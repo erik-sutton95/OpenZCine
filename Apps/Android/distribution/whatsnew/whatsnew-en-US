@@ -1,4 +1,5 @@
-- New: live streaming, and Multiview for up to four Z bodies. Untested on real hardware.
-- Presets, safe guides, EV chip, Mode in every codec; ISO uses each body's range; refusals say why; Zf and Z fc offer Remote Mode.
-- Fixes: USB-C retries a failed first reply; zebra above N-Log white; SDR and HLG get their own scale.
-- Monitor: recording border; tray AF, ROT, TURN; playback ROT; Device Battery; LUT split divider; battery saver slows only scopes; a link lost mid-take reconnects after it.
+- New: live streaming, Multiview for up to four Z bodies (both untested on hardware), a teleprompter, reference frames and voice control.
+- Focus pull, AF speed, Punch, Interval, Stack, EV and presets.
+- Media: swipe photos, zoom to 8x, filter, and set a cache limit.
+- USB-C cameras connect by themselves only with Auto USB Connect on (Settings > Link).
+- Fixes: USB-C no longer freezes pairing, or drops after a second on some phones; SDR and HLG get their own scale; refused settings say why.
