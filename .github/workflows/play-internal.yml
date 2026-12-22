@@ -68,7 +68,8 @@ jobs:
       (needs.changes.outputs.code == 'true' ||
         github.event_name == 'workflow_dispatch' ||
         startsWith(github.ref, 'refs/tags/android-v'))
-    runs-on: ubuntu-latest
+    # swift-sdk needs libxml2.so.2; ubuntu-latest (26.04) no longer ships it.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: play
     steps:
