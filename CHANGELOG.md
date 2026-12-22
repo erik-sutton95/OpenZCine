@@ -13,6 +13,103 @@ All notable changes to this project are documented here. The format is based on
   preset while the camera is idle. Long-press Voice to choose which commands to allow in
   Settings under Controls.
 
+### Added: teleprompter
+
+- iOS and Android: Settings, Controls, Teleprompter takes pasted text, a TXT or Markdown file or a
+  direct HTTPS text link, with a preview before it is saved for offline use. PROMPT in View Assist
+  shows the reader over the live picture; hold it for text size, speed, mirroring, background
+  opacity and preview controls. It never starts or stops recording.
+
+### Added: reference frame
+
+- iOS and Android: REF in View Assist compares the live picture with a saved frame. Save the live
+  frame, or pause a clip in Media and tap Use as reference. Blend lays it over the picture and Split
+  shows it on one side of a divider you can drag; each keeps its own opacity. The app keeps one
+  reference on the phone.
+
+### Added: exposure compensation, Mode and the body's own ranges
+
+- iOS and Android: an EV chip after IRIS sets exposure compensation in the body's own steps, in
+  photo and, where the body reports it, in video (OpenCine #434).
+- The Mode tile shows in every codec and locks during a take. In R3D NE, where ISO is manual in
+  every program, it does not lead the strip (OpenCine #428).
+- ISO offers the connected body's own list for the codec, low and Hi values included, instead of
+  the ZR's list on every body (OpenCine #433).
+- The format picker tells sizes of the same class apart (DCI 4K and UHD 4K) and names slow-motion
+  formats. Wind and Atten switch with one tap, and Aperture is read-only, with the reason, where the
+  camera sets it.
+- PROFILE lists custom Picture Controls by their stored names. The tint pad has a visible Reset.
+
+### Changed: exposure tools and LUTs follow the recording
+
+- iOS and Android: false color, zebra, scopes and middle grey read SDR and HLG recordings on their
+  own scale instead of as N-Log. When the camera reports no tone, N-Log is still assumed
+  (OpenCine #425).
+- Until you pick a look, the LUT follows the recording: Log3G10 or N-Log to Rec.709, and none for SDR
+  or HLG. Auto in the LUT list returns to it (OpenCine #426).
+- A fresh install starts with the LUT preview on, and the picture can be pulled or pushed by up to
+  three stops before the LUT (OpenCine #448).
+- False color and zebra take turns, the midtone zebra can stripe the recording curve's 18% grey (Mid
+  grey), and LIGHTS shows lamps, posts or both (OpenCine #470).
+- Peaking has a 0 to 100% sensitivity, a Mono background switch and Yellow (OpenCine #438).
+- Scopes have an opacity setting, pinch to resize and double-tap to reset, and the histogram can
+  shade crush, middle grey and clip (OpenCine #469).
+- GUIDES add 3:2 and a custom ratio, frame scale, and opacity for the guides and the matte. GRID adds
+  4x4 (OpenCine #465).
+
+### Added: the monitor says why
+
+- iOS and Android: a setting the camera refuses names the camera's reason, and tapping a greyed tile
+  explains it. A body whose dials hold the values, such as a Zf or Z fc, offers Remote Mode for the
+  session (OpenCine #432).
+- The record button dims with the camera's reason while it reports one, and still sends a press. A
+  take the camera stopped says when the card was too slow. Record problems show in red.
+
+### Changed: a take survives a lost link
+
+- iOS and Android: when the link drops during a take, the card says the camera is still rolling and
+  the reconnect waits for the take to end. Leaving the app while the camera records no longer ends
+  its live view (OpenCine #429).
+
+### Added: monitor tray, border and rotation
+
+- iOS and Android: the tool tray adds AF (tap to focus on or off), ROT (rotation lock) and TURN (turn
+  the live picture). ROT in playback turns a clip a quarter per tap. The LUT split divider can be
+  dragged (OpenCine #474).
+- Settings, Display adds a Recording Border switch (on by default) and Device Battery. Battery saver
+  slows only the scopes.
+- The lens line shows the current focal length on a zoom. DISP 3 shows each card's free space and
+  switches the video card with a tap, and the record time left comes from the camera while rolling.
+- The level shows a bubble when the lens points nearly straight up or down (OpenCine #467).
+
+### Added: Media review tools
+
+- iOS and Android: the gallery filter adds this session or all media, Follow Latest (opens each new
+  shot), and filters per shoot day, shape and rating.
+- Swipe between photos, zoom to 8x and open the info panel for shooting data. Clip details show the
+  codec and bit rate (OpenCine #462).
+- 100p and 120p clips can also play at 48 to 60 fps, and Desqueeze adds 1.25x.
+
+### Added: HDMI pill on iPad
+
+- iPad: an HDMI pill switches between the camera's live view and a USB HDMI capture device. Settings
+  adds HDMI Input, with more than one device attached, and Capture Format. A lost signal recovers by
+  itself (OpenCine #443). Untested on hardware.
+
+### Added: watchers follow the broadcaster's look
+
+- iOS and Android: a device watching a shared feed shows the broadcaster's LUT by default. Look
+  offers Follow Host, Off or This Device. Both devices need this version (OpenCine #471).
+
+### Added: Language card
+
+- iOS and Android: Settings, System has a Language card. English is the only language so far
+  (OpenCine #475).
+
+### Changed: older Z bodies
+
+- Z 5, Z 6, Z 7 and Z 50: the photo AF area can be read and changed from the app.
+
 ### Added: focus pull between AF points
 
 - A Focus pull switch in the FOCUS popup puts a Focus Panel on the picture in place of the focus
