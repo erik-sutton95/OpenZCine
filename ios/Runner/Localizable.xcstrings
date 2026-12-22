@@ -325,6 +325,9 @@
     "Camera address" : {
 
     },
+    "Camera control is unavailable." : {
+
+    },
     "Camera control speaks standard PTP over USB and PTP-IP over Wi-Fi; no vendor SDK is bundled or required." : {
 
     },
