@@ -78,7 +78,10 @@ policy instead of classifying filenames themselves.
 ## Export and delivery
 
 Share, Save to Photos and Frame.io upload export from the cached clip,
-optionally with the selected LUT baked in. On iOS:
+optionally with the selected LUT baked in. Without a LUT the camera's own file
+goes out unchanged; on iOS an MP4 picked for a MOV clip takes the clip's streams
+over without encoding, or leaves the MOV as it is when MP4 cannot hold it (for
+example ProRes). With a LUT, or for a proxy with missing media data, on iOS:
 
 1. Build a composition of video and audio only. Nikon proxies carry a
    per-frame QuickTime timecode track (`tmcd`), and feeding it to the export

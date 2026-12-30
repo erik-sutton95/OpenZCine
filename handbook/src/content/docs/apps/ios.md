@@ -212,8 +212,9 @@ while clips cache progressively.
   picture.
 - **Slow-motion conform preview** plays a high-frame-rate clip at the edit rate
   (for example `60 → 24 fps · 40%`). The clip is never modified.
-- **Share** and **Save to Photos** export MOV or MP4 and can bake the selected
-  LUT. They work while the camera is connected.
+- **Share** and **Save to Photos** hand over the camera's own clip, or an H.264
+  MOV or MP4 with the selected LUT baked in. They work while the camera is
+  connected.
 - **Frame.io** upload (iOS 17.4 or newer, only in builds configured with
   credentials): sign in under **Settings → Storage**, choose or create a
   project, and upload. On camera Wi-Fi, the app can hop to the internet,

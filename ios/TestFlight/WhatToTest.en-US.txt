@@ -11,8 +11,8 @@ Fixes
 
 - Z 5, Z 6, Z 7 and Z 50: the record button no longer falls back to standby during a take.
 - SDR and HLG recordings get their own false color, zebra, scopes and middle grey instead of being read as N-Log.
-- Opening Media on a large card, after swapping cards or while a clip downloads no longer freezes the app.
-- A USB-C camera with a full CFexpress card connects again.
+- Share, Save to Photos and Frame.io without a LUT now deliver the camera's own clip. MP4 clips were converted and lost color depth.
+- Opening Media on a large card, after swapping cards or while a clip downloads no longer freezes the app. A USB-C camera with a full CFexpress card connects again.
 - If the phone drifts off the camera's Wi-Fi, reconnecting joins it again. Disconnect returns the phone to its usual network.
 - Leaving the app while recording no longer stops the camera's live view, and a link lost during a take reconnects after it.
 - Removing a favorite no longer erases a clip's star rating, and deleting from the card says how many captures and files will go.
@@ -23,5 +23,5 @@ What to test
 - Go live over USB-C, a shared Wi-Fi network or the phone's hotspot, then stop. Record in Multiview with two or more bodies.
 - With Voice on, start and stop a few takes by voice, and check that normal talking near the phone never starts one.
 - Set two Focus pull marks and rack between them, then change AF Speed. Turn on Punch and press REC: the whole picture should come back first.
-- In photo mode, run a short Interval sequence and a Stack, and stop one of them halfway. Then swipe through the shots in Media.
+- In photo mode, run a short Interval sequence and a Stack, and stop one of them halfway. Then swipe through the shots in Media, and share an MP4 clip with Bake LUT off.
 - Leave the app during a take: the camera should keep rolling and the monitor should reconnect. On a Z 5, Z 6, Z 7 or Z 50, the record button should follow the camera.
