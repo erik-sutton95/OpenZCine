@@ -110,6 +110,17 @@ import os
             original: clip.filename, configuration: configuration,
             formatExtension: configuration.exportFormat.rawValue)
     }
+    /// Without a LUT only an MP4 picked for a MOV clip asks for another container: MOV is the
+    /// popup's preset, so an MP4 clip stays the camera's own file.
+    private func outputFilename(_ clip: MediaClip, configuration: NikonDeliveryConfiguration)
+        -> String
+    {
+        let name = filename(clip, configuration: configuration)
+        guard configuration.exportFormat == .mp4,
+            (name as NSString).pathExtension.lowercased() == "mov"
+        else { return name }
+        return (name as NSString).deletingPathExtension + ".mp4"
+    }
     /// Exports one clip into the shared delivery store (A2-58); the run releases it.
     func export(
         _ clip: MediaClip, configuration: NikonDeliveryConfiguration,
@@ -119,7 +130,8 @@ import os
         guard admission.isCurrent(), let source = localURL(clip) else { throw CancellationError() }
         guard isCached(clip) else { throw MonitorClipDeliveryError.notCached(clip.filename) }
         if configuration.bakeLUT, cube == nil { throw MonitorClipDeliveryError.noLook }
-        let output = try exports.outputURL(filename: filename(clip, configuration: configuration))
+        let output = try exports.outputURL(
+            filename: outputFilename(clip, configuration: configuration))
         do {
             let exported = try await MonitorReaderWriterMediaExporter.export(
                 sourceURL: source, outputURL: output, format: configuration.exportFormat,

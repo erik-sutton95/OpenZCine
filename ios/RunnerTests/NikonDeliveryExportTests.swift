@@ -83,8 +83,47 @@ import XCTest
         }
     }
 
-    private static func writeSupportedMovie(to url: URL) async throws {
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+    /// Without a LUT the clip leaves as the camera made it. MOV is only the popup's preset, so an
+    /// MP4 clip keeps its file and name; MP4 picked for a MOV clip changes the container.
+    func testAClipSharedWithoutALUTKeepsTheCamerasOwnPicture() async throws {
+        let clips = MediaClipStore(root: root.appendingPathComponent("clips", isDirectory: true))
+        let mp4 = MediaClip(
+            cameraID: "SIMULATED", filename: "SIMULATED.MP4", handle: 4, storageID: 65_537,
+            sizeBytes: 0, captureDate: "")
+        let mov = MediaClip(
+            cameraID: "SIMULATED", filename: "SIMULATED.MOV", handle: 5, storageID: 65_537,
+            sizeBytes: 0, captureDate: "")
+        clips.upsertBatch([mp4, mov], cameraID: mp4.cameraID)
+        for (clip, type) in [(mp4, AVFileType.mp4), (mov, .mov)] {
+            let original = try clips.localURL(cameraID: clip.cameraID, filename: clip.filename)
+            try FileManager.default.createDirectory(
+                at: original.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try await Self.writeSupportedMovie(to: original, as: type)
+        }
+        let capture = try XCTUnwrap(
+            NikonMediaDeliveryCapture(model: NativeAppModel(mediaClipStore: clips), clips: [mp4, mov]))
+        let exports = MonitorDeliveryExportStore(
+            root: root.appendingPathComponent("delivery", isDirectory: true))
+        var configuration = NikonDeliveryConfiguration(logTransform: "unchanged", exportFormat: .mov)
+        configuration.bakeLUT = false
+        for clip in [mp4, mov] {
+            let shared = try await capture.export(
+                clip, configuration: configuration, store: exports, admission: .init { true },
+                progress: { _ in })
+            XCTAssertEqual(shared.lastPathComponent, clip.filename)
+            XCTAssertEqual(try Data(contentsOf: shared), try Data(contentsOf: XCTUnwrap(capture.localURL(clip))))
+        }
+        configuration.exportFormat = .mp4
+        let picked = try await capture.export(
+            mov, configuration: configuration, store: exports, admission: .init { true },
+            progress: { _ in })
+        XCTAssertEqual(picked.lastPathComponent, "SIMULATED.mp4")
+        let tracks = try await AVURLAsset(url: picked).loadTracks(withMediaType: .video)
+        XCTAssertEqual(tracks.count, 1)
+    }
+
+    private static func writeSupportedMovie(to url: URL, as type: AVFileType = .mov) async throws {
+        let writer = try AVAssetWriter(outputURL: url, fileType: type)
         let input = AVAssetWriterInput(
             mediaType: .video,
             outputSettings: [
