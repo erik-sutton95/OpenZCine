@@ -433,6 +433,14 @@ All notable changes to this project are documented here. The format is based on
   removed objects are looked up in a set and the listing yields between pages
   (OPENZCINE-IOS-1S, OPENZCINE-IOS-17).
 
+### Fixed: a clip shared without a LUT is the camera's own
+
+- iOS: Share, Save to Photos and Frame.io without a LUT now deliver the camera's own clip. An MP4
+  clip was converted to 8-bit H.264 on the way out while the popup said "Camera original". Picking
+  MP4 for a MOV clip moves the picture and sound into an MP4 file without converting them; a clip
+  that an MP4 file cannot hold, such as ProRes, stays the original MOV. Exports with a baked LUT are
+  H.264, as before.
+
 ## [0.3.0] - 2026-11-22
 
 Public beta, cumulative since the 2026-10-30 public beta (0.2.8). The operator-facing iOS and
