@@ -101,17 +101,20 @@ import XCTest
             try await Self.writeSupportedMovie(to: original, as: type)
         }
         let capture = try XCTUnwrap(
-            NikonMediaDeliveryCapture(model: NativeAppModel(mediaClipStore: clips), clips: [mp4, mov]))
+            NikonMediaDeliveryCapture(
+                model: NativeAppModel(mediaClipStore: clips), clips: [mp4, mov]))
         let exports = MonitorDeliveryExportStore(
             root: root.appendingPathComponent("delivery", isDirectory: true))
-        var configuration = NikonDeliveryConfiguration(logTransform: "unchanged", exportFormat: .mov)
+        var configuration = NikonDeliveryConfiguration(
+            logTransform: "unchanged", exportFormat: .mov)
         configuration.bakeLUT = false
         for clip in [mp4, mov] {
             let shared = try await capture.export(
                 clip, configuration: configuration, store: exports, admission: .init { true },
                 progress: { _ in })
             XCTAssertEqual(shared.lastPathComponent, clip.filename)
-            XCTAssertEqual(try Data(contentsOf: shared), try Data(contentsOf: XCTUnwrap(capture.localURL(clip))))
+            let original = try XCTUnwrap(capture.localURL(clip))
+            XCTAssertEqual(try Data(contentsOf: shared), try Data(contentsOf: original))
         }
         configuration.exportFormat = .mp4
         let picked = try await capture.export(
