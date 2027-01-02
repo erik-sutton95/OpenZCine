@@ -10,6 +10,7 @@ import com.opencapture.opencine.nikon.NikonConnectPort
 import com.opencapture.opencine.nikon.NikonConnectRequest
 import com.opencapture.opencine.nikon.NikonConnection
 import com.opencapture.opencine.nikon.NikonConnectionPhase
+import com.opencapture.opencine.nikon.NikonHosts
 import com.opencapture.opencine.nikon.NikonIntegration
 import com.opencapture.opencine.nikon.NikonOpenCineSession
 import com.opencapture.opencine.nikon.NikonSighting
@@ -179,10 +180,15 @@ internal class AppNikonConnectPort(
                         pendingAccessPoint = null
                         apSsid = scanned?.first ?: accessPointSsidFor(anchor)
                         apKey = scanned?.second
-                        // Pinned to the access point's own address: the anchor is a router or
-                        // hotspot setup, and its host is not where the camera's own network answers.
-                        SavedCameraRecords.pinnedToAccessPoint(
-                            anchor.copy(transport = SavedCameraTransport.CAMERA_ACCESS_POINT, wifiSsid = apSsid),
+                        // An added setup has its own routing and profile identity. Nothing
+                        // about the router's endpoint describes the camera's network.
+                        SavedCameraRecord(
+                            host = NikonHosts.pendingAccessPointHostKey(apSsid),
+                            cameraName = anchor.cameraName,
+                            customName = anchor.customName,
+                            transport = transport,
+                            lastSeenAtEpochMillis = null,
+                            wifiSsid = apSsid,
                         )
                     } else {
                         connector.awaitSetup(anchor, transport)
@@ -201,7 +207,8 @@ internal class AppNikonConnectPort(
                     SavedCameraRecord(sighting.host, sighting.name.orEmpty(), transport, null, null)
                 }
             }
-        val held = connector.discoveryFor(record)?.takeIf { it.isHeldByAnotherDevice }
+        val held = if (record.transport == SavedCameraTransport.CAMERA_ACCESS_POINT) null
+            else connector.discoveryFor(record)?.takeIf { it.isHeldByAnotherDevice }
         val approved = takingOverConfirmed || (request is NikonConnectRequest.Discovered && request.takeOver)
         if (held != null && !approved) {
             throw NikonConnectException(

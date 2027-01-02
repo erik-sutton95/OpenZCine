@@ -605,7 +605,7 @@ struct ExposureClockBadge: View {
     private func label(at date: Date) -> String? {
         if let run = model.intervalRun, run.isRunning {
             return run.overlayLabel(
-                at: NativeAppModel.intervalClock(), showCountdown: model.intervalShowsCountdown,
+                at: model.intervalReadoutClock, showCountdown: model.intervalShowsCountdown,
                 showProgress: model.intervalShowsProgress)
         }
         guard let since = model.stillOpenShutterSince else { return nil }

@@ -33,8 +33,7 @@
     <uses-permission
         android:name="android.permission.ACCESS_COARSE_LOCATION"
         android:maxSdkVersion="32" />
-    <!-- Rear camera, used only while the operator explicitly opens the local
-      Connection-wizard scanner. OCR stays on device and no frame is stored. -->
+    <!-- The local connection scanner and external HDMI capture both require Camera access. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- The microphone is requested only when the operator confirms Go live or arms Voice
       in the monitor. Both use the microphone only in the foreground. -->

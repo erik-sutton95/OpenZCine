@@ -51,6 +51,12 @@ object SwiftCore {
     /** Core build identity string, resolved inside the Swift library. */
     external fun coreVersion(): String
 
+    /** The interval exposure state machine, indexed by phase and camera signal. */
+    external fun intervalExposureTransitions(): ByteArray
+
+    /** Eight-bit HDMI luma offset and fixed-point conversion weights, resolved by the core. */
+    external fun captureColorCoefficients(height: Int, standard: Int, fullRange: Boolean): IntArray
+
     /**
      * Advances decoded-playback stereo peaks through Swift's shared dBFS and meter-ballistics
      * policy. [previousPayload] is empty for a new meter or the complete six-value payload from

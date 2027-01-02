@@ -98,11 +98,15 @@ class PostConfirmReconnectTest {
             )
     }
 
-    private fun environment(dials: Dials, joins: MutableList<String> = mutableListOf()) =
+    private fun environment(
+        dials: Dials, joins: MutableList<String> = mutableListOf(),
+        onJoinedNetwork: () -> List<DiscoveredCamera> = { emptyList() },
+    ) =
         PairingEnvironment(
             joinCameraAp = { ssid, _ -> joins.add(ssid) },
             releaseCameraAp = {},
             hotspotCameras = emptyFlow(),
+            cameraApCameras = { kotlinx.coroutines.flow.flowOf(onJoinedNetwork()) },
             createSession = dials::open,
             usbCameraSource = null,
             createUsbSession = { error("no USB here") },
@@ -151,7 +155,10 @@ class PostConfirmReconnectTest {
         var passes = 0
         val discovered = { if (++passes < 3) emptyList() else listOf(DiscoveredCamera("ZR_3001234", "192.168.1.1", 15740)) }
 
-        val paired = reconnectAfterBodyConfirm(environment(dials, joins), pending, discovered, { emptyList() }) {}
+        val paired = reconnectAfterBodyConfirm(
+            environment(dials, joins, discovered), pending,
+            { listOf(DiscoveredCamera("ZR_3001234", "192.168.9.9", 15740)) }, { emptyList() },
+        ) {}
 
         assertSame(clean, paired?.session)
         assertEquals(listOf("192.168.1.1"), dials.hosts, "the pending key is never dialled (#327)")

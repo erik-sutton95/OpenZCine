@@ -280,3 +280,66 @@ struct VideoSourceTests {
         #expect(fixture.values.first?.value == "800")
     }
 }
+
+@Suite("HDMI matrix and range")
+struct CaptureColorTests {
+    @Test func hdDefaultsTo709AndSdTo601() {
+        let hd = CaptureColorConversion.coefficients(
+            height: 1080, standard: .bt601, fullRange: false)
+        #expect(
+            hd
+                == CaptureColorConversion.coefficients(
+                    height: 720, standard: .unspecified, fullRange: false))
+        let sd = CaptureColorConversion.coefficients(
+            height: 480, standard: .unspecified, fullRange: false)
+        #expect(hd != sd)
+        #expect(
+            hd
+                == CaptureColorConversion.coefficients(
+                    height: 480, standard: .bt709, fullRange: false))
+        #expect(
+            hd
+                != CaptureColorConversion.coefficients(
+                    height: 1080, standard: .bt2020, fullRange: false))
+    }
+
+    @Test func hdAndSdColorBars() {
+        for (height, full, bars) in [
+            (
+                1080, false,
+                [
+                    [16, 128, 128], [235, 128, 128], [63, 102, 240], [173, 42, 26], [32, 240, 118],
+                ]
+            ),
+            (
+                480, false,
+                [
+                    [16, 128, 128], [235, 128, 128], [81, 90, 240], [145, 54, 34], [41, 240, 110],
+                ]
+            ),
+            (
+                1080, true,
+                [[0, 128, 128], [255, 128, 128], [54, 99, 255], [182, 30, 12], [18, 255, 116]]
+            ),
+            (
+                480, true,
+                [[0, 128, 128], [255, 128, 128], [76, 85, 255], [150, 44, 21], [29, 255, 107]]
+            ),
+        ] {
+            let matrix = CaptureColorConversion.coefficients(
+                height: height, standard: .unspecified, fullRange: full)
+            let colors = [[0, 0, 0], [255, 255, 255], [255, 0, 0], [0, 255, 0], [0, 0, 255]]
+            for (bar, expected) in zip(bars, colors) {
+                let y = (bar[0] - matrix[0]) * matrix[1]
+                let u = bar[1] - 128
+                let v = bar[2] - 128
+                let channels = [
+                    y + matrix[2] * v, y + matrix[3] * u + matrix[4] * v, y + matrix[5] * u,
+                ]
+                for (value, wanted) in zip(channels, expected) {
+                    #expect(abs(((value + 8192) >> 14) - wanted) <= 2)
+                }
+            }
+        }
+    }
+}

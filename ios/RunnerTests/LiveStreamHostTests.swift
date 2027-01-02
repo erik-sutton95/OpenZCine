@@ -1,8 +1,11 @@
+import Observation
 import OpenZCineCore
 import Testing
 import UIKit
 import XCTest
+import os
 
+@testable import OpenCineNikon
 @testable import Runner
 
 /// Live streaming's host values in OpenZCine: no route without a live picture, the shared
@@ -59,6 +62,73 @@ struct LiveStreamPictureTests {
         ).image { context in
             context.fill(CGRect(x: 0, y: 0, width: CGFloat(width), height: 8))
         }
+    }
+
+    @Test func recordingEventDuringDecodeWinsOverEarlierStandby() async throws {
+        let camera = try await camera()
+        defer { camera.close() }
+        let model = connectedModel(camera)
+        let event = try PTPEvent(payloadBytes: [0x0A, 0xC1, 0, 0, 0, 0])
+        let frame = PTPLiveViewFrame(jpeg: Data([1]), timecode: nil, isRecording: false)
+        let consumed = await model.consumeCameraFrame(
+            frame,
+            delivery: .init(first: false, headerOnly: false, frameCounter: 1, bodyBusy: false),
+            session: camera, incident: nil
+        ) {
+            #expect(model.reportedRecording == false)
+            return await withCheckedContinuation { resume in
+                Task { @MainActor in
+                    model.handlePolledDeviceEvent(event, session: camera)
+                    resume.resume(returning: picture(width: 16))
+                }
+            }
+        }
+        #expect(consumed)
+        #expect(model.isRecording)
+        #expect(
+            !NativeAppModel.backgroundEndsBodyLiveView(reportedRecording: model.reportedRecording))
+    }
+
+    @Test func equalGeometryDoesNotInvalidateStreamingChrome() async throws {
+        let camera = try await camera()
+        defer { camera.close() }
+        let model = connectedModel(camera)
+        func publish(_ width: Int) {
+            let frame = picture(width: width)
+            model.publishNativeFrame(frame, clean: frame, owner: .camera(camera))
+        }
+        publish(16)
+        let changes = OSAllocatedUnfairLock(initialState: 0)
+        withObservationTracking {
+            _ = model.liveStream?.monitorState
+            _ = model.liveStream?.settingsState
+            _ = model.liveStreamSource
+        } onChange: {
+            changes.withLock { $0 += 1 }
+        }
+        for _ in 0..<12 { publish(16) }
+        #expect(changes.withLock { $0 } == 0)
+        publish(32)
+        #expect(changes.withLock { $0 } == 1)
+        #expect(model.liveStreamSource?.width == 32)
+    }
+
+    @Test func commandRequiresAPictureForExternalOutputs() async throws {
+        let camera = try await camera()
+        defer { camera.close() }
+        let model = connectedModel(camera)
+        model.isMonitorPresented = true
+        model.operatorSession.declare(modes: [.live, .clean, .command])
+        model.setDisplayMode(.command)
+        try #require(model.displayMode == .command)
+        #expect(!model.currentWatchRelayState().feedLive)
+        let publisher = RecordingPublisher()
+        try await publisher.start(on: model)
+        #expect(model.currentWatchRelayState().feedLive)
+        model.endLiveStream()
+        #expect(!model.currentWatchRelayState().feedLive)
+        model.isRelayBroadcasting = true
+        #expect(model.currentWatchRelayState().feedLive)
     }
 
     @Test("Disconnecting and watching a relay keeps its pictures on the monitor only")

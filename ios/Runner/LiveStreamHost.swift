@@ -81,15 +81,8 @@ extension NativeAppModel {
     /// The picture as it arrives: the live view JPEG (up to 1024x768) or the capture card's frame.
     /// Neither states a rate.
     var liveStreamSource: StreamSourceFormat? {
-        guard liveStreamRoute != nil, nativeInspectorFrame != nil, let image = liveFrameImage,
-            image.size.width >= 2, image.size.height >= 2
-        else {
-            return nil
-        }
-        return StreamSourceFormat(
-            width: Int((image.size.width * image.scale).rounded()),
-            height: Int((image.size.height * image.scale).rounded()),
-            frameRate: nil)
+        guard liveStreamRoute != nil, nativeInspectorFrame != nil else { return nil }
+        return streamSourceFormat
     }
 
     /// The monitor's look for the clean picture: its LUT when the LUT tool is on, with the signal

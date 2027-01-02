@@ -758,11 +758,22 @@ class MainActivity : ComponentActivity() {
                     onDispose { wifiLowLatencyLock.release() }
                 }
                 MonitorKeepScreenAwake(operatorSettings.keepScreenAwake.value)
-                // Bind the HDMI capture device once its monitor session exists.
-                // CameraX pauses/resumes delivery with the activity lifecycle on
-                // its own; explicit close happens on monitor exit.
+                // Recreated activities must own a fresh CameraX binding, even with a retained root.
                 val currentUvcSource = uvcSource
-                LaunchedEffect(currentUvcSource) { currentUvcSource?.start(this@MainActivity) }
+                LaunchedEffect(currentUvcSource, this@MainActivity) {
+                    val source = currentUvcSource ?: return@LaunchedEffect
+                    if (source.start(this@MainActivity)) {
+                        source.session.status.first { it == CaptureStatus.FAILED }
+                    }
+                    if (uvcSource === source && monitorSession === source.session) {
+                        relayBroadcastController.stop(notifyReason = "The broadcast ended.")
+                        relayBroadcastEnabled = false
+                        shell.close()
+                        monitorSession = null
+                        shell.endPairing()
+                        Toast.makeText(this@MainActivity, R.string.pairing_error_hdmi, Toast.LENGTH_LONG).show()
+                    }
+                }
                 val monitored = monitorSession
                 val watching = watchController
                 val watcherBrowseUi = watching?.ui?.collectAsState()?.value
@@ -1058,8 +1069,6 @@ class MainActivity : ComponentActivity() {
                                 relayBroadcastEnabled = false
                                 shell.close()
                                 monitorSession = null
-                                uvcSource?.close()
-                                uvcSource = null
                                 // Back to the cameras page, or the pair page when nothing
                                 // is saved (an HDMI-only user may have no saved cameras).
                                 shell.endPairing()
@@ -1271,7 +1280,7 @@ class MainActivity : ComponentActivity() {
                                 // dropped loan goes back to its tile, whose repair reopens it
                                 // through the stage's opener (holder check, settle, serial).
                                 sessionRecoveryEnabled =
-                                    monitorSessionRecoveryEnabled &&
+                                    active !is CaptureOnlyCameraSession && monitorSessionRecoveryEnabled &&
                                         multiview?.lentSession(active) != true &&
                                         frameioController.internetHopState
                                             .allowsMonitorSessionRecovery(),
@@ -1616,17 +1625,21 @@ class MainActivity : ComponentActivity() {
                             onPairingProfilePrepared = ::persistPairedCameraProfile,
                             onPairingAbandoned = ::discardAbandonedPairingSetup,
                             onStartHdmiMonitor = {
-                                // Picture only: no PTP session, no saved
-                                // camera, and no stale profile steering
-                                // link-health or reconnect heuristics.
-                                transportWizard = false
-                                activeSavedCamera = null
-                                adoptSetupStreamSettings(null)
-                                uvcSource = UvcFrameSource(applicationContext)
-                                monitorSession =
-                                    CaptureOnlyCameraSession(
-                                        getString(R.string.pairing_hdmi_device_title)
-                                    )
+                                val capture = CaptureOnlyCameraSession(getString(R.string.pairing_hdmi_device_title))
+                                val source = UvcFrameSource(applicationContext, capture)
+                                try {
+                                    val ready = source.start(this@MainActivity)
+                                    if (ready) {
+                                        transportWizard = false
+                                        activeSavedCamera = null
+                                        adoptSetupStreamSettings(null)
+                                        uvcSource = source
+                                        monitorSession = capture
+                                    }
+                                    ready
+                                } finally {
+                                    if (uvcSource !== source) source.close()
+                                }
                             },
                             onShowSavedCameras = {
                                 transportWizard = false

@@ -99,6 +99,7 @@
     <string name="pairing_prepare_hdmi_3">In the camera\'s HDMI menu, set the output resolution your capture device supports (1080p is the safe start).</string>
     <string name="pairing_waiting_hdmi">Looking for a capture device</string>
     <string name="pairing_waiting_hdmi_detail">Plug the HDMI capture cable into this phone. Many Android phones don\'t support USB capture devices. If nothing ever appears here, this phone likely can\'t.</string>
+    <string name="pairing_error_hdmi">No HDMI picture. Check camera access, the cable and the camera output, then try again.</string>
     <string name="pairing_hdmi_device_title">HDMI capture device</string>
     <string name="pairing_hdmi_device_detail">Picture only: camera controls stay on the camera</string>
     <string name="pairing_start_monitoring">Start monitoring</string>

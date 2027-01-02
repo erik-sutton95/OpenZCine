@@ -24,6 +24,8 @@ import com.opencapture.opencine.relayruntime.RelayBroadcastOwner
 import com.opencapture.opencine.relayruntime.WatcherRelaySecrets
 import com.opencapture.monitorui.MonitorWatcherPasscodeRule
 import androidx.compose.runtime.mutableStateOf
+import com.opencapture.openzcine.CaptureJpegEncoder
+import com.opencapture.openzcine.relayJpeg
 import com.opencapture.openzcine.UNAVAILABLE_MONITOR_VALUE
 import com.opencapture.openzcine.core.RelayEncoderProfile
 import com.opencapture.openzcine.monitorStorageLabel
@@ -31,7 +33,9 @@ import com.opencapture.openzcine.monitorValueOrNull
 import com.opencapture.openzcine.validBatteryPercent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 
 typealias RelayBroadcastUiState = com.opencapture.opencine.relayruntime.RelayBroadcastStatus
@@ -54,16 +58,16 @@ class RelayBroadcastController(
     )
     /** The broadcast camera, for frames whose header carries no record state. */
     @Volatile private var broadcastSession: CameraSession? = null
-    private val owner = RelayBroadcastOwner<Source, LiveFrame, MonitorRelayWire.State,
+    private val owner = RelayBroadcastOwner<Source, RelayBroadcastFrame<MonitorRelayWire.FrameMetadata>, MonitorRelayWire.State,
         MonitorRelayWire.FrameMetadata, MonitorRelayWire.Command, MonitorRelayWire.ControlToken,
         MonitorRelayWire.JoinDenied>(
         scope = scope, codec = DeployedMonitorRelayCodec(), hostName = deviceName,
-        frames = { it.frames.frames },
+        frames = ::broadcastFrames,
         stateChanges = {
             merge(it.session.recordingState.map { }, it.session.cameraProperties.map { },
                 it.common.snapshots.map { snapshot -> snapshot.power }.distinctUntilChanged().map { })
         },
-        frame = ::encodedFrame, readState = ::readState, dispatch = ::execute,
+        frame = { it }, readState = ::readState, dispatch = ::execute,
         makeAnnouncement = {
             RelayBroadcastAnnouncer(nsdManager, DeployedMonitorRelayCodec().profile, deviceName,
                 presenceLine = { host, port ->
@@ -167,7 +171,14 @@ class RelayBroadcastController(
         }
     }
 
-    private fun encodedFrame(frame: LiveFrame): RelayBroadcastFrame<MonitorRelayWire.FrameMetadata> =
+    private fun broadcastFrames(source: Source): Flow<RelayBroadcastFrame<MonitorRelayWire.FrameMetadata>> {
+        val encoder = CaptureJpegEncoder()
+        return source.frames.frames.mapNotNull { frame ->
+            frame.relayJpeg(ui.value.watcherCount > 0, encoder::encode)?.let { encodedFrame(frame, it) }
+        }
+    }
+
+    private fun encodedFrame(frame: LiveFrame, jpeg: ByteArray): RelayBroadcastFrame<MonitorRelayWire.FrameMetadata> =
         RelayBroadcastFrame(metadata = MonitorRelayWire.FrameMetadata(
             timecode =
                 frame.timecode?.let {
@@ -213,7 +224,7 @@ class RelayBroadcastController(
             // Vertical mode travels: a watcher rotates the picture upright the
             // same way this device does, instead of rendering it sideways.
             rotation = relayRotationWireValue(frame.rotation),
-        ), image = frame.jpegData, measuredFramesPerSecond = frame.measuredFramesPerSecond)
+        ), image = jpeg, measuredFramesPerSecond = frame.measuredFramesPerSecond)
 
     private fun readState(source: Source, latestFPS: Double?, allowsControlRequests: Boolean): MonitorRelayWire.State {
         val session = source.session

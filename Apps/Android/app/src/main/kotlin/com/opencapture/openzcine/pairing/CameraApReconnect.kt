@@ -4,6 +4,7 @@ import com.opencapture.opencine.nikon.CameraConnectionPhase
 import com.opencapture.opencine.nikon.CameraSession
 import com.opencapture.opencine.nikon.CameraSessionState
 import com.opencapture.opencine.nikon.NikonHosts
+import com.opencapture.opencine.nikon.nikonAssignedName
 import com.opencapture.opencine.nikon.SavedCameraRecord
 import com.opencapture.opencine.nikon.SavedCameraRecords
 import com.opencapture.opencine.nikon.SavedCameraTransport
@@ -13,6 +14,7 @@ import com.opencapture.openzcine.transport.DiscoveredCamera
 import com.opencapture.openzcine.transport.UsbPtpCamera
 import com.opencapture.openzcine.transport.UsbPtpCameraAccess
 import com.opencapture.openzcine.transport.openOffMain
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import kotlinx.coroutines.CancellationException
@@ -26,6 +28,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -209,6 +214,28 @@ internal suspend fun reconnectCameraApAfterConfirm(
         false
     } == true
 
+/** Android saved setups carry the Nikon-assigned name but no serial number. */
+internal fun matchesApIdentity(expected: String, actual: String): Boolean =
+    if (nikonAssignedName(expected) == null) expected.trim().equals(actual.trim(), ignoreCase = true)
+    else SavedCameraRecords.cameraNamesMatch(expected, actual)
+
+/** Every association gets a fresh browse. Neither a router sighting nor a saved IP is proof. */
+internal suspend fun PairingEnvironment.discoverOnCameraAp(expected: String?): DiscoveredCamera? =
+    withTimeoutOrNull(CAMERA_AP_DISCOVER_AFTER_JOIN_MILLIS) {
+        cameraApCameras().catch { failure ->
+            // The association can disappear while NSD is starting. Never fall back to
+            // an endpoint discovered before the join.
+            if (failure !is IOException && failure !is SecurityException) throw failure
+        }.mapNotNull { cameras ->
+            val candidates = cameras.filter { NikonHosts.isDialableHost(it.host) && !it.isHeldByAnotherDevice }
+            if (expected != null && nikonAssignedName(expected) != null) {
+                candidates.singleOrNull { matchesApIdentity(expected, it.name) }
+            } else {
+                candidates.singleOrNull()
+            }
+        }.firstOrNull()
+    }
+
 /** The live discovery [record] names (same address, or the same camera name); never for a cable. */
 internal fun List<DiscoveredCamera>.discoveryFor(record: SavedCameraRecord): DiscoveredCamera? =
     if (record.transport == SavedCameraTransport.USB_C) {
@@ -260,9 +287,14 @@ internal suspend fun reconnectAfterBodyConfirm(
         delay(FIRST_PAIR_HOTSPOT_SETTLE_MILLIS)
     }
     suspend fun attempt(): PairedCamera? {
-        val host = discovered().dialableHostFor(record) ?: return null
-        val session = postConfirmSession(environment, record, host, usbCameras()) ?: return null
-        return connectedWithoutConfirm(session, record.copy(host = host))
+        val target = if (isCameraAp) {
+            val camera = environment.discoverOnCameraAp(record.cameraName) ?: return null
+            record.copy(host = camera.host, cameraName = camera.name)
+        } else {
+            record.copy(host = discovered().dialableHostFor(record) ?: return null)
+        }
+        val session = postConfirmSession(environment, target, target.host, usbCameras()) ?: return null
+        return connectedWithoutConfirm(session, target)
     }
     if (!isCameraAp) {
         return withTimeoutOrNull(FIRST_PAIR_RECONNECT_TIMEOUT_MILLIS) {
@@ -331,7 +363,10 @@ private suspend fun connectedWithoutConfirm(session: CameraSession, record: Save
         try {
             session.connect()
             val connected = session.state.value as? CameraSessionState.Connected
-            if (connected != null && !askedForConfirm && !asksForConfirm(session.connectionProgress.value.phase)) {
+            if (connected != null && !askedForConfirm && !asksForConfirm(session.connectionProgress.value.phase) &&
+                (record.transport != SavedCameraTransport.CAMERA_ACCESS_POINT ||
+                    matchesApIdentity(record.cameraName, connected.identity.name))
+            ) {
                 paired =
                     PairedCamera(
                         session = session,
