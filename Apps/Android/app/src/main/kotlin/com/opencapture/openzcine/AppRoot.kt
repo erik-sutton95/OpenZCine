@@ -72,13 +72,30 @@ internal class AppRoot(
     private val app = context.applicationContext
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    var monitorSession by mutableStateOf(demo?.first)
+    private var currentSession by mutableStateOf(demo?.first)
+    var monitorSession: CameraSession?
+        get() = currentSession
+        set(value) {
+            if (value === currentSession) return
+            currentSession = value
+            liveStream?.selectSource(streamSource)
+        }
 
     /**
      * The HDMI capture feed beside a capture-only session. Non-null exactly while the monitor is on
      * the HDMI path; closed (CameraX unbind) whenever the monitor exits.
      */
-    var uvcSource by mutableStateOf<UvcFrameSource?>(null)
+    private var currentCapture by mutableStateOf<UvcFrameSource?>(null)
+    var uvcSource: UvcFrameSource?
+        get() = currentCapture
+        set(value) {
+            if (value === currentCapture) return
+            currentCapture = value
+            liveStream?.selectSource(streamSource)
+        }
+
+    private val streamSource: LiveFrameSource?
+        get() = monitorSession?.let { uvcSource ?: (it as? SwiftCoreCameraSession)?.liveFrames }
 
     /**
      * A monitor reached from a saved card retains that exact profile. Link settings may then leave
@@ -94,10 +111,11 @@ internal class AppRoot(
      */
     val liveStream: LiveStreamAdoption? =
         LiveStreamAdoption.create(app, scope) {
-            liveStreamRoute(monitorSession != null, uvcSource != null, activeSavedCamera?.transport)
+            liveStreamRoute(streamSource != null, uvcSource != null, activeSavedCamera?.transport)
         }?.also { stream ->
+            stream.selectSource(streamSource)
             scope.launch {
-                snapshotFlow { Triple(monitorSession, uvcSource, activeSavedCamera?.transport) }
+                snapshotFlow { activeSavedCamera?.transport }
                     .collect { stream.coordinator.refresh() }
             }
         }

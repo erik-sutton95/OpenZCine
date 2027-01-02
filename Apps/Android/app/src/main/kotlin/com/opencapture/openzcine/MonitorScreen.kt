@@ -1542,10 +1542,6 @@ internal fun MonitorScreen(
                 !isVerticalFeed && !isCommand, liveBackdrop::setActive)
             DisposableEffect(liveBackdrop, pictureFrameSource) { onDispose { liveBackdrop.sourceChanged() } }
         }
-        // A changed or retired picture source leaves the stream without a source size until its next picture.
-        if (liveStream != null) {
-            DisposableEffect(liveStream, pictureFrameSource) { onDispose { liveStream.pictureEnded() } }
-        }
         // Local framing is deliberately read from the operator store rather
         // than the camera session: grid/crosshair/guides are composited over
         // the existing feed zone and never alter the Nikon Grid Display.
@@ -2730,7 +2726,7 @@ internal fun MonitorScreen(
                                 }
                                 wearRelay.ingestPresentedFrame(session, frame, bitmap, baker)
                                 liveBackdrop?.accept(pictureFrameSource, bitmap, look)
-                                liveStream?.accept(frame, bitmap, look,
+                                liveStream?.accept(pictureFrameSource, frame, bitmap, look,
                                     liveStreamPictureAspect(bitmap.width, bitmap.height,
                                         localFraming.horizontalPresentationScale, localFraming.verticalPresentationScale))
                             },
@@ -2993,10 +2989,13 @@ internal fun MonitorScreen(
             val layout = geometry.layout
             val anchor = com.opencapture.monitorui.LiveStreamOverlayPlacement.anchor(
                 layout.topDeck, layout.viewportWidth, layout.safeTop, layout.safeTrailing)
-            com.opencapture.opencine.appkitnative.LiveStreamOverlay(it.coordinator,
-                Modifier.align(Alignment.TopStart).offset(0.dp, anchor.y.dp)
-                    .size(anchor.x.coerceAtLeast(0f).dp, (layout.viewportHeight - anchor.y).coerceAtLeast(0f).dp),
-                teleprompter = assists.shared.teleprompter)
+            // A pending microphone prompt belongs to the source that requested Go live.
+            key(pictureFrameSource) {
+                com.opencapture.opencine.appkitnative.LiveStreamOverlay(it.coordinator,
+                    Modifier.align(Alignment.TopStart).offset(0.dp, anchor.y.dp)
+                        .size(anchor.x.coerceAtLeast(0f).dp, (layout.viewportHeight - anchor.y).coerceAtLeast(0f).dp),
+                    teleprompter = assists.shared.teleprompter)
+            }
         }
 
         gyroState?.takeIf { state ->

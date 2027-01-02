@@ -3,16 +3,20 @@ package com.opencapture.openzcine
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
+import com.opencapture.monitorui.isRunning
 import com.opencapture.opencine.appkitnative.LiveStreamComposition
 import com.opencapture.opencine.appkitnative.LiveStreamCoordinator
 import com.opencapture.opencine.appkitnative.LiveStreamSource
 import com.opencapture.opencine.media.FeedEffectsRenderPlan
 import com.opencapture.opencine.nikon.LiveFrame
+import com.opencapture.opencine.nikon.LiveFrameSource
 import com.opencapture.opencine.nikon.SavedCameraTransport
 import com.opencapture.opencine.runtime.MonitorCleanPictureTap
 import com.opencapture.opencine.streaming.StreamConnectionRoute
 import com.opencapture.opencine.streaming.StreamingNative
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 private const val TAG = "ZCLiveStream"
 
@@ -59,7 +63,7 @@ internal fun liveStreamPictureAspect(width: Int, height: Int, scaleX: Float, sca
 internal class LiveStreamAdoption private constructor(
     private val cleanPicture: MonitorCleanPictureTap,
     route: () -> StreamConnectionRoute?,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     context: Context,
 ) : AutoCloseable {
     @Volatile private var picture: LiveStreamSource? = null
@@ -74,11 +78,29 @@ internal class LiveStreamAdoption private constructor(
         scope = scope,
     )
 
+    private val owner = LiveStreamPictureOwner(::stopForSourceChange)
+
+    /** Only the retained root selects a source. Recreating the monitor keeps the same owner. */
+    fun selectSource(source: LiveFrameSource?) {
+        owner.select(source, coordinator.state.value.phase.isRunning)
+        picture = null
+        coordinator.refresh()
+    }
+
+    private fun stopForSourceChange() {
+        coordinator.stop()
+        scope.launch {
+            coordinator.state.first { !it.phase.isRunning }
+            owner.publisherEnded()
+        }
+    }
+
     /**
      * Main thread, once per presented picture of the monitor's camera. [aspect] is the shape the
      * monitor shows it at while de-squeeze is on (null keeps the picture's own).
      */
-    fun accept(frame: LiveFrame, bitmap: Bitmap, plan: FeedEffectsRenderPlan?, aspect: Float?) {
+    fun accept(source: LiveFrameSource, frame: LiveFrame, bitmap: Bitmap, plan: FeedEffectsRenderPlan?, aspect: Float?) {
+        if (!owner.accepts(source)) return
         val size = LiveStreamSource(bitmap.width, bitmap.height, null, null)
         if (size != picture) {
             picture = size
@@ -86,15 +108,10 @@ internal class LiveStreamAdoption private constructor(
         }
         cleanPicture.setPictureAspect(aspect)
         // An HDR picture is not the identity SDR the tap expects; the stream keeps its last frame.
-        if (!cleanPicture.wantsFrames || decodedLiveFeedColorMode(bitmap) != LiveFeedColorMode.SDR) return
+        if (!coordinator.state.value.phase.isRunning || !cleanPicture.wantsFrames ||
+            decodedLiveFeedColorMode(bitmap) != LiveFeedColorMode.SDR
+        ) return
         cleanPicture.submitBitmap(bitmap, frame.timestampNanos, plan ?: FeedEffectsRenderPlan.IDENTITY)
-    }
-
-    /** The monitor's picture source went away: no source until the next picture. */
-    fun pictureEnded() {
-        if (picture == null) return
-        picture = null
-        coordinator.refresh()
     }
 
     override fun close() {

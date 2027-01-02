@@ -2,6 +2,7 @@ import CoreGraphics
 import OpenCineAppKitApple
 import OpenCineApple
 import OpenCineStreaming
+import UIKit
 
 /// Live streaming's host values: the keychain service, the route (`liveStreamRoute`), the live
 /// picture's size and the clean picture tap fed from `publishNativeFrame`. Nothing here sends a
@@ -13,25 +14,81 @@ extension NativeAppModel {
                 keychainService: "com.opencapture.openzcine.live-stream",
                 route: { [weak self] in self?.liveStreamRoute },
                 source: { [weak self] in self?.liveStreamSource },
-                attachPicture: { [weak self] in self?.liveStreamTap = $0 },
+                attachPicture: { [weak self] tap in self?.attachLiveStreamTap(tap) },
                 microphoneAccess: { [weak self] in
-                    self?.voiceControl.disarm()
-                    return await LiveStreamHost.systemMicrophoneAccess()
+                    guard let self else { return false }
+                    return await self.authorizeLiveStreamPicture {
+                        self.voiceControl.disarm()
+                        return await LiveStreamHost.systemMicrophoneAccess()
+                    }
                 }))
+    }
+
+    /// One Go live, including time spent waiting for microphone permission. A replacement
+    /// session can have exactly the same route, dimensions and camera name.
+    @MainActor final class LiveStreamPicture {
+        typealias Submit = @MainActor (CGImage, MonitorImageEffects) -> Void
+        let owner: NativePictureOwner
+        fileprivate var submit: Submit?
+
+        init(owner: NativePictureOwner) { self.owner = owner }
+    }
+
+    func authorizeLiveStreamPicture(request: @MainActor () async -> Bool) async -> Bool {
+        guard let owner = liveStreamOwner else { return false }
+        let pending = LiveStreamPicture(owner: owner)
+        liveStreamPicture = pending
+        let granted = await request()
+        guard liveStreamPicture === pending else { return false }
+        guard granted, owner.matches(liveStreamOwner) else {
+            liveStreamPicture = nil
+            return false
+        }
+        return true
+    }
+
+    private func attachLiveStreamTap(_ tap: MonitorCleanPictureTap?) {
+        guard let tap else {
+            liveStreamPicture = nil
+            return
+        }
+        attachLiveStreamPicture { image, effects in
+            tap.submit(image, effects: effects, timeNs: nil)
+        }
+    }
+
+    func attachLiveStreamPicture(_ submit: @escaping LiveStreamPicture.Submit) {
+        guard let binding = liveStreamPicture, binding.owner.matches(liveStreamOwner) else {
+            return
+        }
+        binding.submit = submit
+    }
+
+    func endLiveStream() {
+        liveStreamPicture = nil
+        liveStream?.stop()
+    }
+
+    func submitLiveStreamPicture(_ clean: UIImage, owner: NativePictureOwner) {
+        guard let binding = liveStreamPicture, let submit = binding.submit else { return }
+        guard owner.matches(binding.owner), owner.matches(liveStreamOwner) else {
+            endLiveStream()
+            return
+        }
+        if let picture = clean.cgImage { submit(picture, liveStreamEffects) }
     }
 
     /// The picture as it arrives: the live view JPEG (up to 1024x768) or the capture card's frame.
     /// Neither states a rate.
     var liveStreamSource: StreamSourceFormat? {
-        guard liveStreamRoute != nil, let size = liveFrameImage?.size, size.width >= 2,
-            size.height >= 2
+        guard liveStreamRoute != nil, nativeInspectorFrame != nil, let image = liveFrameImage,
+            image.size.width >= 2, image.size.height >= 2
         else {
             return nil
         }
-        let scale = liveFrameImage?.scale ?? 1
         return StreamSourceFormat(
-            width: Int((size.width * scale).rounded()),
-            height: Int((size.height * scale).rounded()),
+            width: Int((image.size.width * image.scale).rounded()),
+            height: Int((image.size.height * image.scale).rounded()),
             frameRate: nil)
     }
 
