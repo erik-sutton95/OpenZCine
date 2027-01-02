@@ -3,7 +3,6 @@ package com.opencapture.openzcine.pairing
 import com.opencapture.opencine.core.ConnectionFailure
 import com.opencapture.opencine.nikon.CameraConnectionFailure
 import com.opencapture.opencine.nikon.NikonBodyWake
-import com.opencapture.opencine.nikon.NikonHosts
 import com.opencapture.openzcine.R
 import com.opencapture.opencine.nikon.CameraConnectionPhase
 import com.opencapture.opencine.nikon.CameraConnectionProgress
@@ -27,10 +26,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import com.opencapture.opencine.nikon.SavedCameraRecord
 import com.opencapture.opencine.nikon.SavedCameraRecords
 import com.opencapture.opencine.nikon.SavedCameraTransport
@@ -246,7 +243,9 @@ internal class SavedCameraConnector(
         var handoffSucceeded = false
         // May still be the non-dialable pending key here: a camera-AP setup resolves it by
         // discovery on the live link AFTER the join below (#327).
-        var host = resolvedHost(record) ?: record.host
+        var host = if (record.transport == SavedCameraTransport.CAMERA_ACCESS_POINT) record.host
+            else resolvedHost(record) ?: record.host
+        var expectedName = record.cameraName
         try {
             if (record.transport == SavedCameraTransport.USB_C) {
                 val source =
@@ -295,17 +294,12 @@ internal class SavedCameraConnector(
                 // Wi-Fi association can complete before the camera answers PTP-IP Init; racing
                 // that window surfaces rejectedInitiator.
                 delay(CAMERA_AP_POST_JOIN_SETTLE_MILLIS)
-                // Discover on the live link with a FRESH browse: results from the pre-join
-                // network are stale here (#327).
-                if (!NikonHosts.isDialableHost(host)) {
-                    host =
-                        withTimeoutOrNull(CAMERA_AP_DISCOVER_AFTER_JOIN_MILLIS) {
-                            environment.hotspotCameras.first { it.isNotEmpty() }.first().host
-                        }
-                            ?: throw SavedCameraConnectException(
-                                copy.text(R.string.conn_ap_camera_not_found, ssid), reason = ConnectionFailure.Reason.NotFound,
-                            )
-                }
+                val camera = environment.discoverOnCameraAp(record.cameraName)
+                    ?: throw SavedCameraConnectException(
+                        copy.text(R.string.conn_ap_camera_not_found, ssid), reason = ConnectionFailure.Reason.NotFound,
+                    )
+                host = camera.host
+                expectedName = camera.name
             } else if (discoveryFor(record) == null && record.host !in aliveHosts.value) {
                 // A router or hotspot setup the list does not see is dialled at its stored address
                 // blind. Ask the network first: a body that answers goes on, a silent one ends here
@@ -369,6 +363,12 @@ internal class SavedCameraConnector(
                 try {
                     attemptSession.connect()
                     val connected = attemptSession.state.value as? CameraSessionState.Connected
+                    if (isCameraAp && connected != null && !matchesApIdentity(expectedName, connected.identity.name)) {
+                        throw SavedCameraConnectException(
+                            copy.text(R.string.conn_ap_camera_not_found, cameraApSsid ?: record.wifiSsid.orEmpty()),
+                            reason = ConnectionFailure.Reason.NotFound,
+                        )
+                    }
                     pairedCamera =
                         if (pairingWasConfirmed) {
                             // A saved profile was rejected and Nikon accepted a fresh pairing:
@@ -381,7 +381,7 @@ internal class SavedCameraConnector(
                                 environment,
                                 record.copy(
                                     host = host,
-                                    cameraName = connected?.identity?.name ?: record.cameraName,
+                                    cameraName = connected?.identity?.name ?: expectedName,
                                     lastSeenAtEpochMillis = System.currentTimeMillis(),
                                 ),
                                 discovered = { discoveredCameras.value },

@@ -3,6 +3,7 @@ package com.opencapture.openzcine.pairing
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.net.nsd.NsdManager
 import android.os.Build
 import android.util.Log
@@ -107,7 +108,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.emptyFlow
 import com.opencapture.monitorui.MonitorIcon
 import com.opencapture.opencine.nikon.SavedCameraRecord
 import com.opencapture.opencine.nikon.SavedCameraTransport
@@ -201,6 +202,8 @@ public class PairingEnvironment(
      * No-op in demo harnesses.
      */
     public val primeCameraApScan: (ssid: String) -> Unit = {},
+    /** A cold discovery on the current association. Scripts may supply their own cold flow. */
+    public val cameraApCameras: () -> Flow<List<DiscoveredCamera>> = { hotspotCameras },
 )
 
 /**
@@ -247,6 +250,21 @@ public fun realPairingEnvironment(
         releaseCameraAp = joiner::release,
         primeCameraApScan = { joiner.primeScan() },
         hotspotCameras = discovery.cameras(),
+        cameraApCameras = {
+            val network = joiner.network()
+            if (network == null) emptyFlow() else {
+                val connectivity = context.getSystemService(ConnectivityManager::class.java)
+                CameraDiscovery(
+                    AndroidNsdBrowser(context.getSystemService(NsdManager::class.java), network) { address ->
+                        // Older Android releases browse every interface. Only on-link
+                        // addresses belonging to this association can reach the dialer.
+                        network == joiner.network() && connectivity.getLinkProperties(network)?.routes?.any {
+                            !it.isDefaultRoute && it.matches(address)
+                        } == true
+                    },
+                ).cameras()
+            }
+        },
         createSession = { host ->
             reporting { logger ->
                 SwiftCoreCameraSession(
@@ -708,7 +726,7 @@ public fun PairingExperience(
      * Opens the monitor on the attached HDMI capture device — picture only,
      * no PTP session and no saved camera.
      */
-    onStartHdmiMonitor: () -> Unit,
+    onStartHdmiMonitor: suspend () -> Boolean,
     onShowSavedCameras: (() -> Unit)? = null,
     /**
      * The way out of the wizard for a device that will not pair a camera — the watcher-only
@@ -738,6 +756,10 @@ public fun PairingExperience(
             script?.start ?: PairingFlowState.initial(isPairingPermissionGranted(context))
         )
     }
+    val hdmi = rememberPermissionGate("pairing.hdmi", listOf(Manifest.permission.CAMERA)) {
+        if (flow.path == PairingPath.HDMI_CAPTURE && flow.step == PairingStep.PREPARE) flow = flow.advance()
+    }
+    val needsHdmiPermission = flow.path == PairingPath.HDMI_CAPTURE && !hdmi.granted
     var phase by remember { mutableStateOf<PairingPhase>(PairingPhase.Idle) }
     // The SSID actually joined this run — recorded on the saved profile so a
     // reconnect can rejoin the same camera AP.
@@ -825,6 +847,13 @@ public fun PairingExperience(
                 try {
                     session.connect()
                     val connected = session.state.value as? CameraSessionState.Connected
+                    if (savedCamera.transport == SavedCameraTransport.CAMERA_ACCESS_POINT && connected != null &&
+                        !matchesApIdentity(savedCamera.cameraName, connected.identity.name)
+                    ) {
+                        withContext(NonCancellable) { session.disconnect() }
+                        phase = PairingPhase.Error(unreachableMessage)
+                        return@launch
+                    }
                     // USB-C pairs in-session over the cable — there is no
                     // Wi-Fi-restart / confirm-on-body step (matches iOS, which
                     // uses the USB session directly). Only the Wi-Fi paths run
@@ -854,7 +883,9 @@ public fun PairingExperience(
                                 cameraName = connected?.identity?.name ?: savedCamera.cameraName,
                                 lastSeenAtEpochMillis = System.currentTimeMillis(),
                             )
-                        onPairingProfilePrepared(preparedProfile)
+                        if (savedCamera.transport != SavedCameraTransport.CAMERA_ACCESS_POINT || connected != null) {
+                            onPairingProfilePrepared(preparedProfile)
+                        }
                         val pin = pairingConfirmed?.pin
                         phase = PairingPhase.ConfirmOnCamera(pin)
                         withContext(NonCancellable) { session.disconnect() }
@@ -1042,16 +1073,11 @@ public fun PairingExperience(
                     // Association can finish before the camera answers PTP-IP
                     // Init; match the saved-reconnect settle before handshaking.
                     delay(CAMERA_AP_POST_JOIN_SETTLE_MILLIS)
-                    // Discover on the live link — no fixed camera-AP IP. The window matches the
-                    // saved-reconnect one (and iOS's 45s browse): 3s regularly lost the race
-                    // against a body still bringing up mDNS after association.
-                    val host =
-                        cameras.firstOrNull()?.host
-                            ?: withTimeoutOrNull(CAMERA_AP_DISCOVER_AFTER_JOIN_MILLIS) {
-                                environment.hotspotCameras.first { it.isNotEmpty() }.first().host
-                            }
-                    if (host != null) {
-                        connect(host)
+                    cameras = emptyList()
+                    val camera = environment.discoverOnCameraAp(expected = null)
+                    if (camera != null) {
+                        cameras = listOf(camera)
+                        connect(camera.host)
                     } else {
                         onDiagnosticPhase("failed.noCameraOnAp")
                         phase =
@@ -1121,7 +1147,7 @@ public fun PairingExperience(
     // touches USB, USB enumeration never scans or joins a network, and HDMI
     // only ever asks CameraX whether a capture device is enumerated.
     if (flow.step == PairingStep.DISCOVER) {
-        LaunchedEffect(environment, flow.path) {
+        LaunchedEffect(environment, flow.path, needsHdmiPermission) {
             when (flow.path) {
                 PairingPath.USB_C -> {
                     cameras = emptyList()
@@ -1143,6 +1169,12 @@ public fun PairingExperience(
                     }
                 }
                 PairingPath.HDMI_CAPTURE -> {
+                    hdmiCaptureReady = false
+                    if (needsHdmiPermission) {
+                        cancelWork()
+                        retreat()
+                        return@LaunchedEffect
+                    }
                     cameras = emptyList()
                     usbCameras = emptyList()
                     // Same reasoning as the USB poll: attach delivery is not
@@ -1261,7 +1293,16 @@ public fun PairingExperience(
     fun selectDiscovered(id: String) {
         if (!pairingAcceptsSelection(phase)) return
         when {
-            id == HDMI_DEVICE_ID -> onStartHdmiMonitor()
+            id == HDMI_DEVICE_ID -> {
+                if (!hdmi.granted || !hdmiCaptureReady) return
+                connectingName = resources.getString(R.string.pairing_hdmi_device_title)
+                phase = PairingPhase.Handshaking
+                work.value = scope.launch {
+                    if (!onStartHdmiMonitor()) {
+                        phase = PairingPhase.Error(resources.getString(R.string.pairing_error_hdmi))
+                    }
+                }
+            }
             id.startsWith(USB_DEVICE_PREFIX) ->
                 usbCameras.firstOrNull { USB_DEVICE_PREFIX + it.token == id }?.let(::connectUsb)
             else -> cameras.firstOrNull { it.host == id }?.let { camera ->
@@ -1285,6 +1326,8 @@ public fun PairingExperience(
             flow.step == PairingStep.CHOOSE_PATH || flow.isFinalStep && flow.step != PairingStep.NETWORK -> null
             flow.step == PairingStep.NETWORK -> stringResource(R.string.pairing_connect_my_camera)
             // The permission is asked from the step's own button; Settings once Android stops asking.
+            flow.step == PairingStep.PREPARE && needsHdmiPermission ->
+                stringResource(if (hdmi.needsSettings) R.string.status_settings else R.string.action_allow)
             flow.step == PairingStep.PERMISSIONS && !network.granted ->
                 stringResource(if (network.needsSettings) R.string.status_settings else R.string.action_allow)
             else -> stringResource(R.string.action_continue)
@@ -1354,6 +1397,8 @@ public fun PairingExperience(
                         onShareDiagnostics?.invoke()
                     } else if (flow.step == PairingStep.NETWORK && flow.path == PairingPath.CAMERA_ACCESS_POINT) {
                         connectMyCamera()
+                    } else if (flow.step == PairingStep.PREPARE && needsHdmiPermission) {
+                        hdmi.request()
                     } else if (flow.step == PairingStep.PERMISSIONS && !network.granted) {
                         network.request()
                     } else {

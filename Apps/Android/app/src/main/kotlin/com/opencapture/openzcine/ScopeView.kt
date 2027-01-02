@@ -301,7 +301,7 @@ private suspend fun pumpLiveScopes(
     val collector = launch {
         frames.collect { frame ->
             generation += 1
-            latest.set(LiveScopeInput(generation, frame.jpegData))
+            frame.picture()?.let { latest.set(LiveScopeInput(generation, it)) }
         }
     }
     val tap = ScopeFrameTap()
@@ -312,7 +312,7 @@ private suspend fun pumpLiveScopes(
             val next = latest.get() ?: return@MonitorAssistScopeSource null
             if (next.generation == lastGeneration) return@MonitorAssistScopeSource null
             lastGeneration = next.generation
-            tap.reduce(next.jpeg)?.let { inputs.samples(it, includePoints) } ?: ScopeSamples.EMPTY
+            tap.reduce(next.picture)?.let { inputs.samples(it, includePoints) }
         }, inputs.configuration(look), inputs.policy, bus, thermalMultiplier)
     } finally {
         collector.cancel()
@@ -320,7 +320,7 @@ private suspend fun pumpLiveScopes(
     }
 }
 
-private data class LiveScopeInput(val generation: Long, val jpeg: ByteArray)
+private data class LiveScopeInput(val generation: Long, val picture: FramePixels)
 
 /** One reduced frame ready for the core sampler. */
 internal class ReducedScopeFrame(
@@ -330,6 +330,25 @@ internal class ReducedScopeFrame(
     val bytesPerRow: Int,
     val publication: Long = 0L,
 )
+
+/** Read a bounded grid from the current capture lease into the sampler's reusable RGBA buffer. */
+internal fun FramePixels.Decoded.reduceForScopes(reusable: ByteArray): ReducedScopeFrame? = read { pixels ->
+    val w = min(width, REDUCTION_MAX_WIDTH)
+    val h = (height * w / width).coerceAtLeast(1)
+    val rgba = reusable.takeIf { it.size == w * h * 4 } ?: ByteArray(w * h * 4)
+    var dest = 0
+    for (y in 0 until h) {
+        val row = (y * height / h) * width
+        for (x in 0 until w) {
+            val argb = pixels[row + x * width / w]
+            rgba[dest++] = (argb shr 16).toByte()
+            rgba[dest++] = (argb shr 8).toByte()
+            rgba[dest++] = argb.toByte()
+            rgba[dest++] = -1
+        }
+    }
+    ReducedScopeFrame(rgba, w, h, w * 4)
+}
 
 /**
  * JPEG → small RGBA reduction, allocation-free in steady state: the JPEG is
@@ -350,7 +369,12 @@ private class ScopeFrameTap {
         rgba = ByteArray(0)
     }
 
-    fun reduce(jpeg: ByteArray): ReducedScopeFrame? {
+    fun reduce(picture: FramePixels): ReducedScopeFrame? = when (picture) {
+        is FramePixels.Decoded -> picture.reduceForScopes(rgba)?.also { rgba = it.rgba }
+        is FramePixels.Jpeg -> reduceJpeg(picture.bytes)
+    }
+
+    private fun reduceJpeg(jpeg: ByteArray): ReducedScopeFrame? {
         BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, boundsOptions)
         if (boundsOptions.outWidth <= 0) return null
         var sample = 1

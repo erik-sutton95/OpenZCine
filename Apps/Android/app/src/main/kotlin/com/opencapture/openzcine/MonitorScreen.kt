@@ -1,5 +1,6 @@
 package com.opencapture.openzcine
 
+import com.opencapture.monitorui.isRunning
 import com.opencapture.opencine.appkit.MonitorReadoutTile
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
@@ -1605,11 +1606,13 @@ internal fun MonitorScreen(
                                 lifecycleState.isAtLeast(Lifecycle.State.STARTED)
                         }
             }
-        // Every preview consumer takes this monitor-only path. In DISP 3 it
-        // becomes null before feed, audio, scope, health, or wearable effects
-        // can hold the shared Swift source open, so its final collector ends
-        // live view.
-        val monitorFrameSource = monitorPreviewFrameSource(activeFrameSource, isCommand)
+        val scopes = scopesShown { assists.shared.rendersLive(it, effectiveDisplayMode, isPhotographyMode) }
+        val publishing = liveStream?.coordinator?.state?.collectAsState()?.value?.phase?.isRunning == true
+        val monitorFrameSource = monitorPreviewFrameSource(
+            activeFrameSource, isCommand, publisherActive = publishing,
+            watchReachable = wearRelayForeground && wearRelay.reachable,
+            scopesActive = scopes.isNotEmpty(),
+        )
         val referenceStore = reference?.takeIf { !borrowed && availability == MonitorDataAvailability.OWNING }
         val referenceCapture = remember(referenceStore, monitorFrameSource, sessionState) {
             referenceStore?.let { MonitorReferenceCapture<MonitorReferenceFrame>() }
@@ -1688,10 +1691,7 @@ internal fun MonitorScreen(
         LaunchedEffect(wearRelay, watchRelayState) {
             wearRelay.publishState(watchRelayState)
         }
-        // Health collection deliberately owns no demo or command-dashboard
-        // subscription: only the real Swift live source is evidence of a
-        // camera stream, and DISP 3 must still send EndLiveView when it loses
-        // the final preview consumer.
+        // Health follows real picture demand and never keeps the camera open by itself.
         val healthFrameSource =
             monitorFrameSource?.takeIf { it === swiftLiveFrameSource }
         // The BODY's recording rate, not the preview pull rate. iOS scores against
@@ -2130,7 +2130,6 @@ internal fun MonitorScreen(
                 group = setting.kind.captureGroup,
             )
         }
-        val scopes = scopesShown { assists.shared.rendersLive(it, effectiveDisplayMode, isPhotographyMode) }
         val emptyScopes = remember { MutableStateFlow(com.opencapture.opencine.media.ScopeAssistBundle.EMPTY) }
         val scopeSource = monitorFrameSource?.let { source -> rememberNikonLiveScopeBundles(scopes,
             assists.shared, exposureAssistCameraInput, thermalTier, source, powerSave) } ?: emptyScopes

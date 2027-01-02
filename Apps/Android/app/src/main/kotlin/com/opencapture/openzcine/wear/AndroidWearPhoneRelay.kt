@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.wearable.CapabilityClient
@@ -51,6 +54,8 @@ internal class AndroidWearPhoneRelay(context: Context) {
     private val capabilityClient by lazy { Wearable.getCapabilityClient(applicationContext) }
     private val handler = Handler(Looper.getMainLooper())
     private val relayScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    var reachable by mutableStateOf(false)
+        private set
     private var gate: AtomicReference<UUID?>? = null
     private var messageListener: MessageClient.OnMessageReceivedListener? = null
     private var capabilityListener: CapabilityClient.OnCapabilityChangedListener? = null
@@ -110,7 +115,7 @@ internal class AndroidWearPhoneRelay(context: Context) {
             if (info.name == WearRelayTransport.WEAR_CAPABILITY) {
                 val window = gate.get() ?: return@OnCapabilityChangedListener
                 val nodes = info.nodes.map { it.id }.toSet()
-                operator { owner.acceptNodes(nodes, window) }
+                operator { acceptNodes(nodes, window) }
             }
         }
         messageListener = message
@@ -121,13 +126,21 @@ internal class AndroidWearPhoneRelay(context: Context) {
             .addOnSuccessListener { info ->
                 val window = gate.get() ?: return@addOnSuccessListener
                 val nodes = info.nodes.map { it.id }.toSet()
-                operator { owner.acceptNodes(nodes, window) }
+                operator { acceptNodes(nodes, window) }
             }.addOnFailureListener {
                 val window = gate.get() ?: return@addOnFailureListener
-                operator { owner.acceptNodes(emptySet(), window) }
+                operator { acceptNodes(emptySet(), window) }
             }
     }
+
+    private fun acceptNodes(nodes: Set<String>, window: UUID) {
+        if (gate?.get() != window || owner.source != window) return
+        owner.acceptNodes(nodes, window)
+        reachable = nodes.isNotEmpty()
+    }
+
     fun deactivate() {
+        reachable = false
         gate?.set(null)
         gate = null
         owner.deactivate()

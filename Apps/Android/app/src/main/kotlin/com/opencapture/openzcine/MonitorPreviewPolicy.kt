@@ -3,19 +3,15 @@ package com.opencapture.openzcine
 import com.opencapture.opencine.nikon.CameraRecordingState
 import com.opencapture.opencine.nikon.LiveFrameSource
 
-/**
- * Returns the monitor-owned live source only while a preview-bearing monitor
- * mode is visible. Command mode deliberately has no *preview* consumers, so
- * decode, scopes, audio and the wearable relay all stop there.
- *
- * This is not the whole story for command mode any more: the timecode readout
- * keeps the raw source (see `monitorTimecodeFrameSource`), because timecode
- * only exists in the live-view frame header.
- */
+/** Command hides the local picture. External outputs and visible scopes still need decoded frames.
+ * A relay broadcaster collects source frames independently of this monitor subscription. */
 internal fun monitorPreviewFrameSource(
     source: LiveFrameSource?,
     isCommandMode: Boolean,
-): LiveFrameSource? = source?.takeIf { !isCommandMode }
+    publisherActive: Boolean = false,
+    watchReachable: Boolean = false,
+    scopesActive: Boolean = false,
+): LiveFrameSource? = source?.takeIf { !isCommandMode || publisherActive || watchReachable || scopesActive }
 
 /**
  * The source the live-timecode readout observes.
@@ -25,8 +21,7 @@ internal fun monitorPreviewFrameSource(
  * property. Ending live view there froze the clock at whatever the last
  * pre-command frame carried, which reads as plausible and is actively wrong
  * while the camera rolls (#271). So the timecode collector deliberately keeps
- * the raw source in every DISP mode; everything else still drops out through
- * [monitorPreviewFrameSource].
+ * the raw source in every DISP mode, even with no picture consumers.
  */
 internal fun monitorTimecodeFrameSource(source: LiveFrameSource?): LiveFrameSource? = source
 

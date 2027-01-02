@@ -7,6 +7,7 @@ import com.opencapture.opencine.media.MonitorTransfer
 import com.opencapture.openzcine.bridge.SwiftCore
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.hardware.HardwareBuffer
@@ -16,6 +17,7 @@ import android.os.HandlerThread
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.opencapture.opencine.runtime.bitmapVulkanUniforms
 import com.opencapture.openpocketcine.feed.OpcVulkan
+import java.nio.ByteBuffer
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
@@ -28,6 +30,34 @@ import org.junit.runner.RunWith
 /** SIMULATED known pixels through actual JNI, Vulkan sampling and native WSI readback. */
 @RunWith(AndroidJUnit4::class)
 class NikonBitmapColorContractTest {
+    @Test fun hdmiRedBarReachesTheScopeAndRelayWithTheSameColor() {
+        assertTrue("The staged Swift library is required", SwiftCore.isAvailable)
+        val pool = CapturePixelPool()
+        val encoder = CaptureJpegEncoder()
+        // UVC default BT.601 tag on HD, and SD with no matrix tag. Each row is a red bar.
+        for ((height, fullRange, codes) in listOf(
+            Triple(1080, false, listOf(63, 102, 240)),
+            Triple(1080, true, listOf(54, 99, 255)),
+            Triple(480, false, listOf(81, 90, 240)),
+            Triple(480, true, listOf(76, 85, 255)),
+        )) {
+            val standard = if (height >= 720) 1 else 0
+            val converter = Yuv420Converter(SwiftCore.captureColorCoefficients(height, standard, fullRange))
+            fun plane(value: Int, size: Int) =
+                YuvPlane(ByteBuffer.wrap(ByteArray(size * size) { value.toByte() }), size, 1)
+            val pixels = checkNotNull(pool.write(16, 16) {
+                converter.convert(16, 16, plane(codes[0], 16), plane(codes[1], 8), plane(codes[2], 8), it)
+            })
+            val scope = checkNotNull(pixels.reduceForScopes(ByteArray(0)))
+            val sample = scope.rgba.take(3).map { it.toInt() and 255 }
+            assertTrue(sample[0] >= 253 && sample[1] <= 2 && sample[2] <= 2)
+            val jpeg = checkNotNull(CaptureFrame(1, pixels, null).relayJpeg(true, encoder::encode))
+            val image = checkNotNull(BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size))
+            val color = image.getPixel(8, 8)
+            assertTrue(Color.red(color) >= 250 && Color.green(color) <= 5 && Color.blue(color) <= 5)
+        }
+    }
+
     @Test fun actualNikonJniFalseColorUsesTheSharedEncodedSignalLattice() {
         assertTrue("The actual staged Nikon JNI library is required", SwiftCore.isAvailable)
         for ((ordinal, transfer) in listOf(0 to MonitorTransfer.LOG3G10, 1 to MonitorTransfer.NLOG)) {

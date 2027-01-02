@@ -175,7 +175,7 @@ struct NikonIntervalFooter: View {
 
     private func controlRow(settings: NikonIntervalSettings, running: Bool) -> some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-            let now = NativeAppModel.intervalClock()
+            let now = model.intervalReadoutClock
             let run = model.intervalRun
             let blocked = model.intervalBlockedReason
             row(

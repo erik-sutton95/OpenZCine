@@ -86,10 +86,11 @@ public class SharedPreferencesSavedCameraStore internal constructor(private val 
                 saved.host, saved.cameraName, saved.transport, saved.lastSeenAtEpochMillis, saved.wifiSsid, before, networkName,
             ),
         )
-        val record = current.firstOrNull { candidate ->
-            candidate.transport == saved.transport &&
-                (candidate.host == saved.host || SavedCameraRecords.cameraNamesMatch(candidate.cameraName, saved.cameraName))
-        } ?: saved
+        val setups = current.filter { it.transport == saved.transport }
+        val record = setups.firstOrNull {
+            it.host == saved.host && SavedCameraRecords.cameraNamesMatch(it.cameraName, saved.cameraName)
+        } ?: setups.firstOrNull { SavedCameraRecords.cameraNamesMatch(it.cameraName, saved.cameraName) }
+            ?: setups.singleOrNull { it.host == saved.host } ?: saved
         return record to SavedCameraRecords.createdSetup(before, current)
     }
 

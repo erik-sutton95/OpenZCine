@@ -1,0 +1,9 @@
+phase,confirmed,begin,accepted,stop,close
+preparing,queued,preparing,preparing,cancelled,preparing
+queued,queued,initiating,queued,cancelled,queued
+initiating,initiating,initiating,exposing,stopping,initiating
+exposing,exposing,exposing,exposing,due,closing
+closing,closing,closing,closing,closing,closing
+cancelled,cancelled,cancelled,cancelled,cancelled,cancelled
+stopping,stopping,stopping,due,stopping,stopping
+due,due,due,due,due,closing

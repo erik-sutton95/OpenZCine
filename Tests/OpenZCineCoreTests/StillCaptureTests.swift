@@ -316,3 +316,54 @@ struct StillCaptureTests {
 @Test func aDriveEnumOfOnlyExcludedPositionsIsEmpty() {
     #expect(StillDriveMode.driveDrumOptions(advertised: ["Self-timer", "Quick"]).isEmpty)
 }
+
+@Suite("Interval release admission")
+struct IntervalExposureTests {
+    @Test func androidExposureWireMatchesTheSharedScenarioTable() throws {
+        let path = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/IntervalExposure.csv")
+        let rows = try String(contentsOf: path, encoding: .utf8).split(separator: "\n")
+            .dropFirst().map { $0.split(separator: ",") }
+        let phases = rows.compactMap(\.first)
+        let wire = try rows.flatMap { row in
+            try row.dropFirst().map { name in UInt8(try #require(phases.firstIndex(of: name))) }
+        }
+        #expect(IntervalExposure.transitions == wire)
+    }
+
+    @Test func noTimerOrCloseBeforeConfirmationAndInitiation() {
+        var exposure = IntervalExposure(openSeconds: 30)
+        #expect(exposure.beginRelease() == false)
+        #expect(exposure.closeDeadline == nil)
+        exposure.shutterConfirmed()
+        #expect(exposure.beginRelease() == true)
+        #expect(exposure.closeDeadline == nil)
+        exposure.initiated(at: 120)
+        #expect(exposure.closeDeadline == 150)
+        #expect(exposure.requestClose(at: 149) == false)
+        #expect(exposure.requestClose(at: 150) == true)
+        #expect(exposure.requestClose(at: 151) == false)
+    }
+
+    @Test func stoppingBeforeSendCannotBeRearmedByReadback() {
+        for seconds: Double? in [nil, 20] {
+            var exposure = IntervalExposure(openSeconds: seconds)
+            exposure.stop()
+            exposure.shutterConfirmed()
+            #expect(exposure.beginRelease() == false)
+            #expect(exposure.cancelled)
+            #expect(exposure.requestClose(at: 500) == false)
+        }
+    }
+
+    @Test func stopDuringInitiationDefersCloseUntilTheCameraAccepts() {
+        var exposure = IntervalExposure(openSeconds: 30)
+        exposure.shutterConfirmed()
+        #expect(exposure.beginRelease() == true)
+        exposure.stop()
+        #expect(exposure.requestClose(at: 500) == false)
+        exposure.initiated(at: 510)
+        #expect(exposure.requestClose(at: 510) == true)
+        #expect(exposure.requestClose(at: 511) == false)
+    }
+}

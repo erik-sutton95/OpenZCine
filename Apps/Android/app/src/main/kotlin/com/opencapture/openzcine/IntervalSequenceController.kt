@@ -9,9 +9,12 @@ import com.opencapture.opencine.nikon.NikonOpenCaptureInfo
 import com.opencapture.opencine.nikon.NikonOpenCaptureRefusal
 import com.opencapture.opencine.nikon.NikonOpenCaptureSort
 import com.opencapture.opencine.nikon.StillReleasePoll
+import com.opencapture.openzcine.bridge.SwiftCore
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -76,6 +79,9 @@ internal class IntervalSequenceController(
     private val clock: () -> Double = { System.nanoTime() / 1e9 },
     private val pollDelayMillis: Long = 350L,
     private val releaseTimeoutMillis: Long = 45_000L,
+    transitions: () -> ByteArray? = {
+        if (SwiftCore.isAvailable) SwiftCore.intervalExposureTransitions() else null
+    },
 ) {
     /** What the footer and the monitor badge redraw from; [version] moves on every change. */
     data class State(val running: Boolean, val paused: Boolean, val pauseRequested: Boolean, val version: Int)
@@ -122,21 +128,42 @@ internal class IntervalSequenceController(
     /** The body's ShutterSpeed label now. */
     var cameraShutterLabel: () -> String? = { null }
 
-    /** Writes a ShutterSpeed label (Bulb or Time before a sequence that needs it). */
-    var applyShutter: suspend (String) -> Unit = {}
+    /** Returns only after the native write has confirmed the exact shutter bytes. */
+    var applyShutter: suspend (String) -> Unit = { error("No shutter writer") }
 
     private var run: NikonIntervalSequence.Run? = null
     private var scope: CoroutineScope? = null
     private var waitJob: Job? = null
-    private var closeNow = false
+    // Wire order from OpenZCineCore.IntervalExposure. The controller adapts the coroutine
+    // and monotonic clock. The same reducer decides admission, cancellation and close on iOS.
+    private enum class Phase { PREPARING, QUEUED, INITIATING, EXPOSING, CLOSING, CANCELLED, STOPPING, DUE }
+    private enum class Signal { CONFIRMED, BEGIN, ACCEPTED, STOP, CLOSE }
+
+    private val table by lazy(transitions)
+    private var exposure: Phase? = null
+    private var acceptedAt: Double? = null
+    private var releaseJob: Job? = null
+
+    private fun advanceExposure(signal: Signal): Boolean {
+        val phase = exposure ?: return false
+        val row = phase.ordinal * Signal.entries.size
+        val next = Phase.entries[checkNotNull(table)[row + signal.ordinal].toInt()]
+        exposure = next
+        return phase != next
+    }
+
+    private fun readoutClock(): Double {
+        val since = (run?.phase as? NikonIntervalSequence.Phase.Exposing)?.since ?: return clock()
+        return since + (acceptedAt?.let { (clock() - it).coerceAtLeast(0.0) } ?: 0.0)
+    }
 
     val isRunning: Boolean get() = run?.isRunning == true
 
     /** The sequence section's status line; null before the first Start. */
-    fun statusLabel(): String? = run?.statusLabel(clock())
+    fun statusLabel(): String? = run?.statusLabel(readoutClock())
 
     /** The monitor badge while a sequence runs. */
-    fun overlayLabel(): String? = run?.overlayLabel(clock(), _showsCountdown.value, _showsProgress.value)
+    fun overlayLabel(): String? = run?.overlayLabel(readoutClock(), _showsCountdown.value, _showsProgress.value)
 
     fun setGap(label: String) {
         if (isRunning) return
@@ -202,6 +229,10 @@ internal class IntervalSequenceController(
             onNote?.invoke(blockedReason)
             return
         }
+        if (table == null) {
+            onNote?.invoke("Interval capture requires the camera core.")
+            return
+        }
         this.scope = scope
         val sequence = NikonIntervalSequence.Run(_settings.value)
         run = sequence
@@ -214,7 +245,21 @@ internal class IntervalSequenceController(
     fun resume() = advance { it.resume(clock()) }
 
     /** Ends at once while waiting, by closing an open exposure, or after the release in flight. */
-    fun stop() = advance { it.stop(clock()) }
+    fun stop() {
+        val sequence = run ?: return
+        advanceExposure(Signal.STOP)
+        if (exposure == Phase.CANCELLED) {
+            exposure = null
+            run = null
+            releaseJob?.cancel()
+            releaseJob = null
+            perform(NikonIntervalSequence.Action.Finished(NikonIntervalSequence.Outcome(
+                NikonIntervalSequence.Outcome.Reason.STOPPED, sequence.framesTaken, sequence.failedReleases,
+            )))
+            return
+        }
+        advance { it.stop(clock()) }
+    }
 
     private fun advance(step: (NikonIntervalSequence.Run) -> NikonIntervalSequence.Action?) {
         val sequence = run ?: return
@@ -227,9 +272,15 @@ internal class IntervalSequenceController(
             null -> Unit
             is NikonIntervalSequence.Action.Expose -> {
                 waitJob?.cancel()
-                closeNow = false
-                scope?.launch {
-                    val ok = exposeFrame(action.openSeconds)
+                val sequence = run ?: return
+                exposure = if (action.openSeconds == null) Phase.QUEUED else Phase.PREPARING
+                acceptedAt = null
+                releaseJob = scope?.launch {
+                    val ok = exposeFrame(sequence, action.openSeconds)
+                    if (run !== sequence) return@launch
+                    exposure = null
+                    acceptedAt = null
+                    releaseJob = null
                     advance { it.exposureEnded(ok, clock()) }
                 }
             }
@@ -244,7 +295,7 @@ internal class IntervalSequenceController(
                         advance { it.waitEnded(clock()) }
                     }
             }
-            NikonIntervalSequence.Action.Close -> closeNow = true
+            NikonIntervalSequence.Action.Close -> Unit // Stop already signalled the frame reducer.
             NikonIntervalSequence.Action.Paused -> {
                 waitJob?.cancel()
                 waitJob = null
@@ -275,46 +326,72 @@ internal class IntervalSequenceController(
      * One frame; true when the body confirms it. Bulb and Time first wait for the body to read the
      * shutter back, then close after the open time (or at once on Stop).
      */
-    private suspend fun exposeFrame(openSeconds: Double?): Boolean {
+    private suspend fun exposeFrame(sequence: NikonIntervalSequence.Run, openSeconds: Double?): Boolean {
+        var initiated = false
         try {
-            val needed = run?.settings?.shutter?.shutterLabel
-            if (needed != null && cameraShutterLabel() != needed) {
-                runCatching { applyShutter(needed) }
-                repeat(SHUTTER_READBACK_TRIES) { if (cameraShutterLabel() != needed) delay(250) }
-                if (cameraShutterLabel() != needed) {
-                    onNote?.invoke("The camera did not switch to $needed.")
+            // A picker snapshot can be optimistic. Native confirmation checks the exact wire bytes.
+            sequence.settings.shutter.shutterLabel?.let { label ->
+                try {
+                    applyShutter(label)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    onNote?.invoke("The camera did not switch to $label.")
                     return false
                 }
+                if (run !== sequence) return false
+                advanceExposure(Signal.CONFIRMED)
             }
+            if (run !== sequence || !advanceExposure(Signal.BEGIN)) return false
             session.initiateStillCapture(preserveFocus = false)
-            val startedAt = clock()
-            val exposure = openSeconds ?: cameraShutterLabel()?.let(NikonIntervalSequence::exposureSeconds) ?: 0.0
-            val limit = exposure + releaseTimeoutMillis / 1000.0
-            var closed = false
-            while (true) {
-                delay(pollDelayMillis)
-                val poll = session.pollStillRelease()
-                if (poll == StillReleasePoll.COMPLETE) return true
-                if (poll == StillReleasePoll.FAILED) return false
-                val elapsed = clock() - startedAt
-                if (openSeconds != null) {
-                    if (!closed && (closeNow || elapsed >= openSeconds)) {
-                        runCatching { session.terminateStillCapture() }
-                        closed = true
-                    }
-                } else if (poll == StillReleasePoll.OPEN_SHUTTER) {
-                    // The body is on Bulb or Time but the sequence times nothing: close it.
-                    runCatching { session.terminateStillCapture() }
-                    return false
-                }
-                if (elapsed > limit) return false
-            }
+            initiated = true
+            val start = clock()
+            acceptedAt = start
+            advanceExposure(Signal.ACCEPTED)
+            return awaitRelease(start, openSeconds)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             return false
         } finally {
-            runCatching { onShotEnded?.invoke() }
+            // A cancelled collector or failed status poll must not leave a timed shutter open.
+            if (initiated && openSeconds != null && advanceExposure(Signal.CLOSE)) {
+                withContext(NonCancellable) { runCatching { session.terminateStillCapture() } }
+            }
+            if (initiated) runCatching { onShotEnded?.invoke() }
+        }
+    }
+
+    private suspend fun awaitRelease(start: Double, openSeconds: Double?): Boolean {
+        val length = openSeconds ?: cameraShutterLabel()?.let(NikonIntervalSequence::exposureSeconds) ?: 0.0
+        val deadline = start + length
+        var timeout = deadline + releaseTimeoutMillis / 1000.0
+        while (true) {
+            val remaining = deadline - clock()
+            val holding = openSeconds != null && exposure != Phase.CLOSING
+            val due = exposure == Phase.DUE || remaining <= 0
+            if (!holding || !due) {
+                val wait = if (holding) kotlin.math.ceil(remaining * 1000).toLong() else pollDelayMillis
+                delay(minOf(pollDelayMillis, wait))
+            }
+            // Closing a due exposure takes priority over a readiness poll, which can suspend.
+            if (holding && (exposure == Phase.DUE || clock() >= deadline) && advanceExposure(Signal.CLOSE)) {
+                withContext(NonCancellable) { session.terminateStillCapture() }
+                timeout = clock() + releaseTimeoutMillis / 1000.0
+            }
+            if (clock() > timeout) return false
+            when (session.pollStillRelease()) {
+                StillReleasePoll.COMPLETE -> {
+                    exposure = null
+                    return true
+                }
+                StillReleasePoll.FAILED -> return false
+                StillReleasePoll.OPEN_SHUTTER -> if (openSeconds == null) {
+                    session.terminateStillCapture()
+                    return false
+                }
+                StillReleasePoll.IN_PROGRESS -> Unit
+            }
         }
     }
 
@@ -373,7 +450,6 @@ internal class IntervalSequenceController(
         /** The Interval tab's drum: the gap ladder. */
         val GAP_OPTIONS: List<String> = NikonIntervalSequence.waitOptions.map(com.opencapture.opencine.nikon.NikonClockText::duration)
 
-        private const val SHUTTER_READBACK_TRIES = 20
         private const val PRESETS_KEY = "interval.presets"
         private const val COUNTDOWN_KEY = "interval.showsCountdown"
         private const val PROGRESS_KEY = "interval.showsProgress"

@@ -31,6 +31,26 @@
         return javaString(env, "OpenZCineCore swift-android/\(arch)")
     }
 
+    /// The portable frame lifecycle used by the Android interval controller.
+    @_cdecl("Java_com_opencapture_openzcine_bridge_SwiftCore_intervalExposureTransitions")
+    public func swiftCoreIntervalExposureTransitions(
+        env: UnsafeMutablePointer<JNIEnv?>, this _: jobject?
+    ) -> jbyteArray? {
+        javaByteArray(env, IntervalExposure.transitions)
+    }
+
+    /// Returns the fixed-point HDMI coefficients once per input format change.
+    @_cdecl("Java_com_opencapture_openzcine_bridge_SwiftCore_captureColorCoefficients")
+    public func swiftCoreCaptureColorCoefficients(
+        env: UnsafeMutablePointer<JNIEnv?>, this _: jobject?, height: jint, standard: jint,
+        fullRange: jboolean
+    ) -> jintArray? {
+        let tag = CaptureColorConversion.Standard(rawValue: Int(standard)) ?? .unspecified
+        let matrix = CaptureColorConversion.coefficients(
+            height: Int(height), standard: tag, fullRange: fullRange != 0)
+        return javaIntArray(env, matrix.map { Int32($0) })
+    }
+
     /// `SwiftCore.playbackAudioMeterStep(...)` — advances decoded-playback stereo
     /// peaks through the shared dBFS conversion and attack/decay/peak-hold policy.
     @_cdecl("Java_com_opencapture_openzcine_bridge_SwiftCore_playbackAudioMeterStep")

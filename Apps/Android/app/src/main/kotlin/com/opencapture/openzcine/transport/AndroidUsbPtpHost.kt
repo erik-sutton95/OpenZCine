@@ -286,9 +286,16 @@ public class AndroidUsbPtpCameraSource(
         // The system MTP handler (com.android.mtp) grabs a PTP camera on attach
         // and often leaves a stuck session: its aborted OpenSession stalls the
         // bulk pipes, so our first write fails with -1 even after a force-claim.
-        // Status-gated Device Reset here, plus a one-shot reset-and-retry on the
-        // first dead bulk-out (GET_DEVICE_STATUS can still read OK).
-        recoverStalledPtpInterface(connection, usbInterface.id, bulkIn.address, bulkOut.address)
+        // A clean status can still leave the first GetDeviceInfo probe wedged.
+        // Only that establishment probe is eligible for a reset and replay.
+        if (!recoverStalledPtpInterface(connection, usbInterface.id, bulkIn.address, bulkOut.address)) {
+            connection.releaseInterface(usbInterface)
+            connection.close()
+            return rejectOpen(
+                "The camera did not become ready after USB reset. Reconnect the cable and try again.",
+                usbResetDiagnosticPhase(false),
+            )
+        }
         val eventIn = endpoint(usbInterface, selection.eventInAddress)
         val eventRequest = UsbRequest()
         if (!eventRequest.initialize(connection, eventIn)) {
@@ -377,13 +384,15 @@ public class AndroidUsbPtpCameraSource(
         interfaceId: Int,
         bulkInAddress: Int,
         bulkOutAddress: Int,
-    ) {
+    ): Boolean {
+        val deadline = UsbWriteDeadline(3_500) { android.os.SystemClock.elapsedRealtime() }
         val status = ptpDeviceStatus(connection, interfaceId, timeoutMillis = 500)
         onDiagnosticPhase(usbStatusDiagnosticPhase(status))
-        if (status == PTP_STATUS_OK) return
+        if (status == PTP_STATUS_OK) return true
         val settled =
-            ptpResetAndSettle(connection, interfaceId, bulkInAddress, bulkOutAddress, USB_DIAG_TAG)
+            ptpResetAndSettle(connection, interfaceId, bulkInAddress, bulkOutAddress, USB_DIAG_TAG, deadline)
         onDiagnosticPhase(usbResetDiagnosticPhase(settled))
+        return settled
     }
 
 
@@ -604,36 +613,44 @@ internal data class UsbPtpDeadWriteOutcome(
     val retried: Boolean = false,
 )
 
-/**
- * GET_DEVICE_STATUS can still read OK while bulk-out is wedged (the system MTP
- * handler left an aborted session on attach). A negative write is the only
- * reliable signal. Reset once and retry THIS transfer so the operator does not
- * have to tap Connect again — returning the original -1 made every reconnect
- * fail in the UI even when the reset would have unwedged the next tap.
- *
- * [verify-on-HW] Z 6III USB-C on OnePlus 15: reconnect after a pending live
- * view must not show "USB wrote -1 of 12 bytes".
- */
-internal fun recoverDeadBulkOutWrite(
-    isClosed: () -> Boolean,
-    alreadyRecovered: Boolean,
-    write: () -> Int,
-    reset: () -> Unit,
-): UsbPtpDeadWriteOutcome {
-    if (isClosed()) {
-        return UsbPtpDeadWriteOutcome(byteCount = -1, recoveryAttempted = alreadyRecovered)
+/** One monotonic budget for the first transfer, every control request, settlement and replay. */
+internal class UsbWriteDeadline(timeoutMillis: Int, private val nowMillis: () -> Long) {
+    private val end = nowMillis() + timeoutMillis.coerceAtLeast(0)
+    fun remaining(): Int = (end - nowMillis()).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+}
+
+/** One per claimed interface, serialized by the transport's command lock. */
+internal class UsbBulkOutWriter(private val nowMillis: () -> Long) {
+    private var firstTransfer = true
+
+    fun transfer(
+        bytes: ByteArray,
+        timeoutMillis: Int,
+        isClosed: () -> Boolean,
+        write: (Int) -> Int,
+        reset: (UsbWriteDeadline) -> Boolean,
+    ): UsbPtpDeadWriteOutcome {
+        val deadline = UsbWriteDeadline(timeoutMillis, nowMillis)
+        val probe = firstTransfer && bytes.contentEquals(GET_DEVICE_INFO)
+        // Success and partial progress both retire this privilege. A later transfer
+        // might be data or part of a command which the body already accepted.
+        firstTransfer = false
+        val budget = deadline.remaining()
+        if (budget == 0 || isClosed()) return UsbPtpDeadWriteOutcome(-1, false)
+        val first = write(budget)
+        if (!probe || first >= 0 || isClosed() || deadline.remaining() == 0) {
+            return UsbPtpDeadWriteOutcome(first, false)
+        }
+        if (!reset(deadline)) return UsbPtpDeadWriteOutcome(first, true)
+        val remaining = deadline.remaining()
+        if (remaining == 0 || isClosed()) return UsbPtpDeadWriteOutcome(first, true)
+        return UsbPtpDeadWriteOutcome(write(remaining), true, retried = true)
     }
-    val first = write()
-    if (first >= 0 || isClosed() || alreadyRecovered) {
-        return UsbPtpDeadWriteOutcome(byteCount = first, recoveryAttempted = alreadyRecovered)
+
+    private companion object {
+        // USB command container, no parameters, GetDeviceInfo (0x1001), transaction zero.
+        val GET_DEVICE_INFO = byteArrayOf(12, 0, 0, 0, 1, 0, 1, 16, 0, 0, 0, 0)
     }
-    reset()
-    val retried = if (isClosed()) -1 else write()
-    return UsbPtpDeadWriteOutcome(
-        byteCount = retried,
-        recoveryAttempted = true,
-        retried = true,
-    )
 }
 
 /**
@@ -768,20 +785,30 @@ private fun ptpResetAndSettle(
     bulkInAddress: Int,
     bulkOutAddress: Int,
     tag: String,
+    deadline: UsbWriteDeadline,
 ): Boolean {
-    val controlTimeoutMillis = 500
-    runCatching {
-        connection.controlTransfer(0x21, 0x66, 0, interfaceId, null, 0, controlTimeoutMillis)
+    fun control(type: Int, request: Int, index: Int): Boolean {
+        val budget = minOf(deadline.remaining(), 500)
+        if (budget == 0) return false // Android interprets a zero timeout as infinite.
+        return runCatching {
+            connection.controlTransfer(type, request, 0, index, null, 0, budget) == 0
+        }.getOrDefault(false)
     }
-    for (endpointAddress in intArrayOf(bulkInAddress, bulkOutAddress)) {
-        runCatching {
-            connection.controlTransfer(0x02, 0x01, 0, endpointAddress, null, 0, controlTimeoutMillis)
-        }
+    if (!control(0x21, 0x66, interfaceId)) return false
+    for (endpoint in intArrayOf(bulkInAddress, bulkOutAddress)) {
+        if (!control(0x02, 0x01, endpoint)) return false
     }
     repeat(15) {
-        runCatching { Thread.sleep(200L) }
-        val status = ptpDeviceStatus(connection, interfaceId, controlTimeoutMillis)
-        if (status == PTP_STATUS_OK) {
+        if (deadline.remaining() <= 200) return false
+        try {
+            Thread.sleep(200L)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return false
+        }
+        val budget = minOf(deadline.remaining(), 500)
+        if (budget == 0) return false
+        if (ptpDeviceStatus(connection, interfaceId, budget) == PTP_STATUS_OK && deadline.remaining() > 0) {
             android.util.Log.i(tag, "PTP reset settled")
             return true
         }
@@ -1012,7 +1039,7 @@ private class AndroidUsbPtpTransport(
         UsbInterruptEventPump(UsbRequestInterruptChannel(connection, eventRequest))
     private val eventPacketBytes: Int = interruptUrbSize(eventIn.maxPacketSize, INITIAL_EVENT_BYTES)
     @Volatile private var closed: Boolean = false
-    private var deadWriteRecoveryDone: Boolean = false
+    private val writer = UsbBulkOutWriter { android.os.SystemClock.elapsedRealtime() }
     /**
      * Bulk-in pipe clears left for this claim. Two, not one: every connect attempt
      * first drains stale input with short reads, and a halted pipe fails there
@@ -1046,11 +1073,11 @@ private class AndroidUsbPtpTransport(
     override fun writeBulk(bytes: ByteArray, timeoutMillis: Int): Int =
         synchronized(commandLock) {
             val outcome =
-                recoverDeadBulkOutWrite(
+                writer.transfer(
+                    bytes, timeoutMillis,
                     isClosed = { closed },
-                    alreadyRecovered = deadWriteRecoveryDone,
-                    write = { connection.bulkTransfer(bulkOut, bytes, bytes.size, timeoutMillis) },
-                    reset = {
+                    write = { budget -> connection.bulkTransfer(bulkOut, bytes, bytes.size, budget) },
+                    reset = { deadline ->
                         android.util.Log.i(USB_DIAG_TAG, "USB bulk-out wedged; PTP reset")
                         onDiagnosticPhase(USB_BULK_OUT_RESET_PHASE)
                         val settled =
@@ -1060,12 +1087,16 @@ private class AndroidUsbPtpTransport(
                                 bulkIn.address,
                                 bulkOut.address,
                                 USB_DIAG_TAG,
+                                deadline,
                             )
                         onDiagnosticPhase(usbResetDiagnosticPhase(settled))
+                        settled
                     },
                 )
-            deadWriteRecoveryDone = outcome.recoveryAttempted
-            if (outcome.retried && outcome.byteCount >= 0) {
+            // A failed command or data phase has an unknown outcome. Reconnection
+            // must claim a new interface and establish a new session.
+            if (outcome.byteCount <= 0) close()
+            if (outcome.retried && outcome.byteCount > 0) {
                 android.util.Log.i(USB_DIAG_TAG, "USB bulk-out recovered after PTP reset")
             }
             outcome.byteCount
@@ -1114,8 +1145,8 @@ private class AndroidUsbPtpTransport(
         // drain before each attempt), not a camera that stopped answering.
         if (first == UsbBulkInFailure.TIMEOUT && timeoutMillis < BULK_IN_TIMEOUT_REPORT_FLOOR_MILLIS) return
         val phase =
-            if (outcome.retried && outcome.byteCount >= 0) USB_BULK_IN_RECOVERED_PHASE else first.diagnosticPhase
-        if (outcome.retried && outcome.byteCount >= 0) recordBulkInPhase(first.diagnosticPhase)
+            if (outcome.retried && outcome.byteCount > 0) USB_BULK_IN_RECOVERED_PHASE else first.diagnosticPhase
+        if (outcome.retried && outcome.byteCount > 0) recordBulkInPhase(first.diagnosticPhase)
         recordBulkInPhase(phase)
     }
 

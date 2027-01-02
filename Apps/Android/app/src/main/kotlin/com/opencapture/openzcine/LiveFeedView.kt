@@ -492,6 +492,7 @@ internal fun LiveFeedView(
         // The same power-of-two trap already cost this path once, when a 960 cap carried over from
         // a 1080p source halved every frame on every device.
         val decoder = MonitorJpegFrameDecoder(maxLongSide = LIVE_FEED_MAX_LONG_SIDE)
+        val capture = CaptureBitmapRing()
         val stats = MonitorFramePacingStats(log = { if (BuildConfig.DEBUG) Log.d(TAG, it) })
         // Capture the connection observer once. A successor callback must not retag old work.
         val incident = incidentObserver.takeIf { source is com.opencapture.opencine.nikon.SwiftCoreLiveFrameSource }
@@ -508,8 +509,12 @@ internal fun LiveFeedView(
                 // An HDMI capture frame arrives already decoded; everything
                 // else is the camera's live-view JPEG.
                 decode = { frame ->
-                    if (incident != null) incident.decode { decoder.decode(frame.jpegData) }
-                    else (frame as? BitmapLiveFrame)?.bitmap ?: decoder.decode(frame.jpegData)
+                    when (val input = frame.picture()) {
+                        is FramePixels.Decoded -> capture.copy(input)
+                        is FramePixels.Jpeg -> if (incident != null) incident.decode { decoder.decode(input.bytes) }
+                            else decoder.decode(input.bytes)
+                        null -> null
+                    }
                 },
                 publish = { sourceFrame, bitmap ->
                     withContext(Dispatchers.Main.immediate) {

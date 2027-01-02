@@ -1,8 +1,11 @@
 package com.opencapture.openzcine.transport
 
+import android.net.Network
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.os.Build
 import java.io.IOException
+import java.net.InetAddress
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -26,7 +29,11 @@ import kotlinx.coroutines.suspendCancellableCoroutine
  * Not JVM-testable (framework types throughout); the mapping logic it feeds
  * lives in [CameraDiscovery], which is. Instrumented coverage is future work.
  */
-class AndroidNsdBrowser(private val nsdManager: NsdManager) : NsdBrowser {
+class AndroidNsdBrowser(
+    private val nsdManager: NsdManager,
+    private val network: Network? = null,
+    private val acceptsAddress: (InetAddress) -> Boolean = { true },
+) : NsdBrowser {
     override fun events(serviceType: String): Flow<NsdEvent> = callbackFlow {
         val resolveRequests = Channel<NsdServiceInfo>(Channel.UNLIMITED)
         val resolver = launch {
@@ -57,7 +64,11 @@ class AndroidNsdBrowser(private val nsdManager: NsdManager) : NsdBrowser {
                 }
             }
 
-        nsdManager.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener)
+        if (network != null && Build.VERSION.SDK_INT >= 33) {
+            nsdManager.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, network, { it.run() }, listener)
+        } else {
+            nsdManager.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener)
+        }
 
         awaitClose {
             resolver.cancel()
@@ -77,7 +88,7 @@ class AndroidNsdBrowser(private val nsdManager: NsdManager) : NsdBrowser {
                 service,
                 object : NsdManager.ResolveListener {
                     override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
-                        val host = serviceInfo.host?.hostAddress
+                        val host = serviceInfo.host?.takeIf(acceptsAddress)?.hostAddress
                         val attributes =
                             serviceInfo.attributes.orEmpty().mapNotNull { (key, value) ->
                                 value?.let { key to String(it, Charsets.UTF_8) }

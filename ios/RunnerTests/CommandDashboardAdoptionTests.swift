@@ -945,6 +945,106 @@ import Testing
         #expect(model.stabilizationVR == "ON")
     }
 
+    @Test func aReplacementCameraCannotInheritTheQueuedCrop() async throws {
+        let (model, first, firstWire) = try await fixture()
+        let secondWire = GroupedQueueTransport()
+        let second = try await NativeCameraSession.establish(
+            transport: secondWire, host: "usb:SIMULATED-next", cameraName: "SIMULATED",
+            requestPairing: false)
+        defer {
+            model.debugAdoptEstablishedMediaSession(nil)
+            first.close()
+            second.close()
+        }
+        await secondWire.clearWrites()
+        model.setStillImageArea(.dx)
+        model.debugAdoptEstablishedMediaSession(second)
+        let inherited = await model.serviceStillCaptureWork(session: second)
+        #expect(!inherited)
+        _ = await model.debugServiceNextCameraWrite()
+        #expect(await firstWire.writes.isEmpty)
+        #expect(await secondWire.writes.isEmpty)
+        model.setStillImageArea(.square)
+        model.setStillImageArea(.fx)
+        #expect(await model.debugServiceNextCameraWrite())
+        #expect(await secondWire.writes == [.captureAreaCrop])
+        #expect(!(await model.debugServiceNextCameraWrite()))
+    }
+
+    @Test func stopWhileWaitingForBulbReadbackDisarmsRelease() async throws {
+        let (model, camera, wire) = try await fixture()
+        defer { camera.close() }
+        model.applyCameraRead(.liveViewSelector, Data([0]))
+        model.applyCameraRead(.exposureProgramMode, Data([1, 0]))
+        model.setInterval(shutter: .bulb)
+        model.startIntervalSequence()
+        try #require(model.isIntervalRunning)
+        let beforeConfirmation = await model.serviceStillCaptureWork(session: camera)
+        #expect(!beforeConfirmation)
+        await wire.arm(.read)
+        let write = Task { await model.debugServiceNextCameraWrite() }
+        await wire.waitUntilHeld()
+        model.stopIntervalSequence()
+        await wire.release()
+        #expect(await write.value)
+        #expect(!model.isIntervalRunning)
+        #expect(!model.isStillCapturing)
+        #expect(await wire.writes == [.stillShutterSpeed])
+        let afterStop = await model.serviceStillCaptureWork(session: camera)
+        #expect(!afterStop)
+    }
+
+    @Test func stopCrossingBulbInitiationClosesOnlyTheAcceptedRelease() async throws {
+        let (model, camera, wire) = try await fixture()
+        defer { camera.close() }
+        model.applyCameraRead(.liveViewSelector, Data([0]))
+        model.applyCameraRead(.exposureProgramMode, Data([1, 0]))
+        model.setInterval(shutter: .bulb)
+        model.startIntervalSequence()
+        let confirmed = await model.debugServiceNextCameraWrite()
+        try #require(confirmed)
+        model.stopIntervalSequence()
+        let discarded = await model.serviceStillCaptureWork(session: camera)
+        #expect(!discarded)
+        #expect(await wire.releaseCommands.isEmpty)
+
+        model.startIntervalSequence()
+        let wroteAgain = await model.debugServiceNextCameraWrite()
+        try #require(wroteAgain)
+        await wire.arm(.capture)
+        let shot = Task { await model.serviceStillCaptureWork(session: camera) }
+        await wire.waitUntilHeld()
+        model.stopIntervalSequence()
+        #expect(await wire.releaseCommands == [.initiateCapture])
+        await wire.release()
+        #expect(await shot.value)
+        let closed = await model.serviceStillCaptureWork(session: camera)
+        #expect(closed)
+        #expect(await wire.releaseCommands == [.initiateCapture, .terminateCapture])
+    }
+
+    @Test func mismatchedTimeReadbackCannotArmAnOptimisticShutter() async throws {
+        let (model, camera, wire) = try await fixture()
+        defer { camera.close() }
+        model.applyCameraRead(.liveViewSelector, Data([0]))
+        model.applyCameraRead(.exposureProgramMode, Data([1, 0]))
+        model.cameraControlOptions[.stillShutterSpeed] = ["1/250", "Bulb", "Time"]
+        model.setInterval(shutter: .time)
+        model.startIntervalSequence()
+        let started = model.isIntervalRunning
+        try #require(started)
+        await wire.arm(.read)
+        let write = Task { await model.debugServiceNextCameraWrite() }
+        await wire.waitUntilHeld()
+        await wire.keepPreviousShutter()
+        await wire.release()
+        #expect(await write.value)
+        let armed = await model.serviceStillCaptureWork(session: camera)
+        #expect(!armed)
+        #expect(!model.isStillCapturing)
+        model.stopIntervalSequence()
+    }
+
     private func fixture() async throws -> (
         NativeAppModel, NativeCameraSession, GroupedQueueTransport
     ) {
@@ -963,13 +1063,14 @@ import Testing
 }
 
 private actor GroupedQueueTransport: CameraTransport {
-    enum Hold { case read, write }
+    enum Hold { case read, write, capture }
     nonisolated let kind = CameraTransportKind.usb
     private let establishment = LargeTransferTransport(operations: [
         .setDevicePropValue, .getDevicePropValue,
     ])
     private var values: [UInt32: Data] = [:]
     private(set) var writes: [PTPPropertyCode] = []
+    private(set) var releaseCommands: [PTPOperationCode] = []
     private var hold: Hold?
     private var held = false
     private var entered: CheckedContinuation<Void, Never>?
@@ -1000,6 +1101,9 @@ private actor GroupedQueueTransport: CameraTransport {
         }
     }
     func clearWrites() { writes = [] }
+    func keepPreviousShutter() {
+        values[PTPPropertyCode.stillShutterSpeed.rawValue] = Data(ByteCoding.uint32LE(0x0001_00FA))
+    }
     func arm(_ hold: Hold) { self.hold = hold }
     func waitUntilHeld() async {
         if held { return }
@@ -1045,7 +1149,11 @@ private actor GroupedQueueTransport: CameraTransport {
             if let code = PTPPropertyCode(rawValue: property) { writes.append(code) }
             values[property] = dataOut
         }
+        let releasing =
+            operationCode == .initiateCapture || operationCode == .initiateCaptureRecInMedia
+        if releasing || operationCode == .terminateCapture { releaseCommands.append(operationCode) }
         if (hold == .read && operationCode == .getDevicePropValue)
+            || (hold == .capture && releasing)
             || (hold == .write && operationCode == .setDevicePropValue)
         {
             hold = nil

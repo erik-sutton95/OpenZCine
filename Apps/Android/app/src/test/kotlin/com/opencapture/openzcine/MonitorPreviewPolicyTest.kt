@@ -40,6 +40,9 @@ class MonitorPreviewPolicyTest {
 
         assertEquals(1, starts)
         assertNull(monitorPreviewFrameSource(source, isCommandMode = true))
+        assertEquals(source, monitorPreviewFrameSource(source, isCommandMode = true, publisherActive = true))
+        assertEquals(source, monitorPreviewFrameSource(source, isCommandMode = true, watchReachable = true))
+        assertEquals(source, monitorPreviewFrameSource(source, isCommandMode = true, scopesActive = true))
 
         feed.cancelAndJoin()
         audio.cancelAndJoin()

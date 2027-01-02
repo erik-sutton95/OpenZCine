@@ -13,10 +13,12 @@ import com.opencapture.opencine.nikon.NikonOpenCaptureSort
 import com.opencapture.opencine.nikon.NikonOpenCaptureStart
 import com.opencapture.opencine.nikon.NikonSpecialShootingMode
 import com.opencapture.opencine.nikon.StillReleasePoll
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.TestScope
@@ -40,6 +42,7 @@ class IntervalSequenceControllerTest {
 
         /** While true the release reads as an open Bulb exposure until terminated. */
         var holdsOpen = false
+        var initiation: CompletableDeferred<Unit>? = null
         private var open = false
 
         override suspend fun connect() = Unit
@@ -48,6 +51,7 @@ class IntervalSequenceControllerTest {
 
         override suspend fun initiateStillCapture(preserveFocus: Boolean) {
             calls += "shoot"
+            initiation?.await()
             open = holdsOpen
         }
 
@@ -72,12 +76,22 @@ class IntervalSequenceControllerTest {
         }
     }
 
+    // The host JVM has no Android JNI library. Swift tests verify this same camera-state
+    // contract against the bytes supplied by the production library.
+    private fun exposureTransitions(): ByteArray {
+        val rows = File(System.getProperty("openzcine.repositoryRoot"), "Tests/OpenZCineCoreTests/Fixtures/IntervalExposure.csv")
+            .readLines().drop(1).map { it.split(',') }
+        val phases = rows.map { it.first() }
+        return rows.flatMap { row -> row.drop(1).map { phases.indexOf(it).toByte() } }.toByteArray()
+    }
+
     private fun TestScope.controller(session: FakeSession, store: IntervalStore = IntervalStore.Memory()) =
         IntervalSequenceController(
             session,
             store,
             clock = { testScheduler.currentTime / 1000.0 },
             pollDelayMillis = 100,
+            transitions = ::exposureTransitions,
         )
 
     @Test
@@ -142,6 +156,75 @@ class IntervalSequenceControllerTest {
         advanceUntilIdle()
         assertEquals(listOf("shoot", "close", "shoot", "close"), session.calls)
         assertEquals(listOf("Interval sequence stopped after 2 frames."), notes)
+    }
+
+    @Test
+    fun `a delayed Time initiation gets the full hold and Stop crossing initiation closes once`() = runTest {
+        val accepted = CompletableDeferred<Unit>()
+        val camera = FakeSession().apply { holdsOpen = true; initiation = accepted }
+        val sequence = controller(camera)
+        sequence.setShutter(NikonIntervalSequence.Shutter.TIME)
+        sequence.setFinish(NikonIntervalSequence.Finish.STOPPED)
+        sequence.applyShutter = {}
+        sequence.start(this, null)
+        advanceTimeBy(200_000)
+        assertEquals(listOf("shoot"), camera.calls)
+        accepted.complete(Unit)
+        advanceTimeBy(180_000)
+        assertEquals(listOf("shoot"), camera.calls)
+        runCurrent()
+        assertEquals(listOf("shoot", "close"), camera.calls)
+        val next = CompletableDeferred<Unit>()
+        camera.initiation = next
+        advanceTimeBy(6_000)
+        sequence.stop()
+        assertEquals(listOf("shoot", "close", "shoot"), camera.calls)
+        next.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf("shoot", "close", "shoot", "close"), camera.calls)
+        assertFalse(sequence.isRunning)
+    }
+
+    @Test
+    fun `an optimistic Time label cannot authorize a refused shutter write`() = runTest {
+        val session = FakeSession()
+        val controller = controller(session)
+        controller.setShutter(NikonIntervalSequence.Shutter.TIME)
+        controller.cameraShutterLabel = { "Time" }
+        controller.applyShutter = { error("Readback mismatch") }
+        controller.start(this, null)
+        advanceUntilIdle()
+        assertTrue(session.calls.isEmpty())
+        assertFalse(controller.isRunning)
+    }
+
+    @Test
+    fun `Stop during Bulb confirmation cannot fire or close an unsent release`() = runTest {
+        val session = FakeSession()
+        val controller = controller(session)
+        val confirmation = CompletableDeferred<Unit>()
+        var shutter = "1/250"
+        controller.cameraShutterLabel = { shutter }
+        controller.applyShutter = { confirmation.await(); shutter = it }
+        controller.setShutter(NikonIntervalSequence.Shutter.BULB)
+        controller.start(this, null)
+        runCurrent()
+        controller.stop()
+        confirmation.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(session.calls.isEmpty())
+        assertFalse(controller.isRunning)
+    }
+
+    @Test
+    fun `stopping before dispatch cancels even a normal release`() = runTest {
+        val session = FakeSession()
+        val controller = controller(session)
+        controller.start(this, null)
+        controller.stop()
+        advanceUntilIdle()
+        assertTrue(session.calls.isEmpty())
+        assertFalse(controller.isRunning)
     }
 
     @Test

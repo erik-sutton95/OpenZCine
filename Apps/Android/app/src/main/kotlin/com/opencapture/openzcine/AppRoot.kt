@@ -77,6 +77,7 @@ internal class AppRoot(
         get() = currentSession
         set(value) {
             if (value === currentSession) return
+            if (currentCapture?.session !== value) uvcSource = null
             currentSession = value
             liveStream?.selectSource(streamSource)
         }
@@ -90,6 +91,7 @@ internal class AppRoot(
         get() = currentCapture
         set(value) {
             if (value === currentCapture) return
+            currentCapture?.close()
             currentCapture = value
             liveStream?.selectSource(streamSource)
         }
@@ -296,6 +298,7 @@ internal class AppRoot(
     }
 
     override fun close() {
+        uvcSource = null
         liveStream?.close()
         closeMultiview()
         mediaDeliveryCoordinator.close()

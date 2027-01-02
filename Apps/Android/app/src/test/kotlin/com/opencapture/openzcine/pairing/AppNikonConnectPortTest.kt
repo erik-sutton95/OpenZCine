@@ -53,12 +53,14 @@ class AppNikonConnectPortTest {
 
     private fun environment(
         usbCameraSource: UsbPtpCameraSource? = null,
+        afterJoin: List<DiscoveredCamera> = emptyList(),
         createSession: (String) -> CameraSession = { FakeCameraSession(CameraIdentity("ZR_3001234", "ZR", "3001234")) },
     ) =
         PairingEnvironment(
             joinCameraAp = { _, _ -> true },
             releaseCameraAp = {},
-            hotspotCameras = emptyFlow(),
+            hotspotCameras = kotlinx.coroutines.flow.flowOf(listOf(DiscoveredCamera(studio.cameraName, studio.host, 15740))),
+            cameraApCameras = { kotlinx.coroutines.flow.flowOf(afterJoin) },
             createSession = createSession,
             usbCameraSource = usbCameraSource,
             createUsbSession = { error("no USB here") },
@@ -71,6 +73,53 @@ class AppNikonConnectPortTest {
                     override fun save(ssid: String, passphrase: String) = Unit
                 },
         )
+
+    @Test
+    fun addingAnAccessPointUsesOnlyTheMatchingCameraOnTheJoinedNetwork() = runTest {
+        val fresh = listOf(
+            DiscoveredCamera("ZR_9999999", "192.168.4.2", 15740),
+            DiscoveredCamera(studio.cameraName, "192.168.4.1", 15740),
+        )
+        val dials = mutableListOf<String>()
+        val env = environment(afterJoin = fresh) { host ->
+            dials += host
+            FakeCameraSession(CameraIdentity(studio.cameraName, "ZR", "3001234"))
+        }
+        val connector = SavedCameraConnector(env, { true }, { false }, backgroundScope, connectCopy)
+        connector.discoveredCameras.value = listOf(DiscoveredCamera(studio.cameraName, studio.host, 15740))
+        var saved: SavedCameraRecord? = null
+        val port = AppNikonConnectPort(
+            connectCopy, connector, { listOf(studio) }, { null }, onPaired = { saved = it.savedCamera },
+            onForget = {}, onExplicitUsbReconnect = {}, scope = backgroundScope, offersDiagnostics = false,
+        )
+        port.pendingAccessPoint = "NIKON_ZR_3001234" to "key"
+        port.connect(NikonConnectRequest.AddSetup(studio.host, RouteKind.INFRASTRUCTURE_NETWORK, RouteKind.CAMERA_ACCESS_POINT))
+        assertEquals(listOf("192.168.4.1"), dials)
+        assertEquals("192.168.4.1", saved?.host)
+        assertTrue(saved?.profileID != studio.profileID)
+    }
+
+    @Test
+    fun aSavedIpAndRouterSightingsCannotSubstituteForApDiscovery() = runTest {
+        val dials = mutableListOf<String>()
+        val env = environment { host ->
+            dials += host
+            FakeCameraSession(CameraIdentity(studio.cameraName, "ZR", "3001234"))
+        }
+        val connector = SavedCameraConnector(env, { true }, { false }, backgroundScope, connectCopy)
+        connector.discoveredCameras.value = listOf(DiscoveredCamera(studio.cameraName, studio.host, 15740))
+        assertFailsWith<SavedCameraConnectException> { connector.connect(ap) }
+        assertTrue(dials.isEmpty())
+    }
+
+    @Test
+    fun aDifferentHandshakeIdentityCannotReplaceTheSavedAccessPoint() = runTest {
+        val env = environment(afterJoin = listOf(DiscoveredCamera(ap.cameraName, ap.host, 15740))) {
+            FakeCameraSession(CameraIdentity("ZR_9999999", "ZR", "9999999"))
+        }
+        val connector = SavedCameraConnector(env, { true }, { false }, backgroundScope, connectCopy)
+        assertFailsWith<SavedCameraConnectException> { connector.connect(ap) }
+    }
 
     @Test
     fun aHeldSavedSetupAsksBeforeTakingOver() = runTest {
