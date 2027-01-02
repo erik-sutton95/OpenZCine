@@ -29,6 +29,7 @@ import XCTest
             fixture.library.records.first { $0.payload.filename == "DSC_0001.JPG" })
         let cell = try await fixture.element("monitor.media.clip." + record.asset.id.rawValue)
         XCTAssertTrue(cell.accessibilityActivate(), "Open the actual burst representative")
+        guard await fixture.awaitPresentation() else { return XCTFail("Burst cover did not open") }
         _ = try await fixture.element("monitor.photo.back")
         let members = fixture.model.burstMembers(of: record.payload)
         XCTAssertEqual(members.count, 3, "The actual series cover must retain all frames")
@@ -51,7 +52,9 @@ import XCTest
                     \.accessibilityLabel)
                 return labels.contains(title) && labels.contains(detail)
             }
-            XCTAssertTrue(visible, "The actual burst cover must show " + title + " / " + detail)
+            guard visible else {
+                return XCTFail("The actual burst cover must show " + title + " / " + detail)
+            }
             fixture.capture(
                 self, name: "SIMULATED-Z-burst-progress-\(completed)-\(total)-\(selected)")
             XCTAssertTrue(fixture.model.mediaLibrary === fixture.library)
@@ -80,10 +83,7 @@ import XCTest
         let cellID = "monitor.media.clip." + record.asset.id.rawValue
         let cell = try await fixture.element(cellID)
         XCTAssertTrue(cell.accessibilityActivate(), "Tap the actual app gallery cell")
-        let presented = await fixture.wait {
-            fixture.host.presentedViewController?.viewIfLoaded?.window != nil
-        }
-        XCTAssertTrue(presented)
+        guard await fixture.awaitPresentation() else { return XCTFail("Media cover did not open") }
         _ = try await fixture.element(photo ? "monitor.photo.back" : "monitor.playback.back")
         fixture.library.close()
         XCTAssertFalse(fixture.library.isCurrent(admission))
@@ -188,6 +188,15 @@ import XCTest
             return condition()
         }
     }
+
+    /// UIKit can attach the cover to a window before it accepts a dismissal.
+    func awaitPresentation() async -> Bool {
+        await wait {
+            guard let cover = self.host.presentedViewController else { return false }
+            return cover.viewIfLoaded?.window != nil && !cover.isBeingPresented
+        }
+    }
+
     func element(_ id: String) async throws -> NSObject {
         let found = await wait {
             HostedAccessibility.elements(in: self.window).contains {

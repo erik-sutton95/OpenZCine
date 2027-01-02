@@ -9,7 +9,7 @@ useDefault = true
 [allowlist]
 description = "Repo-specific known-safe values and paths"
 regexes = [
-  # Functional PTP-IP pairing friendly-name handed to the camera — not a secret.
+  # Functional PTP-IP pairing friendly-name handed to the camera.
   '''WTU-iPhone''',
   # Fixed RFC 4122 UUID used only as an idempotency fixture in the relay test history.
   '''123e4567-e89b-12d3-a456-426614174000''',
@@ -43,3 +43,10 @@ paths = [
   '''^ios/Runner/Frameio/NikonFrameioDeliveryPorts\.swift$''',
   '''^ios/RunnerTests/CameraWiFiCredentialStoreTests\.swift$''',
 ]
+
+[[rules.allowlists]]
+description = "Android boolean preference for following the recording LUT"
+condition = "AND"
+regexTarget = "secret"
+regexes = ['''^lut\.followsRecording\.v1$''']
+paths = ['''^Apps/Android/app/src/main/kotlin/com/opencapture/openzcine/NikonAssists\.kt$''']

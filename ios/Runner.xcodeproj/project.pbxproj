@@ -23,6 +23,7 @@
 		AD553037C8880BD9DF575044 /* NikonNativeUIImageGraphParityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD6314B694DBD29A6454D548 /* NikonNativeUIImageGraphParityTests.swift */; };
 		C1D000000000000000000002 /* NikonPeakingTinyWindowParityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1D000000000000000000001 /* NikonPeakingTinyWindowParityTests.swift */; };
 		1E0000000000000000000051 /* NikonPlaybackOwnerAdoptionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E0000000000000000000050 /* NikonPlaybackOwnerAdoptionTests.swift */; };
+		38FE60C741BD4114993FB7C0 /* playback-ramp.mov in Resources */ = {isa = PBXBuildFile; fileRef = 1EDD420399474ED3A9D31C66 /* playback-ramp.mov */; };
 		C1A000000000000000000002 /* NikonMediaCatalogAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A000000000000000000001 /* NikonMediaCatalogAdapter.swift */; };
 		C1B000000000000000000002 /* NikonMediaLibraryAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1B000000000000000000001 /* NikonMediaLibraryAdapter.swift */; };
 		C1C000000000000000000002 /* NikonMediaGalleryProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C000000000000000000001 /* NikonMediaGalleryProjection.swift */; };
@@ -231,6 +232,7 @@
 		FD6314B694DBD29A6454D548 /* NikonNativeUIImageGraphParityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonNativeUIImageGraphParityTests.swift; sourceTree = "<group>"; };
 		C1D000000000000000000001 /* NikonPeakingTinyWindowParityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonPeakingTinyWindowParityTests.swift; sourceTree = "<group>"; };
 		1E0000000000000000000050 /* NikonPlaybackOwnerAdoptionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonPlaybackOwnerAdoptionTests.swift; sourceTree = "<group>"; };
+		1EDD420399474ED3A9D31C66 /* playback-ramp.mov */ = {isa = PBXFileReference; lastKnownFileType = video.quicktime; path = "Fixtures/playback-ramp.mov"; sourceTree = "<group>"; };
 		C1A000000000000000000001 /* NikonMediaCatalogAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonMediaCatalogAdapter.swift; sourceTree = "<group>"; };
 		C1B000000000000000000001 /* NikonMediaLibraryAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonMediaLibraryAdapter.swift; sourceTree = "<group>"; };
 		C1C000000000000000000001 /* NikonMediaGalleryProjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonMediaGalleryProjection.swift; sourceTree = "<group>"; };
@@ -462,6 +464,7 @@
 				C1C000000000000000000003 /* NikonMediaGalleryProjectionTests.swift */,
 				C1D000000000000000000001 /* NikonPeakingTinyWindowParityTests.swift */,
 				1E0000000000000000000050 /* NikonPlaybackOwnerAdoptionTests.swift */,
+				1EDD420399474ED3A9D31C66 /* playback-ramp.mov */,
 				51C92AD0F4030EF563968E52 /* FrozenNikonRuntimeEffects.swift */,
 				1C2BE976DD827DA9702D58CC /* FrozenNikonUIImageGraphProcessor.swift */,
 				40EB57B1007EDD19FCCD50ED /* NikonMetalPresentPolicyTests.swift */,
@@ -751,6 +754,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				38FE60C741BD4114993FB7C0 /* playback-ramp.mov in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

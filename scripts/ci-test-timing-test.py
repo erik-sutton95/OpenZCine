@@ -129,6 +129,23 @@ class SwiftTestingTests(unittest.TestCase):
 
 
 class XcresultTests(unittest.TestCase):
+    def test_build_reports_nested_targets_without_double_counting_their_commands(self):
+        log = {
+            "title": "Build",
+            "subsections": [
+                {"title": "Build target Runner", "duration": 12.5, "subsections": [
+                    {"title": "Compile Swift", "duration": 4.5},
+                ]},
+                {"title": "Parallel targets", "subsections": [
+                    {"title": "Build target OpenZCineWatch", "duration": 5.2},
+                ]},
+            ],
+        }
+        out = timing.xcode_build(log)
+        self.assertIn("| Build target Runner | 12.5 |", out)
+        self.assertIn("| Build target OpenZCineWatch | 5.2 |", out)
+        self.assertNotIn("Compile Swift", out)
+
     def test_groups_cases_by_outermost_suite(self):
         out = timing.xcresult("Runner.xcresult", XCRESULT)
         self.assertIn("3 test cases: 1 failed, 1 passed, 1 skipped", out)

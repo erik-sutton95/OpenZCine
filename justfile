@@ -34,9 +34,10 @@ play-notes-check:
 ci-timing-test:
     python3 scripts/ci-test-timing-test.py
 
-# Test how scripts/ios-test.sh splits options between the build and the test run.
+# Test hosted simulator deadlines, test selection and Xcode option routing.
 ios-test-script-test:
     ./scripts/ios-test-test.sh
+    python3 -B scripts/ios-ci-simulator-test.py
 
 # Test how scripts/ci-install-swift-android.sh recovers from a failed Swift SDK install.
 swift-android-install-test:
@@ -62,7 +63,7 @@ check-editorconfig:
 # Lint GitHub Actions workflows (skips cleanly until any workflow exists).
 lint-actions:
     #!/usr/bin/env bash
-    if [ -d .github/workflows ]; then actionlint; else echo "No workflows yet — skipping actionlint."; fi
+    if [ -d .github/workflows ]; then actionlint; else echo "Skipping actionlint because there are no workflows."; fi
 
 # Scan committed history for secrets (gitleaks; allowlist in .gitleaks.toml).
 secrets:
@@ -70,7 +71,7 @@ secrets:
     if command -v gitleaks >/dev/null 2>&1; then
         gitleaks detect --redact --no-banner --config .gitleaks.toml
     else
-        echo "gitleaks not installed — run 'just setup'." >&2
+        echo "Run 'just setup' to install gitleaks." >&2
         exit 1
     fi
 
@@ -105,7 +106,7 @@ swift-check: swift-lint swift-test
 # physical camera classes) on one simulator, made with accessibility enabled by
 # ../OpenCine/scripts/ios-private-simulator.py create <name>.
 conformance-ios udid result="":
-    xcodebuild -project ios/Runner.xcodeproj -scheme RunnerUIReview -destination 'platform=iOS Simulator,id={{udid}}' -parallel-testing-enabled NO {{ if result != "" { "-resultBundlePath " + result } else { "" } }} test
+    xcodebuild -project ios/Runner.xcodeproj -scheme RunnerUIReview -destination 'platform=iOS Simulator,id={{udid}}' -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 600 {{ if result != "" { "-resultBundlePath " + result } else { "" } }} test
 
 # One simulator build, then OpenCine's catalog sync (S13-001); commit the catalog it changes.
 # Sync ios/Runner/Localizable.xcstrings with the strings the app's Swift sources look up.
@@ -131,6 +132,16 @@ macos-build *args:
 # Build the watchOS companion app for the simulator.
 watch-build:
     xcodebuild -project ios/Runner.xcodeproj -scheme OpenZCineWatch -destination 'generic/platform=watchOS Simulator' CODE_SIGNING_ALLOWED=NO build
+
+# CI builds the Watch target as a dependency of Runner. Verify the embedded
+# watchOS simulator app from that build. Local checks retain the generic build.
+verify-watch $derived="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ -z "$derived" ]; then exec just watch-build; fi
+    watch="$derived/Build/Products/Debug-iphonesimulator/Runner.app/Watch/OpenZCineWatch.app"
+    test -x "$watch/OpenZCineWatch" || { echo "Missing embedded Watch executable: $watch" >&2; exit 1; }
+    test "$(plutil -extract DTPlatformName raw "$watch/Info.plist")" = watchsimulator
 
 # Archive the iOS app for App Store / TestFlight distribution (requires signing).
 ios-archive:
@@ -176,11 +187,9 @@ testflight:
 sentry-test:
     OPC_APP_ROOT=. OPC_APP_NAME=Runner bash ../OpenCine/scripts/sentry/sentry-test.sh
 
-# Run all native production checks that do not require camera hardware. No `ios-build`: the
-# OpenZCineWatch scheme builds the generic simulator Runner.app (arm64 and x86_64, unsigned) that
-# embeds the Watch app, which is exactly what `ios-build` makes. Run with `just check native-check`
-# so the recipes both gates share run once.
-native-check: check-demo-isolation swift-check ios-test watch-build
+# Run all native production checks that do not require camera hardware. Run with
+# `just check native-check` so the recipes both gates share run once.
+native-check: check-demo-isolation swift-check ios-test (verify-watch (env("IOS_TEST_DERIVED_DATA_PATH", "")))
 
 # Format production Swift sources.
 format: swift-format
@@ -247,7 +256,7 @@ android-keystore:
     set -euo pipefail
     out=".local/android/upload-keystore.jks"
     if [ -e "$out" ]; then
-        echo "Refusing to overwrite existing $out — move it aside first if you really mean to regenerate." >&2
+        echo "Refusing to overwrite existing $out. Move it aside first to regenerate." >&2
         exit 1
     fi
     mkdir -p "$(dirname "$out")"
@@ -303,11 +312,11 @@ flows-down:
     docker compose -f infra/excalidash/docker-compose.yml down
 
 # Snapshot ExcaliDash drawings back to docs/flows/*.excalidraw for git (do this + commit
-# after a design session — the server is the live source of truth).
+# after a design session because the server is the live source of truth).
 flows-pull:
     node scripts/flows-excalidash-sync.mjs pull
 
-# FULL-REPLACE a drawing from its git file (resets any browser layout — deliberate regen only).
+# FULL-REPLACE a drawing from its git file (resets any browser layout, deliberate regen only).
 # For incremental edits agents use pushMerged() in scripts/flows-dash.mjs, which merges by
 # element id, preserves untouched positions, and rebases on conflict instead of clobbering.
 flows-push flow="":

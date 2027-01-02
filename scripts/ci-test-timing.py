@@ -5,6 +5,8 @@
         Swift package tests, from `swift test` output (Swift Testing).
     ci-test-timing.py xcresult BUNDLE...
         iOS unit tests, from one or more xcresult bundles.
+    ci-test-timing.py xcode-build BUNDLE
+        Per-target build times from a build-for-testing result bundle.
     ci-test-timing.py gradle TIMING [ROOT...]
         Gradle tasks, from the list scripts/ci-gradle-task-timing.gradle writes, plus the JUnit
         suites under each ROOT's build/test-results.
@@ -141,6 +143,23 @@ def xcresult(name: str, tests: dict) -> str:
     return "\n".join(out)
 
 
+def xcode_build(log: dict) -> str:
+    """Report each target section once. Its child commands can run concurrently."""
+    targets = []
+    pending = [log]
+    while pending:
+        section = pending.pop()
+        title = section.get("title", "")
+        if title.startswith("Build target ") or section.get("domainType", "").endswith(".target"):
+            targets.append((title, section["duration"]))
+        else:
+            pending.extend(section.get("subsections", []))
+    if not targets:
+        return "### Xcode build\n\nNo target timings were recorded.\n"
+    rows = [[title, seconds(duration)] for title, duration in sorted(targets, key=lambda t: -t[1])]
+    return "### Xcode build (target times overlap)\n\n" + table(["Target", "Wall s"], rows) + "\n"
+
+
 def gradle_tasks(timing: str) -> str:
     """Slowest tasks and time per task name (summed across projects) from the init script's list."""
     tasks = []
@@ -238,7 +257,7 @@ def junit_suites(paths: list[Path]) -> str:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) < 2 or argv[0] not in {"swift-testing", "xcresult", "gradle"}:
+    if len(argv) < 2 or argv[0] not in {"swift-testing", "xcresult", "xcode-build", "gradle"}:
         print(__doc__, file=sys.stderr)
         return 2
     command, inputs = argv[0], argv[1:]
@@ -249,14 +268,15 @@ def main(argv: list[str]) -> int:
             if path.is_file()
             else f"### Swift package tests\n\nNo log at `{path}`.\n"
         )
-    elif command == "xcresult":
+    elif command in {"xcresult", "xcode-build"}:
+        query = ["log", "--type", "build", "--compact"] if command == "xcode-build" else ["test-results", "tests"]
         for bundle in map(Path, inputs):
             if not bundle.exists():
                 # A step that never ran (the nightly-only quarantine run on a PR) leaves none.
                 print(f"### {bundle.name}\n\nNo result bundle: that run did not happen.\n")
                 continue
             raw = subprocess.run(
-                ["xcrun", "xcresulttool", "get", "test-results", "tests", "--path", str(bundle)],
+                ["xcrun", "xcresulttool", "get", *query, "--path", str(bundle)],
                 capture_output=True,
                 text=True,
                 check=False,
@@ -264,7 +284,8 @@ def main(argv: list[str]) -> int:
             if raw.returncode != 0:
                 print(f"### {bundle.name}\n\n`xcresulttool` could not read it.\n")
                 continue
-            print(xcresult(bundle.name, json.loads(raw.stdout)))
+            data = json.loads(raw.stdout)
+            print(xcode_build(data) if command == "xcode-build" else xcresult(bundle.name, data))
     else:
         timing = Path(inputs[0])
         print(gradle_tasks(timing.read_text() if timing.is_file() else ""))
