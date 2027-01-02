@@ -302,7 +302,7 @@ struct SessionRecoveryLifecycleTests {
     @Test("Retry abandons the in-flight attempt instead of being swallowed by its own latch")
     func retryReleasesTheEstablishmentLatch() {
         let model = recoveringModel()
-        model.connectToCamera(preservingMonitorSurface: true)
+        model.connectToCamera(attempt: .sessionRecovery)
         #expect(model.debugIsEstablishingConnection)
         let abandoned = model.debugConnectionGeneration
 
@@ -1307,8 +1307,15 @@ struct LiveViewStartBudgetTests {
 
     @Test("A connection that never starts live view fails after its budget and can be retried")
     func stalledLiveViewStartFailsWithRetry() async throws {
+        try await checkStalledBootstrap(afterFirstFrameFailure: false)
+        try await checkStalledBootstrap(afterFirstFrameFailure: true)
+    }
+
+    private func checkStalledBootstrap(afterFirstFrameFailure: Bool) async throws {
         let clock = WatchdogClock()
         let attempts = StalledAttempts()
+        attempts.failFirstFrame = afterFirstFrameFailure
+        let expectedAttempts = afterFirstFrameFailure ? 2 : 1
         let model = Self.model(clock: clock, attempts: attempts)
         model.cameraHost = Self.host
         defer {
@@ -1319,8 +1326,24 @@ struct LiveViewStartBudgetTests {
         }
 
         model.connectToCamera(operatorRequested: true)
+        if afterFirstFrameFailure {
+            // The first link returns an unreadable frame. Drive its reconnect backoff,
+            // then the replacement's settle, without advancing the new bootstrap budget.
+            let backingOff = await Self.until { clock.hasReconnectDelay }
+            try #require(backingOff)
+            #expect(!model.debugHasSessionRecoveryTask)
+            let first = model.debugConnectionGeneration
+            clock.advance(by: .seconds(2))
+            let settling = await Self.until {
+                model.debugConnectionGeneration != first && clock.hasReconnectDelay
+            }
+            try #require(settling)
+            clock.advance(by: .seconds(2))
+        }
         let preparing = await Self.until {
-            model.connectionPhase == .preparingLiveView && !model.debugIsEstablishingConnection
+            attempts.transports.count == expectedAttempts
+                && model.connectionPhase == .preparingLiveView
+                && !model.debugIsEstablishingConnection
         }
         try #require(preparing, "the real connect must reach live view with its latch released")
         try #require(model.debugHasCameraSession)
@@ -1329,8 +1352,8 @@ struct LiveViewStartBudgetTests {
             phase: .preparingLiveView, deviceName: model.connectionProgressDeviceName)
 
         // Run the watchdog past the 40 s preparing-live-view budget, one 0.5 s tick at a time.
-        for _ in 0..<84 {
-            guard await Self.until({ clock.pendingSleeps > 0 }) else { break }
+        for _ in 0..<84 where model.connectionPhase != .failed {
+            guard await Self.until({ clock.hasWatchdogTick }) else { break }
             clock.advance(by: .milliseconds(500))
         }
         _ = await Self.until { model.connectionPhase == .failed }
@@ -1343,10 +1366,10 @@ struct LiveViewStartBudgetTests {
         #expect(!model.debugHasCameraSession, "the stalled session is released")
 
         // The failed card's Try again runs a fresh connection all the way to a new session.
-        try #require(attempts.transports.count == 1)
+        try #require(attempts.transports.count == expectedAttempts)
         // A real link bounds the stalled session's CloseSession with a deadline; this fake has no
         // timer, so end that teardown the way its deadline would before the retry awaits it.
-        attempts.transports[0].close()
+        attempts.transports[expectedAttempts - 1].close()
         // The resumed discovery can select another camera; Try again still means this one.
         model.cameraHost = "usb:SIMULATED-other-camera"
         let generation = model.debugConnectionGeneration
@@ -1354,18 +1377,16 @@ struct LiveViewStartBudgetTests {
         #expect(model.debugConnectionGeneration > generation)
         // The retry settles before its fresh Init (a reconnect); step simulated time past it.
         func reopened() -> Bool {
-            attempts.transports.count == 2 && model.debugHasCameraSession
+            attempts.transports.count == expectedAttempts + 1 && model.debugHasCameraSession
                 && model.connectionPhase == .preparingLiveView
         }
-        // The watchdog always has a tick parked; the settle is the second sleeper.
-        for _ in 0..<6 {
-            guard await Self.until({ reopened() || clock.pendingSleeps >= 2 }), !reopened() else {
-                break
-            }
-            clock.advance(by: .milliseconds(500))
-        }
+        let retryStarted = await Self.until { reopened() || clock.hasReconnectDelay }
+        try #require(retryStarted)
+        if !reopened() { clock.advance(by: .seconds(2)) }
         let retried = await Self.until { reopened() }
-        #expect(attempts.hosts == [Self.host, Self.host], "the retry dials the camera that failed")
+        #expect(
+            attempts.hosts == Array(repeating: Self.host, count: expectedAttempts + 1),
+            "the retry dials the camera that failed")
         #expect(
             retried,
             """
@@ -1405,7 +1426,7 @@ struct LiveViewStartBudgetTests {
             phase: .preparingLiveView, deviceName: model.connectionProgressDeviceName)
 
         for _ in 0..<84 where model.connectionPhase != .failed {
-            guard await Self.until({ clock.pendingSleeps > 0 }) else { break }
+            guard await Self.until({ clock.hasWatchdogTick }) else { break }
             clock.advance(by: .milliseconds(500))
         }
         _ = await Self.until { model.connectionPhase == .failed }
@@ -1430,8 +1451,11 @@ struct LiveViewStartBudgetTests {
                 let session = try await NativeCameraSession.establish(
                     transport: transport, host: host, cameraName: "SIMULATED ZR",
                     requestPairing: pairing)
-                // Everything after the handshake goes unanswered, like the field stall.
-                await transport.stall()
+                // On the first attempt an empty live-view object triggers the real
+                // pre-frame reconnect path. The replacement stalls in bootstrap.
+                if !attempts.failFirstFrame || attempts.transports.count > 1 {
+                    await transport.stall()
+                }
                 return session
             })
         return model
@@ -1452,6 +1476,7 @@ struct LiveViewStartBudgetTests {
 /// The simulated camera links the connection opened, one per establishment.
 @MainActor
 private final class StalledAttempts {
+    var failFirstFrame = false
     var transports: [StallAfterHandshakeTransport] = []
     var hosts: [String] = []
 }
@@ -1460,6 +1485,7 @@ private final class StalledAttempts {
 private final class WatchdogClock: @unchecked Sendable {
     private struct Sleeper {
         let id: Int
+        let delay: Duration
         let deadline: Duration
         let continuation: CheckedContinuation<Void, Error>
     }
@@ -1475,7 +1501,15 @@ private final class WatchdogClock: @unchecked Sendable {
             sleep: { [self] duration in try await sleep(for: duration) })
     }
 
-    var pendingSleeps: Int { lock.withLock { sleepers.count } }
+    var hasWatchdogTick: Bool {
+        lock.withLock { sleepers.contains { $0.delay == .milliseconds(500) } }
+    }
+
+    var hasReconnectDelay: Bool {
+        lock.withLock {
+            sleepers.contains { $0.delay > .milliseconds(500) && $0.delay <= .seconds(2) }
+        }
+    }
 
     func advance(by duration: Duration) {
         let due: [Sleeper] = lock.withLock {
@@ -1506,7 +1540,9 @@ private final class WatchdogClock: @unchecked Sendable {
                 let cancelled = lock.withLock {
                     if Task.isCancelled { return true }
                     sleepers.append(
-                        .init(id: id, deadline: elapsed + duration, continuation: continuation))
+                        .init(
+                            id: id, delay: duration, deadline: elapsed + duration,
+                            continuation: continuation))
                     return false
                 }
                 if cancelled { continuation.resume(throwing: CancellationError()) }

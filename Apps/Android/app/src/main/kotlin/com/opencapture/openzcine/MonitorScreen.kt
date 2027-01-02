@@ -1694,12 +1694,6 @@ internal fun MonitorScreen(
         // Health follows real picture demand and never keeps the camera open by itself.
         val healthFrameSource =
             monitorFrameSource?.takeIf { it === swiftLiveFrameSource }
-        // The BODY's recording rate, not the preview pull rate. iOS scores against
-        // `cameraPropertySnapshot.fps` (`NativeAppRoot.currentLinkHealthInputs`); the 60 Hz pull is
-        // a rate we ASK for and the body never produces at, so a healthy 25p feed scored ~41 here
-        // against 100 on iPhone — two bars beside four, next to an identical FPS number.
-        val healthTargetFramesPerSecond =
-            validMonitorFrameRate(cameraProperties.frameRate)?.toDouble() ?: 30.0
         LaunchedEffect(
             actualLinkHealth,
             sessionState,
@@ -1707,13 +1701,13 @@ internal fun MonitorScreen(
             frameSource,
             isDemoSession,
             activeTransportIsUsb,
-            healthTargetFramesPerSecond,
         ) {
             actualLinkHealth.updateSession(
                 state = sessionState,
                 streamRequested = healthFrameSource != null,
                 transportIsUsb = activeTransportIsUsb,
-                targetFramesPerSecond = healthTargetFramesPerSecond,
+                // Swift learns sustained delivery from the active preview pump.
+                targetFramesPerSecond = 30.0,
                 isDemoSession = isDemoSession || frameSource != null,
                 connectionOwner = (session as? SwiftCoreCameraSession)?.connectionOwner,
             )

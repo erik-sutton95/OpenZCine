@@ -1,6 +1,7 @@
 import AVFAudio
 import CoreImage
 import CoreMedia
+import ImageCaptureCore
 import MonitorUI
 import Network
 import Observation
@@ -4687,7 +4688,7 @@ final class NativeAppModel {
     ///   reconnect, setup watch or recovery. Only such a tap may re-offer a declined join.
     func connectToCamera(
         _ discoveredCamera: DiscoveredCamera? = nil,
-        preservingMonitorSurface: Bool = false,
+        attempt connectionAttempt: CameraConnectionTimeout.Attempt = .newConnection,
         viaCameraAccessPointJoin: Bool = false,
         setup: PTPIPSavedCameraRecord? = nil,
         takingOverConfirmed: Bool = false,
@@ -4701,7 +4702,7 @@ final class NativeAppModel {
             Task { [weak self] in
                 await release.value
                 self?.connectToCamera(
-                    discoveredCamera, preservingMonitorSurface: preservingMonitorSurface,
+                    discoveredCamera, attempt: connectionAttempt,
                     viaCameraAccessPointJoin: viaCameraAccessPointJoin, setup: setup,
                     takingOverConfirmed: takingOverConfirmed, operatorRequested: operatorRequested)
             }
@@ -4718,7 +4719,7 @@ final class NativeAppModel {
                     camera: discoveredCamera.displayName, holder: discoveredCamera.heldByDeviceName,
                     confirm: { [weak self] in
                         self?.connectToCamera(
-                            discoveredCamera, preservingMonitorSurface: preservingMonitorSurface,
+                            discoveredCamera, attempt: connectionAttempt,
                             viaCameraAccessPointJoin: viaCameraAccessPointJoin, setup: setup,
                             takingOverConfirmed: true, operatorRequested: operatorRequested)
                     }, cancel: {}),
@@ -4759,6 +4760,7 @@ final class NativeAppModel {
             usbAutoConnectHandledHosts.insert(host)
         }
         relayJoinGeneration &+= 1
+        let preservingMonitorSurface = connectionAttempt.preservesMonitorSurface
         // An auto-reconnect behind a preserved monitor keeps the operator on the frozen frame with
         // the RECOV badge — the full-screen connection progress is for operator-initiated connects.
         if !preservingMonitorSurface {
@@ -4793,10 +4795,11 @@ final class NativeAppModel {
         // abandoned attempt is still unwinding a blocking socket read.
         isEstablishingConnection = true
         isAwaitingBodyWake = false
-        // Bounded phase timeouts belong to operator-initiated connects: a recovery attempt behind a
-        // preserved monitor is already bounded by its own loop, and failing it here could overlap a
-        // second Init with a socket read the first attempt is still blocked in.
-        if !preservingMonitorSurface {
+        // A pre-frame reconnect also preserves the display. Only a dial started by the
+        // recovery episode has another timeout owner.
+        let usbDeadline = ContinuousClock.now + CameraConnectionTimeout.usbSessionOpen
+        if connectionAttempt.usesPhaseWatchdog {
+            if preservingMonitorSurface { connectionPhase = .handshaking }
             startConnectionTimeoutWatchdog(
                 generation: generation,
                 isUSB: host.hasPrefix(DiscoveredCamera.usbHostKeyPrefix))
@@ -4880,7 +4883,7 @@ final class NativeAppModel {
                         ? .connectionUsbFailed : .connectionWifiJoinFailed)
                 // Behind a preserved monitor the recovery loop owns the outcome — see the
                 // establishment catch below.
-                if preservingMonitorSurface, isMonitorPresented { return }
+                if connectionAttempt == .sessionRecovery, isMonitorPresented { return }
                 connection = .disconnected
                 connectionPhase = .failed
                 connectionProgressShowsFailure = true
@@ -4974,14 +4977,15 @@ final class NativeAppModel {
                 )
                 establish = establishStartupSession(
                     host: host, guid: store.guid(), strategy: strategy,
-                    allowsPairingEscalation: !preservingMonitorSurface)
+                    usbDeadline: usbDeadline, allowsPairingEscalation: !preservingMonitorSurface)
             }
             do {
                 let attempt: (session: NativeCameraSession, requestedPairing: Bool)
                 do {
                     attempt = try await establish()
                 } catch let error
-                    where strategy == .savedProfile && !preservingMonitorSurface
+                    where transportKind == .ptpIP && strategy == .savedProfile
+                    && !preservingMonitorSurface
                     && NativeCameraSession.isRetryableEstablishFailure(
                         error, requestPairing: false)
                 {
@@ -5156,7 +5160,7 @@ final class NativeAppModel {
                 // recovery affordance. Tearing the surface down and falling back to discovery is
                 // exactly what dumped the operator out of live view on a cable knock (#254); the
                 // recovery loop owns the retry cadence and the give-up point from here.
-                if preservingMonitorSurface, isMonitorPresented {
+                if connectionAttempt == .sessionRecovery, isMonitorPresented {
                     clearCameraSessionState(resetConnection: false, preserveMonitorSurface: true)
                     logConnection(
                         "recovery attempt failed host=\(host) \(error.localizedDescription)")
@@ -7922,10 +7926,12 @@ final class NativeAppModel {
         host: String,
         guid: Data,
         strategy: CameraConnectionStrategy,
+        usbDeadline: ContinuousClock.Instant,
         allowsPairingEscalation: Bool = true
     ) -> @MainActor () async throws -> (session: NativeCameraSession, requestedPairing: Bool) {
         connectionStageDetail = ""
         let diagnosticBox = establishmentDiagnostic
+        let generation = connectionGeneration
         let isUSBHost = host.hasPrefix(DiscoveredCamera.usbHostKeyPrefix)
         let recordEstablishmentDiagnostic: @Sendable (String) -> Void = { [weak self] summary in
             // "stage:" strings are live progress (shown so a stuck connect names its step —
@@ -7961,7 +7967,9 @@ final class NativeAppModel {
                             ? localized("Starting the session…") : localized("Connecting…")
                     }
                 Task { @MainActor in
-                    guard let self, self.connectionPhase != .failed else { return }
+                    guard let self, self.connectionGeneration == generation,
+                        self.connectionPhase != .failed
+                    else { return }
                     self.connectionStageDetail = friendly
                 }
             } else {
@@ -7970,7 +7978,8 @@ final class NativeAppModel {
         }
         let requireCurrent = nativeConnectAdmission(generation: connectionGeneration)
         let establish = sessionEstablishmentOperation(
-            host: host, guid: guid, onEstablishmentDiagnostic: recordEstablishmentDiagnostic,
+            host: host, guid: guid, usbDeadline: usbDeadline,
+            onEstablishmentDiagnostic: recordEstablishmentDiagnostic,
             requireCurrent: requireCurrent)
         let onPairingChallenge: NativePairingChallengeHandler = { [weak self] challenge in
             await MainActor.run { [weak self] in
@@ -7993,7 +8002,8 @@ final class NativeAppModel {
                     // digs it deeper), and the profile-unavailable signal. The signal includes bare
                     // connection-closed, which a wedged body emits for EVERY attempt - that
                     // combination is what deleted an operator's saved setups mid-outage.
-                    guard allowsPairingEscalation, Self.isSavedProfileUnavailable(error) else {
+                    guard !isUSBHost, allowsPairingEscalation, Self.isSavedProfileUnavailable(error)
+                    else {
                         throw error
                     }
                     // Deliberately NOT forgetting the saved records up front: success re-saves and
@@ -8017,7 +8027,7 @@ final class NativeAppModel {
                     return (session, false)
                 } catch {
                     try requireCurrent()
-                    guard Self.isSavedProfileUnavailable(error) else { throw error }
+                    guard !isUSBHost, Self.isSavedProfileUnavailable(error) else { throw error }
                     self?.connectionMessage =
                         "Setting up your camera for the first time…"
                     let session = try await establish(true, onPairingChallenge)
@@ -8032,6 +8042,7 @@ final class NativeAppModel {
     private func sessionEstablishmentOperation(
         host: String,
         guid: Data,
+        usbDeadline: ContinuousClock.Instant = .now + CameraConnectionTimeout.usbSessionOpen,
         onEstablishmentDiagnostic: (@Sendable (String) -> Void)? = nil,
         retriesInPlace: Bool = true,
         requireCurrent: @escaping @MainActor @Sendable () throws -> Void
@@ -8134,33 +8145,33 @@ final class NativeAppModel {
                     "The camera isn't plugged in. Connect it to this device with a USB-C cable, then try again."
                 )
             }
-            // The long pole over USB is ImageCaptureCore's card scan (pre-warmed at plug-in); show its
-            // live progress instead of a dead spinner while the session-open ack waits it out.
+            // ICC can keep enumerating during the probe and even after a recycle.
+            // Keep progress alive for as long as any of those waits can block control.
             self?.connectionStageDetail = "Reading the camera's card…"
             let scanTicker = Task { @MainActor [weak self] in
                 while !Task.isCancelled {
+                    do { try requireCurrent() } catch { return }
                     let percent = device.contentCatalogPercentCompleted
-                    if percent > 0 {
+                    if (1...99).contains(percent) {
                         self?.connectionStageDetail = "Reading the camera's card… \(percent)%"
                     }
                     try? await Task.sleep(for: .milliseconds(700))
                 }
             }
+            defer { scanTicker.cancel() }
             let usbTransport = USBCameraTransport(device: device)
             do {
                 try requireCurrent()
                 // The USB handshake's whole budget: ImageCaptureCore answers the open only after
                 // reading the card, and a full card takes longer than the open's old 30 s
                 // (OPENZCINE-IOS-16). The phase watchdog still bounds the attempt.
-                try await usbTransport.open(timeout: CameraConnectionTimeout.usbSessionOpen)
+                try await usbTransport.open(until: usbDeadline)
                 try requireCurrent()
             } catch {
-                scanTicker.cancel()
                 usbTransport.close()
                 AppDiagnostics.shared.record(.usbSessionOpen)
                 throw error
             }
-            scanTicker.cancel()
             do {
                 try requireCurrent()
                 return try await NativeCameraSession.establish(
@@ -8177,6 +8188,10 @@ final class NativeAppModel {
                     usbTransport.close()
                     throw error
                 }
+                // Only a completed native ICC failure can justify recycling a warm session.
+                // A PTP refusal, a timeout or cancellation already has its own outcome.
+                guard (error as NSError).domain == ICErrorDomain, ContinuousClock.now < usbDeadline
+                else { throw error }
                 // An adopted warm session can be a stale corpse (camera slept, ICC housekeeping) that
                 // fails its first command with a raw ICC error. Recycle the session once - real close,
                 // fresh open, full retry - before surfacing a failure. (establish() already closed the
@@ -8189,7 +8204,7 @@ final class NativeAppModel {
                 do {
                     try requireCurrent()
                     try await retryTransport.open(
-                        timeout: CameraConnectionTimeout.usbSessionOpen, recycleFirst: true)
+                        until: usbDeadline, recycleFirst: true)
                     try requireCurrent()
                 } catch let openError {
                     retryTransport.close()
@@ -8459,7 +8474,7 @@ final class NativeAppModel {
         #endif
         cameraHost = host
         recoveryRefusedWhileRecording = false
-        connectToCamera(preservingMonitorSurface: true)
+        connectToCamera(attempt: .sessionRecovery)
     }
 
     /// The attempt as the episode sees it: establishing or holding a control session is still
@@ -8824,7 +8839,7 @@ final class NativeAppModel {
                         return
                     }
                     cameraHost = session.identity.host
-                    connectToCamera(preservingMonitorSurface: true)
+                    connectToCamera(attempt: .preFrameReconnect)
                 case .recover(let reason):
                     beginSessionRecovery(host: session.identity.host, reason: reason)
                 }
@@ -9355,7 +9370,7 @@ final class NativeAppModel {
             phase: phase,
             ptpRoundTripMilliseconds: cameraSession?.readLastCommandRoundTripMilliseconds(),
             liveViewFPS: liveFPSValue,
-            targetLiveViewFPS: Double(cameraPropertySnapshot.fps ?? 30),
+            targetLiveViewFPS: monitorRuntime?.linkHealthTargetFPS(measuredFPS: liveFPSValue) ?? 30,
             secondsSinceLastGoodFrame: secondsSinceGood,
             consecutiveBadFrames: consecutiveBadLiveFrames,
             recentCommandFailures: recentKeepaliveFailures,
@@ -9813,7 +9828,8 @@ final class NativeAppModel {
         // Both cadences below scale with what one poll actually costs on THIS link: each poll is
         // a PTP round trip the next frame fetch queues behind, and on a router path a fixed
         // stride turned into a visible periodic hitch (see `LiveViewPollPacing`).
-        let framePeriodMilliseconds = 1000 / max(1, Double(cameraPropertySnapshot.fps ?? 30))
+        let previewFPS = monitorRuntime?.linkHealthTargetFPS(measuredFPS: measuredLiveViewFPS) ?? 30
+        let framePeriodMilliseconds = 1000 / max(1, previewFPS)
         let measuredRoundTrip = session.readLastCommandRoundTripMilliseconds()
         monitorRuntime?.pollDeviceEventsAtSafePoint(
             frameCounter: frameCounter,
@@ -16483,7 +16499,10 @@ extension NativeAppModel {
         if let monitorRuntime {
             monitorRuntime.replaceLink(session)
         } else {
-            let runtime = NikonMonitorRuntime(link: session, ownsLink: multiviewLentSlot == nil)
+            let clock = connectionHostClock
+            let runtime = NikonMonitorRuntime(
+                link: session, ownsLink: multiviewLentSlot == nil,
+                backgroundSleep: { try? await clock.sleep($0) })
             runtime.onReadback = { [weak self, weak runtime] write, readback in
                 guard let self, monitorRuntime === runtime else { return }
                 if let readback { applyCameraRead(write.property, readback) }
