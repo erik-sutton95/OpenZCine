@@ -9,19 +9,31 @@ import UIKit
 /// camera command.
 extension NativeAppModel {
     func makeLiveStream() -> LiveStreamCoordinator {
-        LiveStreamCoordinator(
-            host: LiveStreamHost(
-                keychainService: "com.opencapture.openzcine.live-stream",
-                route: { [weak self] in self?.liveStreamRoute },
-                source: { [weak self] in self?.liveStreamSource },
-                attachPicture: { [weak self] tap in self?.attachLiveStreamTap(tap) },
-                microphoneAccess: { [weak self] in
-                    guard let self else { return false }
-                    return await self.authorizeLiveStreamPicture {
-                        self.voiceControl.disarm()
-                        return await LiveStreamHost.systemMicrophoneAccess()
-                    }
-                }))
+        var host = LiveStreamHost(
+            keychainService: "com.opencapture.openzcine.live-stream",
+            route: { [weak self] in self?.liveStreamRoute },
+            source: { [weak self] in self?.liveStreamSource },
+            attachPicture: { [weak self] tap in self?.attachLiveStreamTap(tap) },
+            microphoneAccess: { [weak self] in
+                guard let self else { return false }
+                return await self.authorizeLiveStreamPicture {
+                    self.voiceControl.disarm()
+                    return await LiveStreamHost.systemMicrophoneAccess()
+                }
+            })
+        // The picture owner includes the HDMI generation and the actual camera session.
+        var selected: (owner: NativePictureOwner, id: String)?
+        host.sourceID = { [weak self] in
+            guard let owner = self?.liveStreamOwner else {
+                selected = nil
+                return nil
+            }
+            if let selected, owner.matches(selected.owner) { return selected.id }
+            let id = UUID().uuidString
+            selected = (owner, id)
+            return id
+        }
+        return LiveStreamCoordinator(host: host)
     }
 
     /// One Go live, including time spent waiting for microphone permission. A replacement
@@ -40,7 +52,7 @@ extension NativeAppModel {
         liveStreamPicture = pending
         let granted = await request()
         guard liveStreamPicture === pending else { return false }
-        guard granted, owner.matches(liveStreamOwner) else {
+        guard !Task.isCancelled, granted, owner.matches(liveStreamOwner) else {
             liveStreamPicture = nil
             return false
         }

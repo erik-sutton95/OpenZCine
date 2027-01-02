@@ -158,9 +158,19 @@ final class MediaTimecodeTests: XCTestCase {
             for: truncatedURL, headerDuration: header)
         XCTAssertLessThan(scaled.seconds, header.seconds)
 
-        let result = try await Self.export(
-            truncatedURL, name: "truncated-export-\(UUID().uuidString).mov", format: .mov,
-            cube: Self.identityCube())
+        let destination = dir.appendingPathComponent("truncated-export-\(UUID().uuidString).mov")
+        do {
+            _ = try await Self.export(
+                truncatedURL, name: destination.lastPathComponent, format: .mov,
+                cube: Self.identityCube())
+            XCTFail("partial media cannot be delivered as a complete clip")
+        } catch MonitorReaderWriterMediaExporter.ExportError.failed {}
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+
+        let result = try await MonitorReaderWriterMediaExporter.recoverPartial(
+            sourceURL: truncatedURL, outputURL: destination, format: .mov,
+            cube: Self.identityCube().preparedForRenderer()
+        ) { _ in }
         defer { try? FileManager.default.removeItem(at: result.videoURL) }
 
         let size =

@@ -118,11 +118,7 @@ internal data class LinkHealthInput(
     val phase: Int,
     val roundTripMilliseconds: Double?,
     val liveViewFramesPerSecond: Double?,
-    /**
-     * What the stream SHOULD be delivering: the body's recording rate, exactly as iOS scores it
-     * (`NativeAppRoot.currentLinkHealthInputs` → `cameraPropertySnapshot.fps ?? 30`). Never the
-     * preview pull cadence — see [SwiftLiveViewRequest.targetFramesPerSecond].
-     */
+    /** Warm-up fallback before the native pump has measured preview delivery. */
     val targetLiveViewFramesPerSecond: Double,
     /**
      * Fallback freshness only, measured from frame ARRIVALS. Whenever a native live-view pump is
@@ -231,7 +227,7 @@ public class AndroidLinkHealthMonitor internal constructor(
     private var isDemoSession = false
     private var streamingRequested = false
     private var isUsbTransport = false
-    /** Body recording rate; iOS's same 30 fps fallback until the body reports one. */
+    /** Preview fallback shared with iOS. */
     private var targetFramesPerSecond = 30.0
     private var recentCommandFailures = 0
     private var roundTripMilliseconds: Double? = null
@@ -243,10 +239,7 @@ public class AndroidLinkHealthMonitor internal constructor(
     /**
      * Replaces connection truth from the real session state flow.
      *
-     * [targetFramesPerSecond] is the BODY's recording rate (`CameraPropertySnapshot.frameRate`),
-     * the same input iOS scores against. Passing the preview pull cadence instead scores a healthy
-     * feed against a rate the body never produces — see
-     * [SwiftLiveViewRequest.targetFramesPerSecond].
+     * [targetFramesPerSecond] is the preview fallback. The recording format is independent.
      */
     internal fun updateSession(
         state: CameraSessionState,
