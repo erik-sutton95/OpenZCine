@@ -1449,6 +1449,7 @@ final class NativeAppModel {
     var videoSource: VideoSourceKind = .cameraLiveView {
         didSet {
             if oldValue != videoSource {
+                endLiveStream()
                 nikonGyro.disconnected()
                 if let identity = connectedIdentity, videoSource == .cameraLiveView {
                     nikonGyro.connected(identity)
@@ -1462,7 +1463,11 @@ final class NativeAppModel {
     /// Last HDMI frame size logged by `presentHDMIFrame` — one witness line per change (#115).
     @ObservationIgnored private var lastLoggedHDMIFrameSize: CGSize?
     /// The live capture session. Non-nil only while `videoSource == .hdmiCapture`.
-    @ObservationIgnored private var uvcSource: UVCVideoSource?
+    @ObservationIgnored private var uvcSource: UVCVideoSource? {
+        didSet {
+            if oldValue !== uvcSource, videoSource == .hdmiCapture { endLiveStream() }
+        }
+    }
     @ObservationIgnored private var hdmiCaptureLifetime = UUID()
     /// True from a live HDMI picture stopping until a frame arrives again: the capture source is
     /// restarting itself and the monitor says the signal was lost (S10-017, S14-006).
@@ -2206,6 +2211,8 @@ final class NativeAppModel {
             return
         }
         let wasWatching = videoSource == .relay && isMonitorPresented
+        // Revoke public output before the asynchronous camera teardown starts.
+        endLiveStream()
         // A second join must not leave the first client running: its callbacks keep writing the
         // shared viewer state, so a stale 15 s timeout would stamp FAIL over a healthy new stream.
         relayClient?.stop()
@@ -2773,11 +2780,11 @@ final class NativeAppModel {
     }
 
     var cameraBatteryCharging: Bool?
-    private final class NativePictureReference<Value: AnyObject> {
+    final class NativePictureReference<Value: AnyObject> {
         weak var value: Value?
         init(_ value: Value) { self.value = value }
     }
-    private enum NativePictureOwner {
+    enum NativePictureOwner {
         case local
         case cameraSource(NativePictureReference<NativeCameraSession>)
         case relaySource(NativePictureReference<MonitorRelayClient>)
@@ -2902,7 +2909,9 @@ final class NativeAppModel {
             }
         }
     }
-    private func retireNativePictureSource() {
+    private func retireNativePictureSource(replacingWith next: NativePictureOwner? = nil) {
+        // Go live can authorize the incoming camera before its first frame replaces a held one.
+        if next?.matches(liveStreamPicture?.owner) != true { endLiveStream() }
         #if targetEnvironment(macCatalyst)
             macWebcamGeneration = DesktopModuleHost.current?.output.resetSource() ?? 0
         #endif
@@ -2917,12 +2926,12 @@ final class NativeAppModel {
     }
     /// Retain an accepted held raster through recovery; only a newly admitted picture or clear
     /// retires its render lease. Acquisition callbacks separately check the captured actual source.
-    private func publishNativeFrame(
+    func publishNativeFrame(
         _ image: UIImage, clean: UIImage, owner: NativePictureOwner,
         timestamp: CMTime? = nil
     ) {
         if !owner.matches(nativePictureOwner) {
-            retireNativePictureSource()
+            retireNativePictureSource(replacingWith: owner)
             nativePictureOwner = owner
             nativePictureSource = nativePictureBus.openSource(.live)
         }
@@ -2930,10 +2939,7 @@ final class NativeAppModel {
         if liveFrameImage !== image { liveFrameImage = image }
         nativeInspectorImage = clean
         acceptedReferenceFrameAt = ProcessInfo.processInfo.systemUptime
-        // A running stream takes the clean picture (the LUT, never assists) of every new frame.
-        if let tap = liveStreamTap, let picture = clean.cgImage {
-            tap.submit(picture, effects: liveStreamEffects, timeNs: nil)
-        }
+        submitLiveStreamPicture(clean, owner: owner)
         #if targetEnvironment(macCatalyst)
             if let host = DesktopModuleHost.current, host.output.isEnabled {
                 host.noteFrame()
@@ -3232,9 +3238,9 @@ final class NativeAppModel {
     /// The same angles through core's world level (OpenCine#467): near plumb the overlay shows its
     /// bubble, as Pocket's gimbal level does. Fed the raw angles; it smooths them itself.
     var cameraWorldLevel = LevelReading()
-    /// Live streaming (the shared OpenCine coordinator) and, while a stream runs, its clean picture tap.
+    /// The coordinator owns the publisher and microphone. Only its authorized source can feed it.
     private(set) var liveStream: LiveStreamCoordinator?
-    @ObservationIgnored var liveStreamTap: MonitorCleanPictureTap?
+    @ObservationIgnored var liveStreamPicture: LiveStreamPicture?
 
     init(
         lutFileStore: CustomLUTStore = CustomLUTStore(),
@@ -4621,7 +4627,13 @@ final class NativeAppModel {
     /// session's path while a camera is connected. A watched feed or no camera is `nil`. Only the
     /// camera's own access point blocks streaming.
     var liveStreamRoute: StreamConnectionRoute? {
-        if videoSource == .hdmiCapture { return hasLiveFrameImage ? .captureCard : nil }
+        if videoSource == .hdmiCapture {
+            guard hasLiveFrameImage, liveFrameSource?.isActive == true,
+                case .captureSource(let owner, let generation) = nativePictureOwner,
+                let source = owner.value, source === uvcSource, source.fence.isCurrent(generation)
+            else { return nil }
+            return .captureCard
+        }
         guard videoSource == .cameraLiveView, isConnected, cameraSession != nil,
             let kind = activeSessionPath?.kind
         else { return nil }
@@ -4631,6 +4643,20 @@ final class NativeAppModel {
         case .phoneHotspot: return .deviceHotspot
         case .usbC: return .usbCable
         case .hdmiCapture: return .captureCard
+        }
+    }
+
+    /// Camera authorization can precede the first frame. HDMI needs a current capture generation.
+    var liveStreamOwner: NativePictureOwner? {
+        guard StreamConnectionRoute.canStream(liveStreamRoute) else { return nil }
+        switch videoSource {
+        case .cameraLiveView:
+            if case .cameraSource(let owner) = nativePictureOwner, owner.value === cameraSession {
+                return nativePictureOwner
+            }
+            return cameraSession.map(NativePictureOwner.camera)
+        case .hdmiCapture: return nativePictureOwner
+        case .relay: return nil
         }
     }
 
@@ -5381,6 +5407,7 @@ final class NativeAppModel {
     }
 
     func disconnect() {
+        endLiveStream()
         // A Multiview member lent to Live View goes back to its tile; never CloseSession here.
         if multiviewLentSlot != nil {
             returnToMultiview()
@@ -5958,6 +5985,8 @@ final class NativeAppModel {
     private var cameraSession: NativeCameraSession? {
         didSet {
             if oldValue !== cameraSession {
+                // Recovery can keep the old picture on screen. HDMI owns its own lifetime.
+                if videoSource == .cameraLiveView { endLiveStream() }
                 retireMediaProducer()
                 mediaReadSpeed.reset()
                 linkSpeedStatus = nil

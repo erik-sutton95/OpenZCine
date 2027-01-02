@@ -16,6 +16,12 @@ nearby-camera list in place. Closing an attempted relay join uses the existing
 leave action. Remembered passcodes, approval identity, transport, decoding and
 recovery keep their existing owners and storage namespaces.
 
+A public stream belongs to the camera session or HDMI capture source selected
+when the operator chooses **Go live**. Disconnecting or replacing that picture
+source ends the stream, even if the monitor holds its last frame during recovery.
+Watching another operator's feed never sends its pictures to a public stream.
+Choose **Go live** again to publish from a new local source.
+
 Both native shells compose the shared camera-controls `WatcherBrowse` with a
 typed host over their deployed relay facade. Network guidance is a host value.
 The iOS default guidance used by the other thin apps is preserved. Android has
