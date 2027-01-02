@@ -3,6 +3,7 @@ import Network
 import OpenCineAppKit
 import OpenCineCameraControls
 import OpenCineHostedAccessibility
+import OpenCineHostedTestSupport
 import OpenZCineCore
 import SwiftUI
 import UIKit
@@ -235,16 +236,48 @@ import struct OpenCineCameraVocabulary.MonitorLutPackImportResult
     }
 }
 
-/// SIMULATED local download: the real shared screen must keep its web owner while the opaque
-/// progress page is shown, then deliver the fetched archive to the import exactly once.
+/// A simulated popup request, delivered to the real owner after its web view is mounted.
+@MainActor private final class LutPackNavigation: WKNavigationAction {
+    private let download: URLRequest
+
+    init(url: URL) {
+        download = URLRequest(url: url)
+        super.init()
+    }
+
+    override var request: URLRequest { download }
+}
+
+/// The real screen must retain the download owner under the progress cover and import once.
 @MainActor final class LutPackDownloadLifetimeTests: XCTestCase {
+    /// Drive the download callback directly. Neither page readiness nor JavaScript is needed.
+    func testProgressCoverRetainsThePendingDownloadUntilImport() async throws {
+        try await assertDownloadLifetime { browser, endpoint in
+            let delegate = try XCTUnwrap(browser.uiDelegate)
+            let action = LutPackNavigation(url: try XCTUnwrap(URL(string: endpoint)))
+            _ = delegate.webView?(
+                browser, createWebViewWith: browser.configuration, for: action,
+                windowFeatures: WKWindowFeatures())
+        }
+    }
+
+    /// Nightly WebKit integration (#531), including page startup and the popup script.
     func testProgressCoverRetainsWebOwnerAndDeliversTheArchiveToImport() async throws {
+        try await assertDownloadLifetime { browser, endpoint in
+            try await self.ready { !browser.isLoading }
+            _ = try await browser.evaluateJavaScript("window.open('\(endpoint)'); undefined")
+        }
+    }
+
+    private func assertDownloadLifetime(
+        startDownload: @MainActor (WKWebView, String) async throws -> Void
+    ) async throws {
         let traceOrigin = ContinuousClock.now
         let runtimeReady = await HostedAccessibility.awaitRuntime()
         XCTAssertTrue(runtimeReady)
         let server = try LutPackLocalServer()
-        let port = try await server.start()
         defer { server.stop() }
+        let port = try await server.start()
         let endpoint = "http://127.0.0.1:\(port)/pack.zip"
         let copy = MonitorLutPackCopy(
             intro: "SIMULATED pack", introDetail: "Local fixture", continueLabel: "Continue",
@@ -315,12 +348,9 @@ import struct OpenCineCameraVocabulary.MonitorLutPackImportResult
             self.webView(in: host.view) != nil
         }
         let browser = try XCTUnwrap(webView(in: host.view))
-        try await tracedLutReady("browser-not-loading", origin: traceOrigin, state: traceState) {
-            !browser.isLoading
-        }
-        traceLutStage("window-open", event: "start", origin: traceOrigin, state: traceState())
-        _ = try await browser.evaluateJavaScript("window.open('\(endpoint)'); undefined")
-        traceLutStage("window-open", event: "complete", origin: traceOrigin, state: traceState())
+        traceLutStage("start-download", event: "start", origin: traceOrigin, state: traceState())
+        try await startDownload(browser, endpoint)
+        traceLutStage("start-download", event: "complete", origin: traceOrigin, state: traceState())
         try await tracedLutReady("loopback-request", origin: traceOrigin, state: traceState) {
             server.receivedRequest
         }
@@ -332,17 +362,18 @@ import struct OpenCineCameraVocabulary.MonitorLutPackImportResult
         XCTAssertTrue(
             webView(in: host.view) === browser,
             "The progress cover removed the web owner before its download completed")
+        XCTAssertTrue(imports.isEmpty)
         let archive = Data([0x50, 0x4B, 0x03, 0x04, 1, 2, 3, 4])
         server.complete(with: archive)
         try await tracedLutReady("import-received", origin: traceOrigin, state: traceState) {
             !imports.isEmpty
         }
-        XCTAssertEqual(imports, [archive])
         try await tracedLutReady("success-visible", origin: traceOrigin, state: traceState) {
             HostedAccessibility.leaves(in: host.view).contains {
                 $0.accessibilityLabel == "1 added"
             }
         }
+        XCTAssertEqual(imports, [archive])
     }
 
     /// SIMULATED native component at a compact landscape size first, then portrait. Uses the
@@ -426,7 +457,7 @@ import struct OpenCineCameraVocabulary.MonitorLutPackImportResult
 
     private func tracedLutReady(
         _ stage: String, origin: ContinuousClock.Instant, state: () -> String,
-        _ predicate: () -> Bool
+        _ predicate: @MainActor () -> Bool
     ) async throws {
         traceLutStage(stage, event: "start", origin: origin, state: state())
         do {
@@ -438,13 +469,11 @@ import struct OpenCineCameraVocabulary.MonitorLutPackImportResult
         }
     }
 
-    private func ready(_ predicate: () -> Bool) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-        while !predicate(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
+    private func ready(_ predicate: @MainActor () -> Bool) async throws {
+        guard await HostedCondition.wait(until: predicate) else {
+            XCTFail("The SIMULATED download did not reach its next real state")
+            throw LutPackReadinessFailure()
         }
-        XCTAssertTrue(predicate(), "The SIMULATED download did not reach its next real state")
-        if !predicate() { throw LutPackReadinessFailure() }
     }
 
     private struct LutPackReadinessFailure: Error {}
@@ -454,6 +483,7 @@ import struct OpenCineCameraVocabulary.MonitorLutPackImportResult
 @MainActor private final class LutPackLocalServer {
     private let listener: NWListener
     private var connection: NWConnection?
+    private var startup: Result<UInt16, Error>?
     private(set) var receivedRequest = false
 
     init() throws {
@@ -477,24 +507,29 @@ import struct OpenCineCameraVocabulary.MonitorLutPackImportResult
                 }
             }
         }
-        return try await withCheckedThrowingContinuation { continuation in
-            listener.stateUpdateHandler = { [weak self] state in
-                Task { @MainActor in
-                    guard let self else { return }
-                    switch state {
-                    case .ready:
-                        self.listener.stateUpdateHandler = nil
-                        if let port = self.listener.port {
-                            continuation.resume(returning: port.rawValue)
-                        }
-                    case .failed(let error):
-                        self.listener.stateUpdateHandler = nil
-                        continuation.resume(throwing: error)
-                    default: break
-                    }
-                }
+        listener.stateUpdateHandler = { [weak self] state in
+            Task { @MainActor in self?.updateStartup(state) }
+        }
+        listener.start(queue: .main)
+        defer { listener.stateUpdateHandler = nil }
+        guard await HostedCondition.wait(until: { startup != nil }), let startup else {
+            throw URLError(.timedOut)
+        }
+        return try startup.get()
+    }
+
+    private func updateStartup(_ state: NWListener.State) {
+        guard startup == nil else { return }
+        switch state {
+        case .ready:
+            guard let port = listener.port else {
+                startup = .failure(URLError(.cannotConnectToHost))
+                return
             }
-            listener.start(queue: .main)
+            startup = .success(port.rawValue)
+        case .failed(let error): startup = .failure(error)
+        case .cancelled: startup = .failure(URLError(.cancelled))
+        default: break
         }
     }
 

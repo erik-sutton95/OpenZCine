@@ -16,7 +16,8 @@ import XCTest
 
 @testable import Runner
 
-@MainActor final class NikonPlaybackOwnerAdoptionTests: XCTestCase {
+/// Playback contracts that need neither a window nor a running movie decoder.
+@MainActor final class NikonPlaybackOwnershipTests: XCTestCase {
     func testNativePublicationReentryCannotReplaceSuccessorAssistOwner() async throws {
         try await assertFactoryPublicationReentry(observeAssists: false)
     }
@@ -287,27 +288,19 @@ import XCTest
         await successor.task.value
         fixture.model.connection = .disconnected
     }
+}
+
+/// Hosted playback, including the individual simulator cases tracked in #467.
+@MainActor final class NikonPlaybackOwnerAdoptionTests: XCTestCase {
     func testActualSharedPageMeasuresShareButtonSeparatelyFromAssistBar() async throws {
-        let buttonLaidOut = PlaybackSignal()
-        let barLaidOut = PlaybackSignal()
         var button = CGRect.zero
         var bar = CGRect.zero
         let page = MonitorPlaybackScreen(
             value: Self.pageValue(clean: false), actions: Self.pageActions(),
-            onBarFrame: { frame in
-                if frame.width > 0 {
-                    bar = frame
-                    barLaidOut.signal()
-                }
-            },
+            onBarFrame: { frame in if frame.width > 0 { bar = frame } },
             slots: .init(
                 headerAccessory: { AnyView(Color.clear.frame(height: 30)) },
-                onShareButtonFrame: { frame in
-                    if frame.width > 0 {
-                        button = frame
-                        buttonLaidOut.signal()
-                    }
-                }),
+                onShareButtonFrame: { frame in if frame.width > 0 { button = frame } }),
             picture: { Color.black }, feedAssists: { _ in EmptyView() },
             canvasAssists: { _, _ in EmptyView() }, tools: { _ in EmptyView() })
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 844, height: 390))
@@ -318,9 +311,9 @@ import XCTest
             window.rootViewController = nil
         }
         window.layoutIfNeeded()
-        await buttonLaidOut.wait()
-        await barLaidOut.wait()
-        XCTAssertGreaterThan(button.width, 0)
+        guard await HostedCondition.wait(until: { button.width > 0 && bar.width > 0 }) else {
+            return XCTFail("The playback page did not lay out its share button and assist bar")
+        }
         XCTAssertGreaterThan(button.height, 0)
         XCTAssertLessThan(
             button.width, bar.width,
@@ -330,7 +323,7 @@ import XCTest
     }
 
     func testActualSharedPageCleanStartDoesNotMountShareOrRatingAccessory() async throws {
-        let canvasLaidOut = PlaybackSignal()
+        var canvasLaidOut = false
         var shareFrames: [CGRect] = []
         var accessoryAppearances = 0
         let page = MonitorPlaybackScreen(
@@ -340,7 +333,7 @@ import XCTest
                     AnyView(Color.clear.frame(height: 30).onAppear { accessoryAppearances += 1 })
                 },
                 canvasDetails: { _ in
-                    AnyView(Color.clear.onAppear { canvasLaidOut.signal() })
+                    AnyView(Color.clear.onAppear { canvasLaidOut = true })
                 }, onShareButtonFrame: { shareFrames.append($0) }),
             picture: { Color.black }, feedAssists: { _ in EmptyView() },
             canvasAssists: { _, _ in EmptyView() }, tools: { _ in EmptyView() })
@@ -352,7 +345,9 @@ import XCTest
             window.rootViewController = nil
         }
         window.layoutIfNeeded()
-        await canvasLaidOut.wait()
+        guard await HostedCondition.wait(until: { canvasLaidOut }) else {
+            return XCTFail("The clean playback canvas did not appear")
+        }
         XCTAssertTrue(shareFrames.isEmpty)
         XCTAssertEqual(accessoryAppearances, 0)
     }
@@ -515,9 +510,7 @@ extension NikonPlaybackOwnerAdoptionTests {
             storageID: nil, sizeBytes: 0, captureDate: "20261011T120000")
         fixture.store.upsertBatch([clip], cameraID: clip.cameraID)
         let url = try fixture.store.localURL(cameraID: clip.cameraID, filename: clip.filename)
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try await NikonGrowingMovieFixture.write(at: url)
+        let bytes = try NikonGrowingMovieFixture.write(at: url)
         var starts = 0
         let native = NikonPlaybackNativePort(playable: { _ in
             XCTFail("A complete local file needs no progressive probe")
@@ -542,6 +535,7 @@ extension NikonPlaybackOwnerAdoptionTests {
         _ = try await native.prepare(source, token: token, readyTimeout: nil)
         XCTAssertTrue(fixture.model.isClipDownloaded(clip))
         XCTAssertEqual((native.player.currentItem?.asset as? AVURLAsset)?.url, url)
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
         XCTAssertEqual(starts, 0)
         await fixture.model.mediaLibrary?.dispose()
     }
@@ -552,16 +546,8 @@ extension NikonPlaybackOwnerAdoptionTests {
         let clip = try fixture.clip("ENDED.MOV", expected: UInt64(UInt32.max) + 1, bytes: 4)
         let finishedTask = Task {}
         let ticket = NativeAppModel.MediaClipStreamTicket(task: finishedTask)
-        let until = ContinuousClock.now.advanced(by: .seconds(2))
-        let native = NikonPlaybackNativePort(
-            playable: { _ in false },
-            poll: {
-                guard ContinuousClock.now < until else {
-                    throw MonitorPlaybackError.nativeFailure(
-                        "The fixture did not observe task completion.")
-                }
-                await Task.yield()
-            })
+        await finishedTask.value
+        let native = NikonPlaybackNativePort(playable: { _ in false })
         let identity = UUID()
         native.retireItem(for: .init(owner: identity, revision: 0))
         let token = MonitorPlaybackItemToken(owner: identity, revision: 1)
@@ -582,7 +568,6 @@ extension NikonPlaybackOwnerAdoptionTests {
         }
         XCTAssertNil(native.player.currentItem)
         XCTAssertEqual(try Data(contentsOf: source.url), before)
-        await finishedTask.value
         await fixture.model.mediaLibrary?.dispose()
     }
 
@@ -593,9 +578,7 @@ extension NikonPlaybackOwnerAdoptionTests {
             UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let movie = directory.appendingPathComponent("complete.mov")
-        try await NikonGrowingMovieFixture.write(at: movie)
-        let bytes = try Data(contentsOf: movie)
+        let bytes = try NikonGrowingMovieFixture.data()
         let prefix = try NikonGrowingMovieFixture.prefixEnd(bytes)
         let store = MediaClipStore(root: directory.appendingPathComponent("cache"))
         let model = NativeAppModel(mediaClipStore: store)
@@ -656,10 +639,7 @@ extension NikonPlaybackOwnerAdoptionTests {
         _ = try await native.prepare(source, token: token, readyTimeout: nil)
         let item = try XCTUnwrap(native.player.currentItem)
         defer { item.remove(output) }
-        let readyEnd = ContinuousClock.now.advanced(by: .seconds(8))
-        while item.status == .unknown, ContinuousClock.now < readyEnd {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        _ = await HostedCondition.wait { item.status != .unknown }
         XCTAssertEqual(item.status, .readyToPlay, "\(String(describing: item.error))")
         guard item.status == .readyToPlay else { return }
         XCTAssertFalse(model.isClipDownloaded(clip))
@@ -720,13 +700,21 @@ extension NikonPlaybackOwnerAdoptionTests {
         if retireDuringWait { model.mediaDownloadProgress[clip.id] = 0.99 }
         model.mediaDownloadProgress[clip.id] =
             failDuringWait ? Double(prefix) / Double(bytes.count) : 1
-        let resumedEnd = ContinuousClock.now.advanced(by: .seconds(4))
-        while ContinuousClock.now < resumedEnd,
-            pauseDuringWait || retireDuringWait || failDuringWait
-                || sample.changedTime <= heldChanged + 0.5
-        {
-            sample.read(native.player, output)
-            try await Task.sleep(for: .milliseconds(10))
+        if pauseDuringWait || retireDuringWait {
+            // Observe the paused player through the remainder of the movie. A late
+            // restart is a failure even if the player was paused at publication.
+            let observationEnd = ContinuousClock.now.advanced(by: .seconds(4))
+            while ContinuousClock.now < observationEnd {
+                sample.read(native.player, output)
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        } else if failDuringWait {
+            _ = await HostedCondition.wait { !failures.isEmpty }
+        } else {
+            _ = await HostedCondition.wait {
+                sample.read(native.player, output)
+                return sample.changedTime > heldChanged + 0.5 && transport == .playing
+            }
         }
         if failDuringWait {
             XCTAssertFalse(model.isClipDownloaded(clip))
@@ -797,71 +785,24 @@ extension NikonPlaybackOwnerAdoptionTests {
             }
         }
     }
-    static func write(at url: URL) async throws {
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-        writer.shouldOptimizeForNetworkUse = true
-        let input = AVAssetWriterInput(
-            mediaType: .video,
-            outputSettings: [
-                AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 128, AVVideoHeightKey: 96,
-                AVVideoCompressionPropertiesKey: [AVVideoMaxKeyFrameIntervalKey: 1],
-            ])
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
-            assetWriterInput: input,
-            sourcePixelBufferAttributes: [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                kCVPixelBufferWidthKey as String: 128, kCVPixelBufferHeightKey as String: 96,
-            ])
-        writer.add(input)
-        guard writer.startWriting() else { throw CocoaError(.fileWriteUnknown) }
-        writer.startSession(atSourceTime: .zero)
-        // Fixture setup, not a playback budget: on a loaded hosted runner the encoder can hold
-        // one frame back for seconds, so the whole movie shares one deadline. A failed writer
-        // reports its own error instead of an anonymous write failure.
-        let until = ContinuousClock.now.advanced(by: .seconds(60))
-        for frame in 0..<60 {
-            while !input.isReadyForMoreMediaData, writer.status == .writing,
-                ContinuousClock.now < until
-            {
-                try await Task.sleep(for: .milliseconds(1))
-            }
-            if writer.status == .failed { throw writer.error ?? CocoaError(.fileWriteUnknown) }
-            guard input.isReadyForMoreMediaData else { throw CocoaError(.fileWriteUnknown) }
-            let pool = try XCTUnwrap(adaptor.pixelBufferPool)
-            var optional: CVPixelBuffer?
-            guard
-                CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &optional)
-                    == kCVReturnSuccess
-            else { throw CocoaError(.fileWriteUnknown) }
-            let buffer = try XCTUnwrap(optional)
-            CVPixelBufferLockBaseAddress(buffer, [])
-            guard
-                let base = CVPixelBufferGetBaseAddress(buffer)?.assumingMemoryBound(to: UInt8.self)
-            else { throw CocoaError(.coderInvalidValue) }
-            let stride = CVPixelBufferGetBytesPerRow(buffer)
-            for y in 0..<96 {
-                for x in 0..<128 {
-                    let pixel = base + y * stride + x * 4
-                    pixel[0] = UInt8((x + frame * 3) % 255)
-                    pixel[1] = UInt8((y + frame * 5) % 255)
-                    pixel[2] = UInt8((frame * 7) % 255)
-                    pixel[3] = 255
-                }
-            }
-            CVPixelBufferUnlockBaseAddress(buffer, [])
-            guard
-                adaptor.append(
-                    buffer, withPresentationTime: CMTime(value: Int64(frame), timescale: 10))
-            else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
-        }
-        input.markAsFinished()
-        await withCheckedContinuation { continuation in
-            writer.finishWriting { continuation.resume() }
-        }
-        guard writer.status == .completed else {
-            throw writer.error ?? CocoaError(.fileWriteUnknown)
-        }
+
+    /// The test bundle contains a silent, synthetic H.264 ramp. Each of its 60
+    /// frames is independently decodable, with the movie header before the media.
+    static func data() throws -> Data {
+        let bundle = Bundle(for: NikonPlaybackOwnerAdoptionTests.self)
+        let url = try XCTUnwrap(bundle.url(forResource: "playback-ramp", withExtension: "mov"))
+        return try Data(contentsOf: url)
     }
+
+    /// Keep a private writable copy for every cache, transfer and deletion test.
+    static func write(at url: URL) throws -> Data {
+        let bytes = try data()
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try bytes.write(to: url)
+        return bytes
+    }
+
     static func prefixEnd(_ data: Data) throws -> Int {
         var cursor = 0
         while cursor + 8 <= data.count {
@@ -898,10 +839,7 @@ extension NikonPlaybackOwnerAdoptionTests {
         fixture.model.mediaBrowserSource = source
         let bucket = source == .camera ? "SIMULATED-OFFLINE-CAMERA" : MediaClipStore.localBucketID
         let url = try fixture.store.localURL(cameraID: bucket, filename: "SIMULATED-CACHED.MOV")
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try await NikonGrowingMovieFixture.write(at: url)
-        let bytes = try Data(contentsOf: url)
+        let bytes = try NikonGrowingMovieFixture.write(at: url)
         let clip = MediaClip(
             cameraID: bucket, filename: url.lastPathComponent, handle: 4,
             storageID: 65_537, sizeBytes: UInt64(bytes.count), captureDate: "20261011T120000")
@@ -993,14 +931,11 @@ extension NikonPlaybackOwnerAdoptionTests {
         defer { fixture.remove() }
         let url = try fixture.store.localURL(
             cameraID: MediaClipStore.localBucketID, filename: "SIMULATED-CONTROLS.MOV")
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try await NikonGrowingMovieFixture.write(at: url)
+        let movie = try NikonGrowingMovieFixture.write(at: url)
         let clip = MediaClip(
             cameraID: MediaClipStore.localBucketID, filename: url.lastPathComponent,
-            handle: nil, storageID: nil, sizeBytes: UInt64(try Data(contentsOf: url).count),
+            handle: nil, storageID: nil, sizeBytes: UInt64(movie.count),
             captureDate: "20261011T120000")
-        let movie = try Data(contentsOf: url)
         let clips = try (0..<3).map { index in
             var value = clip
             value.filename = "SIMULATED-CONTROLS-\(index).MOV"
@@ -1077,10 +1012,7 @@ extension NikonPlaybackOwnerAdoptionTests {
         defer { fixture.remove() }
         let url = try fixture.store.localURL(
             cameraID: MediaClipStore.localBucketID, filename: "SIMULATED-LOOP.MOV")
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try await NikonGrowingMovieFixture.write(at: url)
-        let data = try Data(contentsOf: url)
+        let data = try NikonGrowingMovieFixture.write(at: url)
         let clip = MediaClip(
             cameraID: MediaClipStore.localBucketID, filename: url.lastPathComponent,
             handle: nil, storageID: nil, sizeBytes: UInt64(data.count),
@@ -1159,10 +1091,7 @@ extension NikonPlaybackOwnerAdoptionTests {
         defer { fixture.remove() }
         let url = try fixture.store.localURL(
             cameraID: MediaClipStore.localBucketID, filename: "SIMULATED-NATIVE-BUFFER.MOV")
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try await NikonGrowingMovieFixture.write(at: url)
-        let bytes = try Data(contentsOf: url)
+        let bytes = try NikonGrowingMovieFixture.write(at: url)
         let clip = MediaClip(
             cameraID: MediaClipStore.localBucketID, filename: url.lastPathComponent,
             handle: nil, storageID: nil, sizeBytes: UInt64(bytes.count),
@@ -1227,10 +1156,7 @@ extension NikonPlaybackOwnerAdoptionTests {
         fixture.model.mediaBrowserLayout = layout
         let url = try fixture.store.localURL(
             cameraID: MediaClipStore.localBucketID, filename: "SIMULATED-SCROLL.MOV")
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try await NikonGrowingMovieFixture.write(at: url)
-        let movie = try Data(contentsOf: url)
+        let movie = try NikonGrowingMovieFixture.write(at: url)
         let clips = try (0..<48).map { index in
             let name = String(format: "SIMULATED-SCROLL-%02d.MOV", index)
             let target = try fixture.store.localURL(
@@ -1374,10 +1300,7 @@ extension NikonPlaybackOwnerAdoptionTests {
         defer { fixture.remove() }
         let bucket = "SIMULATED-DELETE-CAMERA"
         let url = try fixture.store.localURL(cameraID: bucket, filename: "SIMULATED-DELETE.MOV")
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try await NikonGrowingMovieFixture.write(at: url)
-        let bytes = try Data(contentsOf: url)
+        let bytes = try NikonGrowingMovieFixture.write(at: url)
         let clip = MediaClip(
             cameraID: bucket, filename: url.lastPathComponent, handle: 42,
             storageID: 65_537, sizeBytes: UInt64(bytes.count), captureDate: "20261011T120000")
@@ -1427,8 +1350,11 @@ extension NikonPlaybackOwnerAdoptionTests {
             HostedAccessibility.elements(in: host.view)
                 .first { $0.accessibilityLabel == "Delete clip from camera" })
         XCTAssertTrue(button.accessibilityActivate())
-        let presented = try await cachedCatalogSettled { host.presentedViewController != nil }
-        XCTAssertTrue(presented)
+        let presented = try await cachedCatalogSettled {
+            guard let dialog = host.presentedViewController else { return false }
+            return dialog.viewIfLoaded?.window != nil && !dialog.isBeingPresented
+        }
+        guard presented else { return XCTFail("Camera deletion confirmation did not open") }
         let dialog = try XCTUnwrap(host.presentedViewController as? UIAlertController)
         XCTAssertTrue(dialog.message?.contains(clip.filename) == true)
         XCTAssertEqual(try Data(contentsOf: url), bytes)
@@ -1480,12 +1406,10 @@ extension NikonPlaybackOwnerAdoptionTests {
         defer { fixture.remove() }
         let bucket = "SIMULATED-NO-AUTHORITY"
         let url = try fixture.store.localURL(cameraID: bucket, filename: "SIMULATED-KEEP.MOV")
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try await NikonGrowingMovieFixture.write(at: url)
+        let movie = try NikonGrowingMovieFixture.write(at: url)
         let clip = MediaClip(
             cameraID: bucket, filename: url.lastPathComponent, handle: 42, storageID: 65_537,
-            sizeBytes: UInt64(try Data(contentsOf: url).count), captureDate: "20261012T120000")
+            sizeBytes: UInt64(movie.count), captureDate: "20261012T120000")
         fixture.store.upsertBatch([clip], cameraID: bucket)
         fixture.model.mediaBrowserSource = .camera
         fixture.model.openCachedMediaLibrary()
@@ -1649,7 +1573,7 @@ extension NikonPlaybackOwnerAdoptionTests {
 
 // One playback engine (A2-46, A2-39 Z side): the Nikon port is a frame source of the shared
 // feed, and the page is the shared host with its picture, backdrop, scopes and inspector.
-extension NikonPlaybackOwnerAdoptionTests {
+extension NikonPlaybackOwnershipTests {
     func testNikonFrameSourcePreparesTheSharedFeedBeforeItsItemBecomesCurrent() async throws {
         let fixture = try PlaybackFixture()
         defer { fixture.remove() }
@@ -1728,18 +1652,18 @@ extension NikonPlaybackOwnerAdoptionTests {
         feed.setEffects(effects, transfer: effects.transfer, sampleBus: bus)
         XCTAssertEqual(bus.exposureCeiling.clipByte(transfer: effects.transfer), mapping.clipByte)
     }
+}
 
+extension NikonPlaybackOwnerAdoptionTests {
     func testNikonPlaybackPageMountsTheSharedPictureAndInspectorPreview() async throws {
         let fixture = try PlaybackFixture()
         defer { fixture.remove() }
         let url = try fixture.store.localURL(
             cameraID: MediaClipStore.localBucketID, filename: "SIMULATED-SHARED.MOV")
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try await NikonGrowingMovieFixture.write(at: url)
+        let movie = try NikonGrowingMovieFixture.write(at: url)
         let clip = MediaClip(
             cameraID: MediaClipStore.localBucketID, filename: url.lastPathComponent,
-            handle: nil, storageID: nil, sizeBytes: UInt64(try Data(contentsOf: url).count),
+            handle: nil, storageID: nil, sizeBytes: UInt64(movie.count),
             captureDate: "20261011T120000")
         fixture.store.upsertBatch([clip], cameraID: clip.cameraID)
         fixture.model.refreshMediaClips()
@@ -1798,18 +1722,17 @@ extension NikonPlaybackOwnerAdoptionTests {
         defer { fixture.remove() }
         let url = try fixture.store.localURL(
             cameraID: MediaClipStore.localBucketID, filename: "SIMULATED-COVER.MOV")
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try await Self.writeSixSecondClip(to: url)
+        let movie = try NikonGrowingMovieFixture.write(at: url)
         let clip = MediaClip(
             cameraID: MediaClipStore.localBucketID, filename: url.lastPathComponent,
-            handle: nil, storageID: nil, sizeBytes: UInt64(try Data(contentsOf: url).count),
+            handle: nil, storageID: nil, sizeBytes: UInt64(movie.count),
             captureDate: "20261011T120000")
         fixture.store.upsertBatch([clip], cameraID: clip.cameraID)
         fixture.model.refreshMediaClips()
         let library = try XCTUnwrap(fixture.model.mediaLibrary)
         library.begin()
         let delivery = fixture.model.delivery
+        var shareRendered = false
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first {
                 $0.activationState == .foregroundActive
@@ -1818,7 +1741,8 @@ extension NikonPlaybackOwnerAdoptionTests {
         let host = UIHostingController(
             rootView: MediaPlayerView(clips: [clip], startingAt: clip)
                 .environment(fixture.model).environment(delivery)
-                .environment(\.scenePhase, .active))
+                .environment(\.scenePhase, .active)
+                .background(PendingShareWitness(delivery: delivery) { shareRendered = true }))
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 900, height: 420)
         window.rootViewController = host
@@ -1834,7 +1758,7 @@ extension NikonPlaybackOwnerAdoptionTests {
                 $0.accessibilityIdentifier == "monitor.native.picture"
             } as? MonitorPlaybackFeedHost)?.playerLayer.player
         }
-        let playing = await settledFor(seconds: 10) {
+        let playing = await HostedCondition.wait {
             host.view.layoutIfNeeded()
             return (player()?.rate ?? 0) > 0
         }
@@ -1842,69 +1766,31 @@ extension NikonPlaybackOwnerAdoptionTests {
         let native = try XCTUnwrap(player())
         let gate = NikonShareCoverGate()
         delivery.begin { _, _ in await gate.wait() }
-        let paused = await settledFor(seconds: 5) { gate.waiting && native.rate == 0 }
+        let paused = await HostedCondition.wait { gate.waiting && native.rate == 0 }
         XCTAssertTrue(paused, "A running delivery covers playback")
         gate.release(.share(urls: [url], metadataText: nil, stagingCleanupURL: nil))
-        let shared = await settledFor(seconds: 5) {
-            delivery.lifetime.state.share != nil && !delivery.isActive
+        let shared = await HostedCondition.wait {
+            shareRendered && delivery.lifetime.state.share != nil && !delivery.isActive
         }
         XCTAssertTrue(shared, "The finished run leaves its share pending")
-        let resumedBehindSheet = await settledFor(seconds: 1.5) { native.rate > 0 }
-        XCTAssertFalse(resumedBehindSheet, "Playback stays paused behind the pending share sheet")
+        XCTAssertTrue(delivery.coversPlayback)
+        XCTAssertEqual(native.rate, 0, "Playback stays paused behind the pending share sheet")
         delivery.lifetime.clearSharePresentation()
-        let resumed = await settledFor(seconds: 5) { native.rate > 0 }
+        let resumed = await HostedCondition.wait { native.rate > 0 }
         XCTAssertTrue(resumed, "Completing the share sheet uncovers playback")
         library.close()
         await library.dispose()
     }
 
-    private func settledFor(seconds: TimeInterval, _ predicate: @escaping @MainActor () -> Bool)
-        async -> Bool
-    {
-        let expectation = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in MainActor.assumeIsolated { predicate() } },
-            object: nil)
-        return await XCTWaiter.fulfillment(of: [expectation], timeout: seconds) == .completed
-    }
+    /// Wait for the mounted player hierarchy to process the pending share.
+    private struct PendingShareWitness: View {
+        let delivery: MonitorDeliveryCoordinator
+        let presented: () -> Void
 
-    /// SIMULATED six second flat H.264 clip, long enough that a resumed player still plays.
-    private static func writeSixSecondClip(to url: URL) async throws {
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-        let input = AVAssetWriterInput(
-            mediaType: .video,
-            outputSettings: [
-                AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64,
-                AVVideoHeightKey: 64,
-            ])
-        input.expectsMediaDataInRealTime = false
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
-            assetWriterInput: input,
-            sourcePixelBufferAttributes: [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 64,
-            ])
-        writer.add(input)
-        guard writer.startWriting() else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
-        writer.startSession(atSourceTime: .zero)
-        var created: CVPixelBuffer?
-        CVPixelBufferCreate(
-            nil, 64, 64, kCVPixelFormatType_32BGRA,
-            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &created)
-        let buffer = try XCTUnwrap(created)
-        CVPixelBufferLockBaseAddress(buffer, [])
-        memset(CVPixelBufferGetBaseAddress(buffer), 0x80, CVPixelBufferGetDataSize(buffer))
-        CVPixelBufferUnlockBaseAddress(buffer, [])
-        for frame in 0..<180 {
-            let until = ContinuousClock.now.advanced(by: .seconds(5))
-            while !input.isReadyForMoreMediaData, ContinuousClock.now < until {
-                try await Task.sleep(for: .milliseconds(1))
+        var body: some View {
+            if delivery.lifetime.state.share != nil {
+                Color.clear.onAppear(perform: presented)
             }
-            adaptor.append(buffer, withPresentationTime: CMTime(value: Int64(frame), timescale: 30))
-        }
-        input.markAsFinished()
-        await writer.finishWriting()
-        guard writer.status == .completed else {
-            throw writer.error ?? CocoaError(.fileWriteUnknown)
         }
     }
 
