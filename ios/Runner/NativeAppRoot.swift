@@ -1,7 +1,6 @@
 import AVFAudio
 import CoreImage
 import CoreMedia
-import ImageCaptureCore
 import MonitorUI
 import Network
 import Observation
@@ -4938,10 +4937,7 @@ final class NativeAppModel {
             )
             let displayNameHint = discoveredCamera?.displayName ?? savedCamera?.displayName ?? ""
             let transport: String
-            let establish:
-                @MainActor () async throws -> (
-                    session: NativeCameraSession, requestedPairing: Bool
-                )
+            let startup: NikonSessionEstablisher
             do {
                 guard let self, self.connectionGeneration == generation else { return }
                 transport =
@@ -4975,34 +4971,12 @@ final class NativeAppModel {
                         + " strategy=\(strategy) saved=\(savedCameras.count)"
                         + " knownPaired=\(knownPairedCameras.count)"
                 )
-                establish = establishStartupSession(
-                    host: host, guid: store.guid(), strategy: strategy,
-                    usbDeadline: usbDeadline, allowsPairingEscalation: !preservingMonitorSurface)
+                startup = makeSessionEstablisher(
+                    host: host, guid: store.guid(), usbDeadline: usbDeadline)
             }
             do {
-                let attempt: (session: NativeCameraSession, requestedPairing: Bool)
-                do {
-                    attempt = try await establish()
-                } catch let error
-                    where transportKind == .ptpIP && strategy == .savedProfile
-                    && !preservingMonitorSurface
-                    && NativeCameraSession.isRetryableEstablishFailure(
-                        error, requestPairing: false)
-                {
-                    // A first attempt over a fresh camera-AP join regularly dies in the
-                    // app-control switch while the body is still finishing its own bring-up —
-                    // and the manual Try again then connects almost instantly. Run that retry
-                    // for the operator, once, after a short settle. Pairing flows keep manual
-                    // behavior (a retry must never loop a PIN prompt).
-                    guard self?.connectionGeneration == generation else { return }
-                    logConnection(
-                        "first establish failed, auto-retrying host=\(host) "
-                            + error.localizedDescription)
-                    self?.connectionMessage = "The camera answered slowly. Trying again…"
-                    try? await Task.sleep(nanoseconds: 1_500_000_000)
-                    guard self?.connectionGeneration == generation else { return }
-                    attempt = try await establish()
-                }
+                let attempt = try await startup.connect(
+                    strategy: strategy, attempt: connectionAttempt)
                 let initialSession = attempt.session
                 let requestedPairing = attempt.requestedPairing
                 // Torn down while establishing (operator disconnect, new attempt): close the fresh
@@ -5191,7 +5165,7 @@ final class NativeAppModel {
                 AppDiagnostics.shared.record(
                     connectionFailureDiagnostic(
                         transportKind: transportKind,
-                        rejectedInitiator: Self.isRejectedInitiator(error)
+                        rejectedInitiator: NikonSessionEstablisher.isRejectedInitiator(error)
                     )
                 )
                 connection = .disconnected
@@ -5199,7 +5173,7 @@ final class NativeAppModel {
                 connectionProgressShowsFailure = true
                 noteBodyWake(.answered)
                 let baseError: String
-                if Self.isRejectedInitiator(error) {
+                if NikonSessionEstablisher.isRejectedInitiator(error) {
                     baseError =
                         "The camera didn't recognize this phone. On the camera, create or choose a Connect to PC profile for this iPhone, then try again."
                 } else if error is NikonBodyWake.SilentError {
@@ -5535,7 +5509,7 @@ final class NativeAppModel {
             connect: { @MainActor [weak self] host in
                 guard let self else { throw CancellationError() }
                 // No in-place retry: the stage's opener spaces every Init (holder check, settle).
-                let establish = self.sessionEstablishmentOperation(
+                let establish = self.makeSessionDial(
                     host: host, guid: guid, retriesInPlace: false,
                     requireCurrent: self.nativeConnectAdmission())
                 do {
@@ -5744,15 +5718,15 @@ final class NativeAppModel {
         var debugHoldsReportingCameraPath: Bool { reportingCameraPath != nil }
         var debugConnectionGeneration: Int { connectionGeneration }
         var debugHasSessionRecoveryTask: Bool { recoveryEpisode.isRunning }
-        var debugPendingCameraWriteCount: Int { pendingCameraWrites.count }
+        var debugPendingCameraWriteCount: Int { propertyWrites.count }
         /// Services the real property queue at a SIMULATED native safe point.
         func debugServiceNextCameraWrite() async -> Bool {
             guard let cameraSession else { return false }
             return await performNextPendingCameraWrite(session: cameraSession)
         }
         func debugEnqueueCameraWrite(_ property: PTPPropertyCode) {
-            enqueueCameraWrite(
-                PendingCameraWrite(
+            propertyWrites.enqueue(
+                NikonPropertyWrite(
                     picker: .iso,
                     value: "debug",
                     write: PTPCameraPropertyWrite(property: property, data: Data([1]))))
@@ -6179,8 +6153,6 @@ final class NativeAppModel {
     private static func captureClockMilliseconds() -> Int64 {
         Int64(ProcessInfo.processInfo.systemUptime * 1_000)
     }
-    /// Single-flight drain of queued property writes while live view is down.
-    @ObservationIgnored private var pendingWriteDrainTask: Task<Void, Never>?
     @ObservationIgnored private var measuredLiveViewFPS: Double = 0
     @ObservationIgnored private var lastGoodFrameAt: Date?
     @ObservationIgnored private var consecutiveBadLiveFrames = 0
@@ -6289,27 +6261,15 @@ final class NativeAppModel {
     @ObservationIgnored private var pictureControlNamesStale = true
     /// Last card-slot diagnostic logged, so an unchanged assignment is not logged every refresh.
     private var lastCardSlotDiagnostic: String?
-    private var pendingCameraWrites: [PendingCameraWrite] = []
+    private let propertyWrites = NikonPropertyWriteQueue()
 
     /// Camera observations, distinct from optimistic picker display values.
     var operatorQuickReportedProperties: PTPCameraPropertySnapshot { reportedPropertySnapshot }
 
     /// A quick gesture cannot capture another editor's unfinished format or codec choice.
     func operatorQuickHasPendingWrite(for picker: CameraPicker) -> Bool {
-        pendingCameraWrites.contains { $0.picker == picker }
+        propertyWrites.contains(picker)
     }
-    /// Optimistic shutter display mode while a `movieShutterMode` write is queued or in flight.
-    /// Poll readback is suppressed until the write completes so the status bar and picker tab
-    /// don't snap back to the camera's previous mode before the safe point runs.
-    private var pendingShutterMode: ShutterDisplayMode?
-    /// Optimistic shutter control lock while a `movieTVLockSetting` write is queued or in flight.
-    /// `true` = unlocking, `false` = locking. Stale poll readback must not undo the operator's
-    /// long-press before the safe point runs or re-lock the picker after an unlock write lands.
-    private var pendingShutterLockState: Bool?
-    /// Optimistic dual-base ISO circuit while a `movieBaseISO` write is queued or in flight.
-    private var pendingBaseISOHigh: Bool?
-    /// Optimistic movie ISO auto flag while a `movieISOAutoControl` write is queued or in flight.
-    private var pendingISOAuto: Bool?
     /// AF point requested by a feed tap, in the camera's live-view coordinate space. Sent at the
     /// next live-view control safe point via `ChangeAfArea`.
     private var pendingFocusPoint: (x: UInt32, y: UInt32, admission: NikonCommandAdmission?)?
@@ -6382,74 +6342,17 @@ final class NativeAppModel {
         let serialNumber: String?
     }
 
-    // A restart can keep the same session. Retire queued and gate-waiting work on either
-    // kind of replacement, including a return to the same camera.
-    @ObservationIgnored private var propertyGeneration = NikonCommandOwner()
-
     private func retirePropertyGeneration() {
-        propertyGeneration.retire()
-        propertyGeneration = NikonCommandOwner()
+        propertyWrites.retireGeneration()
         if isIntervalRunning { resetIntervalSequence() }
-    }
-
-    private func propertyAdmission(
-        for session: NativeCameraSession, release: NikonCommandOwner? = nil
-    ) -> NikonCommandAdmission? {
-        guard let owner = session.commandOwner else { return nil }
-        let generation = propertyGeneration
-        return NikonCommandAdmission(owner: owner) {
-            generation.isActive && release?.isActive != false
-        }
-    }
-
-    private struct PendingCameraWrite {
-        let picker: CameraPicker
-        let value: String
-        let write: PTPCameraPropertyWrite
-        let admission: NikonCommandAdmission?
-        let completion: ((Bool) -> Void)?
-        let gyroRestore: Bool?
-        let intervalOwner: NikonCommandOwner?
-        init(
-            picker: CameraPicker, value: String, write: PTPCameraPropertyWrite,
-            admission: NikonCommandAdmission? = nil,
-            completion: ((Bool) -> Void)? = nil, gyroRestore: Bool? = nil,
-            intervalOwner: NikonCommandOwner? = nil
-        ) {
-            self.picker = picker
-            self.value = value
-            self.write = write
-            self.admission = admission
-            self.completion = completion
-            self.gyroRestore = gyroRestore
-            self.intervalOwner = intervalOwner
-        }
-    }
-
-    /// Keeps only the last queued value for each concrete PTP property. Rapid drags or taps can
-    /// produce dozens of intermediate values; sending each one keeps the radio and camera busy for
-    /// states the operator has already left. Coalescing by property preserves dependent writes such
-    /// as white-balance mode followed by Kelvin temperature.
-    private func enqueueCameraWrite(_ pending: PendingCameraWrite) {
-        dropPendingCameraWrites { $0.write.property == pending.write.property }
-        pendingCameraWrites.append(pending)
-    }
-
-    /// Removes obsolete Nikon-domain writes. Common ISO/WB operations belong to the runtime.
-    private func dropPendingCameraWrites(
-        where shouldDrop: (PendingCameraWrite) -> Bool = { _ in true }
-    ) {
-        let dropped = pendingCameraWrites.filter(shouldDrop)
-        pendingCameraWrites.removeAll(where: shouldDrop)
-        for pending in dropped { pending.completion?(false) }
     }
 
     func writeGyroStabilization(_ writes: [PTPCameraPropertyWrite]) async -> Bool {
         guard !isDemoSession, cameraSession != nil else { return false }
         for write in writes {
             let succeeded = await withCheckedContinuation { continuation in
-                enqueueCameraWrite(
-                    PendingCameraWrite(
+                propertyWrites.enqueue(
+                    NikonPropertyWrite(
                         picker: .stabilization,
                         value: write.property == .movieVibrationReduction
                             ? localized("IBIS") : localized("Electronic VR"),
@@ -6532,11 +6435,7 @@ final class NativeAppModel {
         propertyPollIndex = 0
         cameraAnnouncedPropertyChanges.removeAll()
         lastRecordingPropertyPollAt = nil
-        dropPendingCameraWrites()
-        pendingShutterMode = nil
-        pendingShutterLockState = nil
-        pendingBaseISOHigh = nil
-        pendingISOAuto = nil
+        propertyWrites.reset()
         pendingFocusPoint = nil
         focusResetStep = nil
         focusAFSettlePolls = 0
@@ -7922,13 +7821,10 @@ final class NativeAppModel {
         }
     }
 
-    private func establishStartupSession(
-        host: String,
-        guid: Data,
-        strategy: CameraConnectionStrategy,
-        usbDeadline: ContinuousClock.Instant,
-        allowsPairingEscalation: Bool = true
-    ) -> @MainActor () async throws -> (session: NativeCameraSession, requestedPairing: Bool) {
+    /// Capture the current attempt's callbacks without retaining the model across a native read.
+    private func makeSessionEstablisher(
+        host: String, guid: Data, usbDeadline: ContinuousClock.Instant
+    ) -> NikonSessionEstablisher {
         connectionStageDetail = ""
         let diagnosticBox = establishmentDiagnostic
         let generation = connectionGeneration
@@ -7977,7 +7873,7 @@ final class NativeAppModel {
             }
         }
         let requireCurrent = nativeConnectAdmission(generation: connectionGeneration)
-        let establish = sessionEstablishmentOperation(
+        let dial = makeSessionDial(
             host: host, guid: guid, usbDeadline: usbDeadline,
             onEstablishmentDiagnostic: recordEstablishmentDiagnostic,
             requireCurrent: requireCurrent)
@@ -7987,76 +7883,33 @@ final class NativeAppModel {
                 return self?.autoAcceptPairing(challenge) ?? false
             }
         }
-        return { [weak self] in
-            try requireCurrent()
-            switch strategy {
-            case .savedProfile:
-                do {
-                    let session = try await establish(false, nil)
-                    return (session, false)
-                } catch {
-                    try requireCurrent()
-                    // Escalation needs BOTH: an operator-initiated connect (recovery reconnects a
-                    // session that was healthy seconds ago - a failure there means wedged or
-                    // rebooting, never unpaired, and a pairing barrage against a wedged body only
-                    // digs it deeper), and the profile-unavailable signal. The signal includes bare
-                    // connection-closed, which a wedged body emits for EVERY attempt - that
-                    // combination is what deleted an operator's saved setups mid-outage.
-                    guard !isUSBHost, allowsPairingEscalation, Self.isSavedProfileUnavailable(error)
-                    else {
-                        throw error
-                    }
-                    // Deliberately NOT forgetting the saved records up front: success re-saves and
-                    // merges them anyway, and a failed escalation must cost the operator nothing.
-                    self?.connectionMessage =
-                        "Saved camera profile was out of date. Setting up again…"
-                    let session = try await establish(true, onPairingChallenge)
-                    return (session, true)
-                }
-            case .firstTimePairing:
-                let session = try await establish(true, onPairingChallenge)
-                return (session, true)
-            case .restoreCameraProfileBeforePairing:
-                do {
-                    self?.connectionMessage =
-                        "Checking whether this camera already knows your phone…"
-                    let session = try await establish(
-                        CameraStartupPolicy.startsWithPairingHandshake(for: strategy), nil)
-                    self?.connectionMessage =
-                        "This camera already knows your phone. Restoring the connection…"
-                    return (session, false)
-                } catch {
-                    try requireCurrent()
-                    guard !isUSBHost, Self.isSavedProfileUnavailable(error) else { throw error }
-                    self?.connectionMessage =
-                        "Setting up your camera for the first time…"
-                    let session = try await establish(true, onPairingChallenge)
-                    return (session, true)
-                }
-            }
-        }
+        return NikonSessionEstablisher(
+            host: host, requireCurrent: requireCurrent, dial: dial,
+            onPairingChallenge: onPairingChallenge,
+            message: { [weak self] message in
+                guard let self, self.connectionGeneration == generation else { return }
+                self.connectionMessage = message
+            },
+            retrying: { error in
+                logConnection(
+                    "first establish failed, auto-retrying host=\(host) "
+                        + error.localizedDescription)
+            },
+            clock: connectionHostClock)
     }
 
-    /// Establishes a session over the transport implied by the host key: a `usb:<device-id>` key
-    /// connects through ImageCaptureCore, anything else runs the Wi-Fi PTP-IP handshake.
-    private func sessionEstablishmentOperation(
-        host: String,
-        guid: Data,
+    /// Multiview spaces its own attempts, while single-camera startup can retry in place.
+    private func makeSessionDial(
+        host: String, guid: Data,
         usbDeadline: ContinuousClock.Instant = .now + CameraConnectionTimeout.usbSessionOpen,
         onEstablishmentDiagnostic: (@Sendable (String) -> Void)? = nil,
         retriesInPlace: Bool = true,
-        requireCurrent: @escaping @MainActor @Sendable () throws -> Void
-    ) -> @MainActor (Bool, NativePairingChallengeHandler?) async throws -> NativeCameraSession {
-        let logger = connectionLogger
+        requireCurrent: @escaping NikonSessionEstablisher.Admission
+    ) -> NikonSessionEstablisher.Dial {
         #if DEBUG
-            let peers = cameraNetworkJoinPeers
-        #endif
-        // The dial's body wake (`NikonBodyWake`) reports its wait here so the sheet shows it.
-        let onWakeProgress = bodyWakeProgressHandler(requireCurrent: requireCurrent)
-        return { [weak self] requestPairing, onPairingChallenge in
-            try requireCurrent()
-            #if DEBUG
-                if let peers {
+            if let peers = cameraNetworkJoinPeers {
+                return { requestPairing, onPairingChallenge in
+                    try requireCurrent()
                     if let establish = peers.establish {
                         return try await establish(
                             host, guid, requestPairing, onPairingChallenge,
@@ -8065,189 +7918,16 @@ final class NativeAppModel {
                     peers.dial(host)
                     throw NativeCameraSessionError.noHost
                 }
-            #endif
-            guard host.hasPrefix(DiscoveredCamera.usbHostKeyPrefix) else {
-                do {
-                    return try await NativeCameraSession.establish(
-                        host: host,
-                        guid: guid,
-                        requestPairing: requestPairing,
-                        onPairingChallenge: onPairingChallenge,
-                        onEstablishmentDiagnostic: onEstablishmentDiagnostic,
-                        onWakeProgress: onWakeProgress,
-                        onLiveViewObject: DemoHarness.captureLiveViewObject
-                    )
-                } catch let error
-                    where retriesInPlace && NativeCameraSession.isBusyEstablishFailure(error)
-                    && !requestPairing
-                {
-                    try requireCurrent()
-                    // "Another initiator holds me." The one case this clears by itself is the
-                    // handoff: the other device just disconnected and the body is still tearing its
-                    // session down. One retry after a settle long enough for any teardown - never
-                    // the 1 s hammer, which lands mid-teardown and wedges the body's network stack
-                    // (audit M5; two-device handoff brick). A second busy answer means the other
-                    // device is genuinely still connected: surface it, with its own copy.
-                    logger.info(
-                        "Body answered busy; retrying once after a handoff settle")
-                    self?.connectionStageDetail =
-                        "Camera is in use. Waiting for it to free up…"
-                    try await Task.sleep(for: .seconds(5))
-                    try requireCurrent()
-                    return try await NativeCameraSession.establish(
-                        host: host,
-                        guid: guid,
-                        requestPairing: requestPairing,
-                        onPairingChallenge: onPairingChallenge,
-                        onEstablishmentDiagnostic: onEstablishmentDiagnostic,
-                        onWakeProgress: onWakeProgress,
-                        onLiveViewObject: DemoHarness.captureLiveViewObject
-                    )
-                } catch let error
-                    where retriesInPlace
-                    && NativeCameraSession.isRetryableEstablishFailure(
-                        error, requestPairing: requestPairing)
-                {
-                    try requireCurrent()
-                    // Right after a camera-AP join the ZR's PTP-IP endpoint can lag the network, or
-                    // the previous session slot can still read busy. One silent in-place retry after
-                    // a settle beat clears the field-reported one-off connect failures; a second
-                    // failure surfaces through the normal path. No Wi-Fi re-join, no pairing -
-                    // isRetryableEstablishFailure only passes non-pairing attempts. The sleep throws
-                    // on cancellation, so an abandoned attempt never retries.
-                    logger.info(
-                        "Wi-Fi establish failed once, retrying in place: \(error.localizedDescription, privacy: .private(mask: .hash))"
-                    )
-                    try await Task.sleep(for: .seconds(1))
-                    try requireCurrent()
-                    return try await NativeCameraSession.establish(
-                        host: host,
-                        guid: guid,
-                        requestPairing: requestPairing,
-                        onPairingChallenge: onPairingChallenge,
-                        onEstablishmentDiagnostic: onEstablishmentDiagnostic,
-                        onWakeProgress: onWakeProgress,
-                        onLiveViewObject: DemoHarness.captureLiveViewObject
-                    )
-                }
             }
-            guard let device = USBCameraDeviceBrowser.shared.device(forHostKey: host) else {
-                // Typed for the card's headline (#477): USB access turned off is one tap from its
-                // fix in Settings; otherwise the phone simply does not see the camera.
-                if USBCameraDeviceBrowser.shared.isControlAuthorizationDenied {
-                    self?.lastConnectFailureReason = .permission(.usb)
-                    throw NativeCameraSessionError.connectionFailed(
-                        "USB camera access is off for OpenZCine. Allow it in Settings, then try again."
-                    )
-                }
-                self?.lastConnectFailureReason = .notFound
-                throw NativeCameraSessionError.connectionFailed(
-                    "The camera isn't plugged in. Connect it to this device with a USB-C cable, then try again."
-                )
-            }
-            // ICC can keep enumerating during the probe and even after a recycle.
-            // Keep progress alive for as long as any of those waits can block control.
-            self?.connectionStageDetail = "Reading the camera's card…"
-            let scanTicker = Task { @MainActor [weak self] in
-                while !Task.isCancelled {
-                    do { try requireCurrent() } catch { return }
-                    let percent = device.contentCatalogPercentCompleted
-                    if (1...99).contains(percent) {
-                        self?.connectionStageDetail = "Reading the camera's card… \(percent)%"
-                    }
-                    try? await Task.sleep(for: .milliseconds(700))
-                }
-            }
-            defer { scanTicker.cancel() }
-            let usbTransport = USBCameraTransport(device: device)
-            do {
-                try requireCurrent()
-                // The USB handshake's whole budget: ImageCaptureCore answers the open only after
-                // reading the card, and a full card takes longer than the open's old 30 s
-                // (OPENZCINE-IOS-16). The phase watchdog still bounds the attempt.
-                try await usbTransport.open(until: usbDeadline)
-                try requireCurrent()
-            } catch {
-                usbTransport.close()
-                AppDiagnostics.shared.record(.usbSessionOpen)
-                throw error
-            }
-            do {
-                try requireCurrent()
-                return try await NativeCameraSession.establish(
-                    transport: usbTransport,
-                    host: host,
-                    cameraName: device.name,
-                    requestPairing: requestPairing,
-                    onPairingChallenge: onPairingChallenge,
-                    onEstablishmentDiagnostic: onEstablishmentDiagnostic,
-                    onLiveViewObject: DemoHarness.captureLiveViewObject
-                )
-            } catch {
-                do { try requireCurrent() } catch {
-                    usbTransport.close()
-                    throw error
-                }
-                // Only a completed native ICC failure can justify recycling a warm session.
-                // A PTP refusal, a timeout or cancellation already has its own outcome.
-                guard (error as NSError).domain == ICErrorDomain, ContinuousClock.now < usbDeadline
-                else { throw error }
-                // An adopted warm session can be a stale corpse (camera slept, ICC housekeeping) that
-                // fails its first command with a raw ICC error. Recycle the session once - real close,
-                // fresh open, full retry - before surfacing a failure. (establish() already closed the
-                // failed transport, which parks the device; the recycle open un-parks it cleanly.)
-                self?.connectionStageDetail = "Refreshing the connection…"
-                logger.info(
-                    "USB establish failed once, recycling session: \(error.localizedDescription, privacy: .private(mask: .hash))"
-                )
-                let retryTransport = USBCameraTransport(device: device)
-                do {
-                    try requireCurrent()
-                    try await retryTransport.open(
-                        until: usbDeadline, recycleFirst: true)
-                    try requireCurrent()
-                } catch let openError {
-                    retryTransport.close()
-                    AppDiagnostics.shared.record(.usbSessionOpen)
-                    throw openError
-                }
-                return try await NativeCameraSession.establish(
-                    transport: retryTransport,
-                    host: host,
-                    cameraName: device.name,
-                    requestPairing: requestPairing,
-                    onPairingChallenge: onPairingChallenge,
-                    onEstablishmentDiagnostic: onEstablishmentDiagnostic,
-                    onLiveViewObject: DemoHarness.captureLiveViewObject
-                )
-            }
-        }
-    }
-
-    private static func isRejectedInitiator(_ error: Error) -> Bool {
-        guard let sessionError = error as? NativeCameraSessionError else { return false }
-        if case .initFailed(.rejectedInitiator) = sessionError {
-            return true
-        }
-        return false
-    }
-
-    private static func isSavedProfileUnavailable(_ error: Error) -> Bool {
-        guard let sessionError = error as? NativeCameraSessionError else { return false }
-        if case .savedProfileRequired = sessionError {
-            return true
-        }
-        // A hangup DURING a pairing-skipped establishment is the same fact stated rudely: a
-        // body given a NEW network profile has never met this initiator on it, and some bodies
-        // close the socket right after the app-control switch instead of refusing politely
-        // (field signature: "gateOps=known pairing=skipped appMode=0xffff" → connection
-        // closed). The recovery is identical — one fresh pairing attempt. A hangup with a
-        // genuinely dead network fails that attempt too and surfaces normally, so the
-        // fallback costs a mistaken rig nothing but one retry.
-        if case .connectionClosed = sessionError {
-            return true
-        }
-        return Self.isRejectedInitiator(error)
+        #endif
+        let dial = NikonSessionDial(
+            host: host, guid: guid, usbDeadline: usbDeadline, retriesInPlace: retriesInPlace,
+            requireCurrent: requireCurrent, diagnostic: onEstablishmentDiagnostic,
+            wakeProgress: bodyWakeProgressHandler(requireCurrent: requireCurrent),
+            stage: { [weak self] in self?.connectionStageDetail = $0 },
+            failure: { [weak self] in self?.lastConnectFailureReason = $0 },
+            logger: connectionLogger)
+        return dial.connect
     }
 
     /// Auto-accepts the pairing challenge without prompting. For a single-operator rig the code
@@ -8682,8 +8362,7 @@ final class NativeAppModel {
         linkHealthUpdateTask = nil
         propertyPollTask?.cancel()
         propertyPollTask = nil
-        pendingWriteDrainTask?.cancel()
-        pendingWriteDrainTask = nil
+        propertyWrites.cancelDrain()
         // Media traffic must not outlive the session: an in-flight clip stream or thumbnail sweep
         // would keep hammering the old command channel through the shared transaction gate while
         // the next session tries to establish.
@@ -10315,367 +9994,146 @@ final class NativeAppModel {
         appRecordCommandAt = nil
     }
 
-    /// Drains queued property writes now when live view isn't running (no safe point will come).
-    /// Single-flight and bound to the session: rapid picker taps extend the one running drain
-    /// instead of stacking tasks on the transaction gate, and a drain never outlives its session.
     private func drainPendingWritesIfIdle() {
-        guard let session = cameraSession,
-            !isMonitorPresented || pendingCameraWrites.contains(where: { $0.gyroRestore != nil })
-        else { return }
-        guard pendingWriteDrainTask == nil else { return }
-        pendingWriteDrainTask = Task { [weak self] in
-            defer { self?.pendingWriteDrainTask = nil }
-            while !Task.isCancelled {
-                guard let self, self.cameraSession === session else { return }
-                guard await self.performNextPendingCameraWrite(session: session) else { return }
-            }
+        guard let session = cameraSession else { return }
+        propertyWrites.drainIfIdle(monitorPresented: isMonitorPresented) { [weak self] in
+            guard let self, self.cameraSession === session else { return false }
+            return await self.performNextPendingCameraWrite(session: session)
         }
     }
 
     private func performNextPendingCameraWrite(session: NativeCameraSession) async -> Bool {
-        guard cameraSession === session, !pendingCameraWrites.isEmpty else { return false }
-        let generation = propertyGeneration
-        let pending = pendingCameraWrites.removeFirst()
-        var completed = false
-        func finish(_ succeeded: Bool) {
-            guard !completed else { return }
-            completed = true
-            pending.completion?(succeeded)
+        // Most live frames have no work. Avoid copying a full property snapshot on that path.
+        guard !propertyWrites.isEmpty else { return false }
+        let source = connectionGeneration
+        func sessionIsCurrent() -> Bool {
+            cameraSession === session && connectionGeneration == source
         }
-        defer { finish(false) }
-        let sourceGeneration = connectionGeneration
-        var stillCurrent: Bool {
-            generation.isActive && cameraSession === session
-                && connectionGeneration == sourceGeneration
+        return await propertyWrites.serviceNext(
+            session: session, reported: reportedPropertySnapshot,
+            sessionIsCurrent: sessionIsCurrent, slowWrite: Self.recordSlowWrite
+        ) { request, outcome, isCurrent in
+            await applyWriteOutcome(request, outcome, session: session, isCurrent: isCurrent)
         }
-        let isShutterModeWrite = pending.write.property == .movieShutterMode
-        let isRecordSlotWrite = pending.write.property == .movieRecordDestination
-        let isBaseISOWrite = pending.write.property == .movieBaseISO
-        let isISOAutoWrite =
-            pending.write.property == .movieISOAutoControl
-            || pending.write.property == .stillISOAutoControl
-        let isFocusModeWrite = pending.write.property == .movieFocusMode
-        let isFocusPunchWrite = pending.write.property == .liveViewZoomArea
-        let isHiResZoomWrite = pending.write.property == .hiResZoom
-        let isShutterLockWrite = pending.write.property == .movieTVLockSetting
-        var confirmed = false
-        // The camera's own values before this write: a readback equal to them, when the write
-        // asked for a change, means the camera kept its old value ("not applied").
-        let reportedBefore = reportedPropertySnapshot
-        var keptOldValue = false
-        do {
-            let writeStarted = ContinuousClock.now
-            if let admission = pending.admission {
-                try await session.writeCameraProperty(pending.write, admission: admission)
-            } else {
-                try await session.writeCameraProperty(pending.write)
+    }
+
+    private func applyWriteOutcome(
+        _ request: NikonPropertyWrite, _ outcome: NikonPropertyWriteQueue.Outcome,
+        session: NativeCameraSession, isCurrent: NikonPropertyWriteQueue.IsCurrent
+    ) async {
+        switch outcome {
+        case .accepted(let readback):
+            if let mode = applyWriteReadback(request, readback) {
+                await refreshShutterModeDependentOptions(session: session, mode: mode)
+                guard isCurrent() else { return }
             }
-            guard stillCurrent else { return true }
-            // A body can sit on a write for seconds (e.g. a focus-mode motor handoff) while
-            // it holds the transaction gate — and with it the whole feed. Leave a trace so
-            // "the app stalled" reports become attributable to the property that stalled.
-            let writeSeconds = writeStarted.duration(to: .now) / .seconds(1)
-            if writeSeconds > 1.5 {
-                AppDiagnostics.shared.record(.propertyWriteSlow)
-                logConnection(
-                    String(
-                        format: "slow write %@: %.1fs",
-                        String(describing: pending.write.property), writeSeconds))
-            }
-            // The CAMERA decides what a write landed on, so read the property back and apply that —
-            // never the requested bytes. Echoing the request lets a slow write (a body can sit on
-            // one for seconds) clobber a newer body-originated value the poll already picked up,
-            // and hides a value the body silently clamped or refused in part. Android confirms
-            // every control write by readback (`confirmAndroidControlWrites`); this is parity.
-            // A failed read keeps the requested bytes on screen, but never in the reported
-            // snapshot: the seam calls that outcome unknown, not success.
-            let readback = try? await session.readCameraProperty(pending.write.property)
-            guard stillCurrent else { return true }
-            if let readback {
-                confirmed = readback == pending.write.data
-                keptOldValue =
-                    readback != pending.write.data
-                    && reportedBefore.applying(property: pending.write.property, data: readback)
-                        == reportedBefore
-                    && reportedBefore.applying(
-                        property: pending.write.property, data: pending.write.data)
-                        != reportedBefore
-                applyCameraRead(pending.write.property, readback)
-            } else {
-                cameraPropertySnapshot = cameraPropertySnapshot.applying(
-                    property: pending.write.property,
-                    data: pending.write.data
-                )
-            }
-            // A confirmed write supersedes any queued re-read of the same property.
-            cameraAnnouncedPropertyChanges.cancel(pending.write.property)
-            if isShutterModeWrite || isBaseISOWrite || isISOAutoWrite || isFocusModeWrite
-                || isShutterLockWrite
-            {
-                // Clear optimistic mode only after readback confirms the requested circuit — clearing
-                // on a lagging readback lets `shutterPickerModeIndex` snap back to the old tab.
-                if isShutterModeWrite {
-                    let requested =
-                        pendingShutterMode
-                        ?? PTPCameraPropertyDecoders.shutterMode(pending.write.data[0])
-                    if cameraPropertySnapshot.shutterMode == requested {
-                        pendingShutterMode = nil
-                        await refreshShutterModeDependentOptions(
-                            session: session, mode: requested)
-                        guard stillCurrent else { return true }
-                    }
-                }
-                if isBaseISOWrite {
-                    pendingBaseISOHigh = nil
-                }
-                if isISOAutoWrite {
-                    pendingISOAuto = nil
-                }
-                if isShutterLockWrite {
-                    pendingShutterLockState = nil
-                }
-            }
+            publishAcceptedWrite(request, readback)
+        case .expired(let clearTint):
+            if clearTint { lastCommittedTint = nil }
+            cameraPropertySnapshot = propertyWrites.display(over: reportedPropertySnapshot)
             publishCameraDisplayState()
             syncFocusFromSnapshot()
             syncShutterLockFromSnapshot()
-            // The camera accepted the change, so this control isn't locked (any more).
-            if !isShutterLockWrite, !isHiResZoomWrite, !isRecordSlotWrite {
-                lockedControls.remove(pending.picker)
-            }
-            if let gyroRestore = pending.gyroRestore {
-                connectionMessage =
-                    !confirmed
-                    ? localized("Gyro: stabilization change was not confirmed")
-                    : gyroRestore ? localized("Gyro: IBIS restored") : localized("Gyro: IBIS OFF")
-            } else if isShutterLockWrite {
-                let unlocking = pending.write.data.first == 0
-                connectionMessage =
-                    unlocking
-                    ? localized("Shutter control unlocked on camera.")
-                    : localized("Shutter control locked on camera.")
-            } else if isShutterModeWrite {
-                connectionMessage =
-                    "Shutter mode set to \(pending.value.lowercased())."
-            } else if isISOAutoWrite {
-                connectionMessage =
-                    pending.value == "Auto On"
-                    ? localized("ISO set to Auto.")
-                    : localized("ISO set to Manual.")
-            } else if isFocusModeWrite {
-                connectionMessage = focusModeWriteMessage(
-                    requested: pending.value,
-                    reported: cameraPropertySnapshot.focusMode)
-            } else if pending.write.property == .movieAFSpeed {
-                connectionMessage = "AF speed set to \(pending.value)."
-            } else if pending.write.property == .movieAFSpeedWhenToApply {
-                let when = pending.value == "Always" ? "always" : localized("only while recording")
-                connectionMessage = "AF speed applies \(when)."
-            } else if pending.write.property == .movieAFTrackingSensitivity {
-                connectionMessage = "AF tracking sensitivity set to \(pending.value)."
-            } else if isHiResZoomWrite {
-                connectionMessage = "Hi-Res Zoom set to \(pending.value)."
-            } else if pending.write.property == .timeCodeOrigin {
-                connectionMessage =
-                    NikonTimecodeOrigin(label: pending.value) == .reset
-                    ? localized("Timecode reset to 00:00:00:00.")
-                    : localized("Timecode origin set to \(pending.value).")
-            } else if NikonTimecodeSettings.properties.contains(pending.write.property) {
-                connectionMessage = "Timecode set to \(pending.value)."
-            } else if isRecordSlotWrite {
-                // The body's readback names the slot; it may keep the other one.
-                let landed = cameraPropertySnapshot.movieRecordSlot.map(NikonCardSlots.label(slot:))
-                connectionMessage = "Video records to \(landed ?? pending.value)."
-                // The readout follows the video card: read the cards again on the next pass.
-                lastStorageRefreshAt = nil
-            } else if keptOldValue {
-                // The camera answered OK but kept its old value (Android: ReadbackMismatch).
-                showMonitorNotice(ControlRefusal.notApplied.notice(setting: pending.picker.title))
-            } else {
-                connectionMessage = "\(pending.picker.title) set to \(pending.value)."
-            }
-        } catch {
-            guard stillCurrent else { return true }
-            if case NativeCameraSessionError.commandAuthorityExpired = error {
-                // Refused before the first send, not a camera lock. Keep any valid successor target.
-                let refused =
-                    [pending]
-                    + pendingCameraWrites.filter {
-                        $0.admission.map { !$0.admits(session.commandOwner) } == true
-                    }
-                dropPendingCameraWrites {
-                    $0.admission.map { !$0.admits(session.commandOwner) } == true
-                }
-                for refusedWrite in refused {
-                    let property = refusedWrite.write.property
-                    guard !pendingCameraWrites.contains(where: { $0.write.property == property })
-                    else { continue }
-                    if property == .movieShutterMode { pendingShutterMode = nil }
-                    if property == .movieBaseISO { pendingBaseISOHigh = nil }
-                    if property == .movieISOAutoControl || property == .stillISOAutoControl {
-                        pendingISOAuto = nil
-                    }
-                    if property == .movieTVLockSetting { pendingShutterLockState = nil }
-                    if refusedWrite.picker == .whiteBalance { lastCommittedTint = nil }
-                }
-                cameraPropertySnapshot = reportedPropertySnapshot
-                for queued in pendingCameraWrites {
-                    cameraPropertySnapshot = cameraPropertySnapshot.applying(
-                        property: queued.write.property, data: queued.write.data)
-                }
+            showMonitorNotice(
+                NativeCameraSessionError.commandAuthorityExpired.localizedDescription)
+        case .failed(let error):
+            let failure = request.failure(hiResZoom: cameraPropertySnapshot.hiResZoom)
+            let actual = try? await session.readCameraProperty(request.property)
+            guard isCurrent() else { return }
+            if let actual { applyCameraRead(request.property, actual) }
+            publishFailedWrite(
+                request, failure, error: error, read: actual != nil, session: session)
+        }
+    }
+
+    private static func recordSlowWrite(_ property: PTPPropertyCode, seconds: Double) {
+        AppDiagnostics.shared.record(.propertyWriteSlow)
+        logConnection(
+            String(format: "slow write %@: %.1fs", String(describing: property), seconds))
+    }
+
+    private func applyWriteReadback(
+        _ request: NikonPropertyWrite, _ readback: NikonPropertyWriteQueue.Readback
+    ) -> ShutterDisplayMode? {
+        if let data = readback.data {
+            applyCameraRead(request.property, data)
+        } else {
+            // A missing readback keeps the optimistic display out of the reported snapshot.
+            cameraPropertySnapshot = cameraPropertySnapshot.applying(
+                property: request.property, data: request.write.data)
+        }
+        cameraAnnouncedPropertyChanges.cancel(request.property)
+        return propertyWrites.reconcile(request.write, display: cameraPropertySnapshot)
+    }
+
+    private func publishAcceptedWrite(
+        _ request: NikonPropertyWrite, _ readback: NikonPropertyWriteQueue.Readback
+    ) {
+        publishCameraDisplayState()
+        syncFocusFromSnapshot()
+        syncShutterLockFromSnapshot()
+        switch request.property {
+        case .movieTVLockSetting, .hiResZoom: break
+        case .movieRecordDestination: lastStorageRefreshAt = nil
+        default: lockedControls.remove(request.picker)
+        }
+        switch request.feedback(readback, display: cameraPropertySnapshot) {
+        case .message(let message): connectionMessage = message
+        case .notice(let notice): showMonitorNotice(notice)
+        }
+    }
+
+    private func publishFailedWrite(
+        _ request: NikonPropertyWrite, _ failure: NikonPropertyWrite.Failure,
+        error: any Error, read: Bool, session: NativeCameraSession
+    ) {
+        switch failure {
+        case .cameraState(let message):
+            showMonitorNotice(message)
+        case .recordSlot:
+            if read { publishCameraDisplayState() }
+            showMonitorNotice("The camera kept its video card slot.")
+        case .shutterLock(let message):
+            if read { publishCameraDisplayState() }
+            syncFocusFromSnapshot()
+            syncShutterLockFromSnapshot()
+            showMonitorNotice(message)
+        case .zoom(let reason):
+            if read {
                 publishCameraDisplayState()
                 syncFocusFromSnapshot()
-                syncShutterLockFromSnapshot()
-                showMonitorNotice(error.localizedDescription)
-                return true
             }
-            // The camera refused the write, or the link lost it. Revert the optimistic value to
-            // what the camera reports and say why in the shared words (`ControlRefusal`): busy is
-            // not a lock, and "Control lock" only when the lock readback says so.
-            if isShutterModeWrite {
-                pendingShutterMode = nil
-            }
-            if isBaseISOWrite {
-                pendingBaseISOHigh = nil
-            }
-            if isISOAutoWrite {
-                pendingISOAuto = nil
-            }
-            if isShutterLockWrite {
-                pendingShutterLockState = nil
-                if let actual = try? await session.readCameraProperty(pending.write.property) {
-                    guard stillCurrent else { return true }
-                    applyCameraRead(pending.write.property, actual)
-                    publishCameraDisplayState()
-                }
-                guard stillCurrent else { return true }
+            showMonitorNotice(reason)
+        case .exposureSetting, .control:
+            if read {
+                publishCameraDisplayState()
                 syncFocusFromSnapshot()
-                syncShutterLockFromSnapshot()
-                let locking = pending.write.data.first == 1
-                showMonitorNotice(
-                    locking
-                        ? localized("Could not lock shutter control on camera.")
-                        : localized("Could not unlock shutter control on camera."))
-            } else if isShutterModeWrite || isBaseISOWrite {
-                if let actual = try? await session.readCameraProperty(pending.write.property) {
-                    guard stillCurrent else { return true }
-                    applyCameraRead(pending.write.property, actual)
-                    publishCameraDisplayState()
-                    syncFocusFromSnapshot()
-                }
-                guard stillCurrent else { return true }
-                syncShutterLockFromSnapshot()
-                showMonitorNotice(
-                    writeFailureNotice(
-                        error, write: pending.write,
-                        setting: isShutterModeWrite
-                            ? localized("Shutter mode") : localized("ISO base"), session: session)
-                )
-            } else if NikonMovieAutofocus.properties.contains(pending.write.property) {
-                // A refused AF speed or tracking write is a camera state (a take, product review
-                // mode), not a control lock: say so and keep the FOCUS picker usable.
-                if let actual = try? await session.readCameraProperty(pending.write.property) {
-                    guard stillCurrent else { return true }
-                    applyCameraRead(pending.write.property, actual)
-                }
-                showMonitorNotice(NikonMovieAutofocus.refusedMessage)
-            } else if isFocusPunchWrite {
-                // A refused magnifier step is a body state (a take, HDMI, a menu), not a control
-                // lock: re-read what the camera shows and say so, without locking FOCUS.
-                if let actual = try? await session.readCameraProperty(pending.write.property) {
-                    guard stillCurrent else { return true }
-                    applyCameraRead(pending.write.property, actual)
-                }
-                guard stillCurrent else { return true }
-                showMonitorNotice("The camera did not change Punch.")
-            } else if isHiResZoomWrite
-                || NikonHiResZoom.lockedReason(
-                    for: pending.write.property, hiResZoom: cameraPropertySnapshot.hiResZoom)
-                    != nil
-            {
-                // A body state, not a Control lock: Hi-Res Zoom refuses some formats, and while
-                // it is on the ZR keeps the AF-area mode and electronic VR. Re-read and explain.
-                let reason =
-                    isHiResZoomWrite
-                    ? NikonHiResZoom.refusedReason
-                    : NikonHiResZoom.lockedReason(
-                        for: pending.write.property, hiResZoom: cameraPropertySnapshot.hiResZoom)
-                if let actual = try? await session.readCameraProperty(pending.write.property) {
-                    guard stillCurrent else { return true }
-                    applyCameraRead(pending.write.property, actual)
-                    publishCameraDisplayState()
-                    syncFocusFromSnapshot()
-                }
-                guard stillCurrent else { return true }
-                if let reason { showMonitorNotice(reason) }
-            } else if NikonTimecodeSettings.properties.contains(pending.write.property) {
-                // A refused timecode write is a camera state (a take, the clock not set, an
-                // AirGlu link), not a control lock: say so and keep the picker usable.
-                if let actual = try? await session.readCameraProperty(pending.write.property) {
-                    guard stillCurrent else { return true }
-                    applyCameraRead(pending.write.property, actual)
-                }
-                showMonitorNotice(NikonTimecodeSettings.refusedMessage)
-            } else if isRecordSlotWrite {
-                // Not a control lock: the body keeps its slot (for example while it records).
-                if let actual = try? await session.readCameraProperty(pending.write.property) {
-                    guard stillCurrent else { return true }
-                    applyCameraRead(pending.write.property, actual)
-                    publishCameraDisplayState()
-                }
-                showMonitorNotice("The camera kept its video card slot.")
-            } else {
-                if let actual = try? await session.readCameraProperty(pending.write.property) {
-                    guard stillCurrent else { return true }
-                    applyCameraRead(pending.write.property, actual)
-                    publishCameraDisplayState()
-                    syncFocusFromSnapshot()
-                }
-                guard stillCurrent else { return true }
-                syncShutterLockFromSnapshot()
-                let refusal = writeRefusal(error, write: pending.write, session: session)
-                if refusal == .controlLocked { lockedControls.insert(pending.picker) }
-                if refusal == .setOnCameraDial, !isFocusModeWrite {
-                    remoteModeOffer = RemoteModeOffer(setting: pending.picker.title)
-                }
-                showMonitorNotice(
-                    isFocusModeWrite
-                        ? focusModeWriteFailureMessage(
-                            requested: pending.value, reported: cameraPropertySnapshot.focusMode)
-                        : writeFailureNotice(
-                            error, write: pending.write, setting: pending.picker.title,
-                            session: session))
+            }
+            syncShutterLockFromSnapshot()
+            reportControlRefusal(request, failure, error: error, session: session)
+        }
+    }
+
+    private func reportControlRefusal(
+        _ request: NikonPropertyWrite, _ failure: NikonPropertyWrite.Failure,
+        error: any Error, session: NativeCameraSession
+    ) {
+        let refusal = request.refusal(
+            error, display: cameraPropertySnapshot, remoteMode: session.holdsRemoteMode,
+            cameraName: Self.modelName(session.identity))
+        let setting: String
+        if case .exposureSetting(let name) = failure {
+            setting = name
+        } else {
+            setting = request.picker.title
+            if refusal == .controlLocked { lockedControls.insert(request.picker) }
+            if refusal == .setOnCameraDial, request.property != .movieFocusMode {
+                remoteModeOffer = RemoteModeOffer(setting: setting)
             }
         }
-        finish(confirmed)
-        return true
-    }
-
-    /// Why the camera refused `write`, in the shared operator words, or nil when it never
-    /// answered (a lost link). Access_Denied reads as the Control lock only when the lock
-    /// readback is on, and as a dial value only on a body that keeps this property on its dial
-    /// in PC camera mode (`NikonPCCameraMode`) while remote mode is not held.
-    private func writeRefusal(
-        _ error: any Error, write: PTPCameraPropertyWrite, session: NativeCameraSession
-    ) -> ControlRefusal? {
-        let shutterProperties: Set<PTPPropertyCode> = [.movieShutterSpeed, .movieShutterAngle]
-        return ControlRefusal(
-            nikonError: error,
-            controlLockEngaged: shutterProperties.contains(write.property)
-                && cameraPropertySnapshot.shutterLocked == true,
-            dialOwned: !session.holdsRemoteMode
-                && NikonPCCameraMode.isDialOwned(
-                    write.property.rawValue, cameraName: Self.modelName(session.identity))
-        )
-    }
-
-    /// The one-line notice for a failed write of `setting`: the camera's reason, or that the
-    /// change never reached it.
-    private func writeFailureNotice(
-        _ error: any Error, write: PTPCameraPropertyWrite, setting: String,
-        session: NativeCameraSession
-    ) -> String {
-        writeRefusal(error, write: write, session: session)?.notice(setting: setting)
-            ?? localized("\(setting): The change did not reach the camera.")
+        showMonitorNotice(
+            request.failureNotice(
+                refusal, setting: setting, reportedFocus: cameraPropertySnapshot.focusMode))
     }
 
     /// The body's model as DeviceInfo names it, or the camera's own name before DeviceInfo.
@@ -10779,7 +10237,7 @@ final class NativeAppModel {
     /// re-ran the hidden live surface on every poll (R-03), so only a real change is written.
     private func syncShutterLockFromSnapshot() {
         guard
-            let locked = pendingShutterLockState.map({ !$0 })
+            let locked = propertyWrites.shutterUnlock.map({ !$0 })
                 ?? cameraPropertySnapshot.shutterLocked,
             lockedControls.contains(.shutter) != locked
         else { return }
@@ -10788,17 +10246,6 @@ final class NativeAppModel {
         } else {
             lockedControls.remove(.shutter)
         }
-    }
-
-    private func shouldSuppressShutterLockPoll() -> Bool {
-        if pendingCameraWrites.contains(where: { $0.write.property == .movieTVLockSetting }) {
-            return true
-        }
-        if let pending = pendingShutterLockState {
-            let expectedLocked = !pending
-            return cameraPropertySnapshot.shutterLocked != expectedLocked
-        }
-        return false
     }
 
     /// Constant camera-header TC sync — every live-view frame updates the hero readout.
@@ -10981,13 +10428,7 @@ final class NativeAppModel {
         // Skip 2-byte properties the body's DeviceInfo doesn't advertise (e.g. the legacy
         // microphone pair on cinema bodies) — the read would fail every cycle.
         guard session.supportsProperty(property) else { return }
-        if property == .movieShutterMode, shouldSuppressShutterModePoll() {
-            // A mode switch is queued or optimistic — don't let stale camera readback undo the bar.
-        } else if property == .movieTVLockSetting, shouldSuppressShutterLockPoll() {
-            // A lock/unlock is queued or optimistic — don't let stale poll re-lock the picker.
-        } else if property == .movieBaseISO, shouldSuppressBaseISOPoll() {
-            // Same for dual-base ISO — keep the picker tab on the circuit the operator chose.
-        } else {
+        if !propertyWrites.suppressesPoll(property, display: cameraPropertySnapshot) {
             await readAndApplyCameraProperty(session: session, property: property)
         }
         await refreshCameraMaintenanceIfDue(session: session)
@@ -11050,19 +10491,8 @@ final class NativeAppModel {
                 // Photography does not offer the command monitor.
                 operatorSession.declare(modes: displayModes)
             }
-            if property == .movieShutterMode,
-                let pending = pendingShutterMode,
-                cameraPropertySnapshot.shutterMode == pending
-            {
-                pendingShutterMode = nil
-                await refreshShutterModeDependentOptions(
-                    session: session, mode: pending)
-            }
-            if property == .movieTVLockSetting,
-                let pending = pendingShutterLockState,
-                cameraPropertySnapshot.shutterLocked == !pending
-            {
-                pendingShutterLockState = nil
+            if let mode = propertyWrites.reconcilePoll(property, display: cameraPropertySnapshot) {
+                await refreshShutterModeDependentOptions(session: session, mode: mode)
             }
         } catch {
             // Some properties are mode/lens dependent — keep the last known values. Log the
@@ -11329,7 +10759,7 @@ final class NativeAppModel {
 
     /// Optimistic or camera-reported shutter display mode.
     private func effectiveShutterMode() -> ShutterDisplayMode {
-        pendingShutterMode ?? cameraPropertySnapshot.shutterMode ?? .angle
+        propertyWrites.shutterMode ?? cameraPropertySnapshot.shutterMode ?? .angle
     }
 
     /// Hardcoded shutter drum options for a circuit when describe stays on a placeholder enum.
@@ -11349,7 +10779,7 @@ final class NativeAppModel {
         delayNanoseconds: UInt64 = 200_000_000
     ) async -> Bool {
         for attempt in 1...maxAttempts {
-            if let pending = pendingShutterMode, pending != expected { return false }
+            if let pending = propertyWrites.shutterMode, pending != expected { return false }
             do {
                 let data = try await session.readCameraProperty(.movieShutterMode)
                 guard cameraSession === session else { return false }
@@ -12123,10 +11553,6 @@ final class NativeAppModel {
 
     // MARK: Focus stacking (#458)
 
-    /// The Stack tab's drum: 2 to 100 frames.
-    nonisolated static let focusStackFrameOptions = NikonFocusStackSettings.frameRange.map(
-        String.init)
-
     /// The operator's stack choices; app state for this session, like the app timer.
     private(set) var focusStackSettings = NikonFocusStackSettings()
     /// The stack being taken, nil when idle. Its progress drives the Stack footer.
@@ -12383,10 +11809,6 @@ final class NativeAppModel {
 
     // MARK: Interval sequence (#459)
 
-    /// The Interval tab's drum: the gap ladder.
-    nonisolated static let intervalGapOptions = NikonIntervalSettings.waitOptions.map(
-        NikonClockText.duration)
-
     /// The operator's sequence choices; app state for this session, like the app timer. Saved
     /// presets keep them across launches.
     private(set) var intervalSettings = NikonIntervalSettings()
@@ -12464,7 +11886,7 @@ final class NativeAppModel {
     /// The drum's pick: the gap or interval.
     func setIntervalGap(label: String) {
         guard !isIntervalRunning,
-            let index = Self.intervalGapOptions.firstIndex(of: label)
+            let index = CameraPicker.intervalGapOptions.firstIndex(of: label)
         else { return }
         intervalSettings = intervalSettings.setting(
             .gap, to: NikonIntervalSettings.waitOptions[index])
@@ -12551,7 +11973,7 @@ final class NativeAppModel {
         if intervalExposure?.cancelled == true, let run = intervalRun, let owner = intervalOwner {
             pendingStillCaptureWork = nil
             isStillCapturing = false
-            dropPendingCameraWrites { $0.intervalOwner === owner }
+            propertyWrites.cancelInterval(owner)
             intervalRun = nil
             performIntervalAction(
                 .finished(
@@ -12619,7 +12041,7 @@ final class NativeAppModel {
             return
         }
         guard let session = cameraSession,
-            let admission = propertyAdmission(for: session, release: owner)
+            let admission = propertyWrites.admission(for: session, release: owner)
         else {
             resetIntervalSequence()
             return
@@ -12634,8 +12056,8 @@ final class NativeAppModel {
             finishStillRelease(message: localized("The camera did not switch to \(label)."))
             return
         }
-        enqueueCameraWrite(
-            PendingCameraWrite(
+        propertyWrites.enqueue(
+            NikonPropertyWrite(
                 picker: .stillShutter, value: label, write: write, admission: admission,
                 completion: { [weak self] confirmed in
                     guard let self, intervalOwner === owner, admission.isCurrent else { return }
@@ -13280,7 +12702,7 @@ final class NativeAppModel {
         guard showsHiResZoom, let write = NikonHiResZoom.write(label: label) else { return }
         cameraPropertySnapshot = cameraPropertySnapshot.applying(
             property: write.property, data: write.data)
-        enqueueCameraWrite(PendingCameraWrite(picker: .resolution, value: label, write: write))
+        propertyWrites.enqueue(NikonPropertyWrite(picker: .resolution, value: label, write: write))
         drainPendingWritesIfIdle()
     }
 
@@ -13862,15 +13284,15 @@ final class NativeAppModel {
     /// The display follows the pick immediately. The session queue coalesces crop changes
     /// and reconciles the displayed value with the camera's readback.
     func setStillImageArea(_ area: StillImageArea) {
-        let admission = cameraSession.flatMap { propertyAdmission(for: $0) }
+        let admission = cameraSession.flatMap { propertyWrites.admission(for: $0) }
         guard isDemoSession || admission != nil else { return }
         let write = PTPCameraPropertyWrite(property: .captureAreaCrop, data: Data([area.rawValue]))
         cameraPropertySnapshot = cameraPropertySnapshot.applying(
             property: write.property, data: write.data)
         publishCameraDisplayState()
         guard !isDemoSession, let admission else { return }
-        enqueueCameraWrite(
-            PendingCameraWrite(
+        propertyWrites.enqueue(
+            NikonPropertyWrite(
                 picker: .stillSize, value: area.label, write: write, admission: admission))
         drainPendingWritesIfIdle()
     }
@@ -13885,7 +13307,7 @@ final class NativeAppModel {
             property: write.property, data: write.data)
         publishCameraDisplayState()
         guard !isDemoSession else { return }
-        enqueueCameraWrite(PendingCameraWrite(picker: .stillSize, value: value, write: write))
+        propertyWrites.enqueue(NikonPropertyWrite(picker: .stillSize, value: value, write: write))
         connectionMessage =
             isMonitorPresented
             ? localized("Queued Image Size \(value) for the next live-view safe point.")
@@ -13908,7 +13330,7 @@ final class NativeAppModel {
             property: write.property, data: write.data)
         publishCameraDisplayState()
         guard !isDemoSession else { return }
-        enqueueCameraWrite(PendingCameraWrite(picker: picker, value: value, write: write))
+        propertyWrites.enqueue(NikonPropertyWrite(picker: picker, value: value, write: write))
         drainPendingWritesIfIdle()
     }
 
@@ -13922,7 +13344,8 @@ final class NativeAppModel {
             property: write.property, data: write.data)
         publishCameraDisplayState()
         guard !isDemoSession else { return }
-        enqueueCameraWrite(PendingCameraWrite(picker: .stillQuality, value: value, write: write))
+        propertyWrites.enqueue(
+            NikonPropertyWrite(picker: .stillQuality, value: value, write: write))
         connectionMessage =
             isMonitorPresented
             ? localized("Queued RAW recording \(value) for the next live-view safe point.")
@@ -13961,10 +13384,10 @@ final class NativeAppModel {
     /// the safe point (mirrors the record-toggle contract).
     func serviceStillCaptureWork(session: NativeCameraSession) async -> Bool {
         guard cameraSession === session else { return false }
-        let generation = propertyGeneration
+        let generation = propertyWrites.generation
         // Check the deadline here so a delayed safe point cannot consume a close ahead
         // of a release. Stop during initiation is handled on the next safe point too.
-        if let admission = propertyAdmission(for: session),
+        if let admission = propertyWrites.admission(for: session),
             intervalExposure?.requestClose(at: Self.intervalClock()) == true
         {
             pendingStillTerminateWork = .init(admission: admission)
@@ -14076,7 +13499,7 @@ final class NativeAppModel {
     }
 
     private func pollStillReleaseProgress(session: NativeCameraSession) async {
-        let generation = propertyGeneration
+        let generation = propertyWrites.generation
         do {
             let readiness = try await session.pollStillReleaseReadiness()
             guard generation.isActive, cameraSession === session else { return }
@@ -14127,7 +13550,7 @@ final class NativeAppModel {
                 }
             case .openShutterInProgress:
                 if intervalExposure != nil, intervalSettings.shutter == .camera,
-                    let admission = propertyAdmission(for: session)
+                    let admission = propertyWrites.admission(for: session)
                 {
                     // A body dial moved to Bulb between preparation and release.
                     try await session.terminateStillCapture(admission: admission)
@@ -14153,7 +13576,7 @@ final class NativeAppModel {
             guard generation.isActive, cameraSession === session else { return }
             // A failed status poll cannot silently discard the close owed to the camera.
             if intervalExposure?.closeDeadline != nil,
-                let admission = propertyAdmission(for: session)
+                let admission = propertyWrites.admission(for: session)
             {
                 intervalExposure?.stop()
                 if intervalExposure?.requestClose(at: Self.intervalClock()) == true {
@@ -14520,14 +13943,14 @@ final class NativeAppModel {
     /// Active shutter picker tab: 0 = angle, 1 = speed. Uses the optimistic mode while a mode
     /// write is pending so the tab doesn't snap back before the safe point runs.
     var shutterPickerModeIndex: Int {
-        let mode = pendingShutterMode ?? cameraPropertySnapshot.shutterMode ?? .angle
+        let mode = propertyWrites.shutterMode ?? cameraPropertySnapshot.shutterMode ?? .angle
         return mode == .speed ? 1 : 0
     }
 
     /// Active ISO picker tab: R3D NE → low/high base; other codecs → Auto On (0) / Auto Off (1).
     var isoPickerModeIndex: Int {
         if showsDualBaseISOPicker {
-            if let pending = pendingBaseISOHigh { return pending ? 1 : 0 }
+            if let pending = propertyWrites.baseISOHigh { return pending ? 1 : 0 }
             return cameraPropertySnapshot.baseISO == "High" ? 1 : 0
         }
         if showsAutoISOPicker {
@@ -14571,7 +13994,7 @@ final class NativeAppModel {
 
     /// Optimistic/polled movie ISO auto flag for the Auto On/Off tab and ISO tile.
     var commandISOAuto: Bool? {
-        pendingISOAuto ?? cameraPropertySnapshot.isoAuto
+        propertyWrites.isoAuto ?? cameraPropertySnapshot.isoAuto
     }
 
     /// ISO is locked while recording in R3D NE; other codecs allow mid-roll ISO changes.
@@ -14731,7 +14154,7 @@ final class NativeAppModel {
         cameraPropertySnapshot = cameraPropertySnapshot.applying(
             property: write.property, data: write.data)
         guard !isDemoSession else { return }
-        enqueueCameraWrite(PendingCameraWrite(picker: .focus, value: label, write: write))
+        propertyWrites.enqueue(NikonPropertyWrite(picker: .focus, value: label, write: write))
         drainPendingWritesIfIdle()
     }
 
@@ -14744,23 +14167,6 @@ final class NativeAppModel {
             ? ISOPickerPolicy.pickerSubtitle(
                 codec: cameraState.codec, exposureMode: commandExposureMode)
             : picker.subtitle
-    }
-
-    private func shouldSuppressShutterModePoll() -> Bool {
-        if pendingCameraWrites.contains(where: { $0.write.property == .movieShutterMode }) {
-            return true
-        }
-        if let pending = pendingShutterMode,
-            cameraPropertySnapshot.shutterMode != pending
-        {
-            return true
-        }
-        return false
-    }
-
-    private func shouldSuppressBaseISOPoll() -> Bool {
-        if pendingBaseISOHigh != nil { return true }
-        return pendingCameraWrites.contains { $0.write.property == .movieBaseISO }
     }
 
     /// Top-bar SIZE readout: image area + size class ("FX · L"), ranked against the camera's
@@ -15029,7 +14435,7 @@ final class NativeAppModel {
             publishCameraDisplayState()
             syncFocusFromSnapshot()
         }
-        enqueueCameraWrite(PendingCameraWrite(picker: .focus, value: value, write: write))
+        propertyWrites.enqueue(NikonPropertyWrite(picker: .focus, value: value, write: write))
         connectionMessage =
             isMonitorPresented
             ? localized("Queued FOCUS \(value) for the next live-view safe point.")
@@ -15051,7 +14457,7 @@ final class NativeAppModel {
         cameraPropertySnapshot = cameraPropertySnapshot.applying(
             property: write.property, data: write.data)
         guard !isDemoSession else { return }
-        enqueueCameraWrite(PendingCameraWrite(picker: .focus, value: value, write: write))
+        propertyWrites.enqueue(NikonPropertyWrite(picker: .focus, value: value, write: write))
         connectionMessage =
             isMonitorPresented
             ? localized("Queued FOCUS \(value) for the next live-view safe point.")
@@ -15074,7 +14480,7 @@ final class NativeAppModel {
         guard let write = PTPCameraPropertyWrite.request(control: .movieRecordSlot, label: label)
         else { return }
         // The slot is part of where the recording format lands; the queue keys writes by property.
-        enqueueCameraWrite(PendingCameraWrite(picker: .resolution, value: label, write: write))
+        propertyWrites.enqueue(NikonPropertyWrite(picker: .resolution, value: label, write: write))
         drainPendingWritesIfIdle()
     }
 
@@ -15091,7 +14497,7 @@ final class NativeAppModel {
         }
         cameraPropertySnapshot = cameraPropertySnapshot.applying(
             property: write.property, data: write.data)
-        enqueueCameraWrite(PendingCameraWrite(picker: .audio, value: value, write: write))
+        propertyWrites.enqueue(NikonPropertyWrite(picker: .audio, value: value, write: write))
         connectionMessage =
             isMonitorPresented
             ? localized("Queued AUDIO \(value) for the next live-view safe point.")
@@ -15140,8 +14546,8 @@ final class NativeAppModel {
             completion?(true)
             return
         }
-        enqueueCameraWrite(
-            PendingCameraWrite(
+        propertyWrites.enqueue(
+            NikonPropertyWrite(
                 picker: .timecode, value: value, write: write, completion: completion))
         connectionMessage =
             isMonitorPresented
@@ -15154,32 +14560,6 @@ final class NativeAppModel {
     /// the origin already reads as a reset, because the count has moved on since.
     func resetTimecode() {
         applyTimecode(.timecodeOrigin, value: "Reset")
-    }
-
-    private func focusModeWriteMessage(requested: String, reported: String?) -> String {
-        if PTPCameraPropertyDecoders.isMovieFocusManual(reported),
-            !PTPCameraPropertyDecoders.isMovieFocusManual(requested)
-        {
-            return
-                "Camera stayed in manual focus after selecting \(requested). Rotate the lens focus ring back to AF, then try again."
-        }
-        if let reported, reported != requested {
-            return localized("FOCUS is \(reported) (requested \(requested)).")
-        }
-        return localized("FOCUS set to \(requested).")
-    }
-
-    private func focusModeWriteFailureMessage(requested: String, reported: String?) -> String {
-        if PTPCameraPropertyDecoders.isMovieFocusManual(reported),
-            !PTPCameraPropertyDecoders.isMovieFocusManual(requested)
-        {
-            return
-                "FOCUS \(requested) was rejected: the lens focus ring has the camera in manual focus. Rotate it back to AF and try again."
-        }
-        if let reported {
-            return localized("FOCUS \(requested) was rejected by the camera (still \(reported)).")
-        }
-        return localized("FOCUS \(requested) was rejected by the camera.")
     }
 
     /// WB fine-tune grid position in cells (x = amber(+)/blue(−), y = green(+)/magenta(−),
@@ -15279,8 +14659,8 @@ final class NativeAppModel {
             )
         else { return }
         lastCommittedTint = (ab, gm)
-        enqueueCameraWrite(
-            PendingCameraWrite(
+        propertyWrites.enqueue(
+            NikonPropertyWrite(
                 picker: .whiteBalance,
                 value: "Tint \(whiteBalanceTintLabel)",
                 write: write, admission: admission
@@ -15376,9 +14756,9 @@ final class NativeAppModel {
             property: write.property, data: write.data)
         publishCameraDisplayState()
         guard !isDemoSession else { return }
-        pendingBaseISOHigh = highBase
-        enqueueCameraWrite(
-            PendingCameraWrite(
+        propertyWrites.baseISOHigh = highBase
+        propertyWrites.enqueue(
+            NikonPropertyWrite(
                 picker: .iso,
                 value: highBase ? localized("High base") : localized("Low base"),
                 write: write, admission: admission
@@ -15389,7 +14769,7 @@ final class NativeAppModel {
     /// Toggles movie ISO auto (`MovISOAutoControl`) — not exposure-program Auto/M.
     /// Photo Auto ISO tab index — camera truth (with the optimistic pending overlay).
     var stillISOPickerModeIndex: Int {
-        (pendingISOAuto ?? cameraPropertySnapshot.isoAuto) == true ? 0 : 1
+        (propertyWrites.isoAuto ?? cameraPropertySnapshot.isoAuto) == true ? 0 : 1
     }
 
     /// Mode-aware manual gate for stills: the full-auto and scene programs own sensitivity
@@ -15481,11 +14861,11 @@ final class NativeAppModel {
             property: .stillISOAutoControl, data: Data([enabled ? 1 : 0]))
         cameraPropertySnapshot = cameraPropertySnapshot.applying(
             property: write.property, data: write.data)
-        pendingISOAuto = enabled
+        propertyWrites.isoAuto = enabled
         publishCameraDisplayState()
         guard !isDemoSession else { return }
-        enqueueCameraWrite(
-            PendingCameraWrite(
+        propertyWrites.enqueue(
+            NikonPropertyWrite(
                 picker: .stillISO,
                 value: enabled ? localized("Auto On") : localized("Auto Off"),
                 write: write
@@ -15509,11 +14889,11 @@ final class NativeAppModel {
         let write = PTPCameraPropertyWrite.movieISOAuto(enabled: enabled)
         cameraPropertySnapshot = cameraPropertySnapshot.applying(
             property: write.property, data: write.data)
-        pendingISOAuto = enabled
+        propertyWrites.isoAuto = enabled
         publishCameraDisplayState()
         guard !isDemoSession else { return }
-        enqueueCameraWrite(
-            PendingCameraWrite(
+        propertyWrites.enqueue(
+            NikonPropertyWrite(
                 picker: .iso,
                 value: enabled ? localized("Auto On") : localized("Auto Off"),
                 write: write, admission: admission
@@ -15542,21 +14922,21 @@ final class NativeAppModel {
         }
         guard !lockedControls.contains(.shutter) else { return }
         let mode: ShutterDisplayMode = speedMode ? .speed : .angle
-        let reported = pendingShutterMode ?? cameraPropertySnapshot.shutterMode
+        let reported = propertyWrites.shutterMode ?? cameraPropertySnapshot.shutterMode
         let write = PTPCameraPropertyWrite.shutterMode(mode)
         cameraPropertySnapshot = cameraPropertySnapshot.applying(
             property: write.property, data: write.data)
         publishCameraDisplayState()
         guard !isDemoSession else { return }
         guard reported != mode else { return }
-        pendingShutterMode = mode
+        propertyWrites.shutterMode = mode
         let staleProperty: PTPPropertyCode =
             mode == .speed ? .movieShutterSpeed : .movieShutterAngle
         if (cameraControlOptions[staleProperty]?.count ?? 0) <= 1 {
             cameraControlOptions.removeValue(forKey: staleProperty)
         }
-        enqueueCameraWrite(
-            PendingCameraWrite(
+        propertyWrites.enqueue(
+            NikonPropertyWrite(
                 picker: .shutter, value: speedMode ? localized("Speed") : localized("Angle"),
                 write: write,
                 admission: admission)
@@ -15630,8 +15010,8 @@ final class NativeAppModel {
             property: write.property, data: write.data)
         publishCameraDisplayState()
         guard !isDemoSession else { return }
-        enqueueCameraWrite(
-            PendingCameraWrite(
+        propertyWrites.enqueue(
+            NikonPropertyWrite(
                 picker: .stabilization, value: label, write: write, admission: admission))
         connectionMessage = "Queued VR \(label) for the next live-view safe point."
         drainPendingWritesIfIdle()
@@ -15645,8 +15025,8 @@ final class NativeAppModel {
             property: write.property, data: write.data)
         publishCameraDisplayState()
         guard !isDemoSession else { return }
-        enqueueCameraWrite(
-            PendingCameraWrite(
+        propertyWrites.enqueue(
+            NikonPropertyWrite(
                 picker: .stabilization, value: on ? localized("e-VR ON") : localized("e-VR OFF"),
                 write: write,
                 admission: admission))
@@ -15705,11 +15085,11 @@ final class NativeAppModel {
             return
         }
         guard lockedControls.contains(.shutter) else { return }
-        pendingShutterLockState = true
+        propertyWrites.shutterUnlock = true
         lockedControls.remove(.shutter)
         let write = PTPCameraPropertyWrite.movieTVLock(unlocked: true)
-        enqueueCameraWrite(
-            PendingCameraWrite(picker: .shutter, value: "Unlocked", write: write))
+        propertyWrites.enqueue(
+            NikonPropertyWrite(picker: .shutter, value: "Unlocked", write: write))
         connectionMessage =
             "Queued shutter unlock for the next live-view safe point."
         drainPendingWritesIfIdle()
@@ -15723,11 +15103,11 @@ final class NativeAppModel {
             return
         }
         guard !lockedControls.contains(.shutter) else { return }
-        pendingShutterLockState = false
+        propertyWrites.shutterUnlock = false
         lockedControls.insert(.shutter)
         let write = PTPCameraPropertyWrite.movieTVLock(unlocked: false)
-        enqueueCameraWrite(
-            PendingCameraWrite(picker: .shutter, value: "Locked", write: write))
+        propertyWrites.enqueue(
+            NikonPropertyWrite(picker: .shutter, value: "Locked", write: write))
         connectionMessage =
             "Queued shutter lock for the next live-view safe point."
         drainPendingWritesIfIdle()
@@ -16373,8 +15753,8 @@ final class NativeAppModel {
             return 0
         }
         for write in writes {
-            enqueueCameraWrite(
-                PendingCameraWrite(picker: picker, value: value, write: write, admission: admission)
+            propertyWrites.enqueue(
+                NikonPropertyWrite(picker: picker, value: value, write: write, admission: admission)
             )
             // Optimistic UI: reflect the selection in the bar immediately; the poll confirms it.
             cameraPropertySnapshot = cameraPropertySnapshot.applying(
@@ -16700,566 +16080,6 @@ extension CameraDisplayState {
             mediaStatus: self.mediaStatus
         )
     }
-}
-
-enum CameraPicker: String, CaseIterable, Identifiable {
-    case iso
-    case shutter
-    case iris
-    case whiteBalance
-    case focus
-    case resolution
-    case codec
-    case stabilization
-    case mode
-    case audio
-    /// Video exposure compensation (0xD1AB), the strip's EV chip (OpenCine #434).
-    case ev
-    /// The body's timecode settings (Rec TC, run mode, drop frame, origin), opened from the
-    /// command dashboard's Timecode section.
-    case timecode
-    // Photography (stills) pickers — same drum popups, stills PTP properties. The movie pickers
-    // above write movie properties and stay untouched in photo mode.
-    case stillMode
-    case stillISO
-    case stillShutter
-    case stillIris
-    case stillDrive
-    case stillFocus
-    case stillMeter
-    case stillSize
-    case stillQuality
-    case stillPicture
-    /// Photo exposure compensation (0x5010).
-    case stillEV
-
-    var id: String { rawValue }
-
-    /// Whether this is one of the photography (stills) pickers.
-    var isStillPicker: Bool {
-        switch self {
-        case .stillMode, .stillISO, .stillShutter, .stillIris, .stillDrive, .stillFocus,
-            .stillMeter, .stillSize, .stillQuality, .stillPicture, .stillEV:
-            true
-        default:
-            false
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .iso: localized("ISO")
-        case .shutter: localized("Shutter")
-        case .iris: localized("Iris")
-        case .whiteBalance: localized("White Balance")
-        case .focus: localized("Focus")
-        case .resolution: localized("Resolution Framerate")
-        case .codec: localized("Codec")
-        case .stabilization: localized("Stabilization")
-        case .mode: localized("Mode")
-        case .audio: localized("Audio")
-        case .timecode: localized("Timecode")
-        case .stillMode: localized("Mode")
-        case .stillISO: localized("ISO")
-        case .stillShutter: localized("Shutter")
-        case .stillIris: localized("Iris")
-        case .stillDrive: localized("Drive")
-        case .stillFocus: localized("Focus")
-        case .stillMeter: localized("Metering")
-        case .stillSize: localized("Image Size")
-        case .stillQuality: localized("Image Quality")
-        case .stillPicture: localized("Profile")
-        case .ev, .stillEV: localized("EV")
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .iso: localized("Sensitivity · dual base")
-        case .shutter: localized("Angle / speed")
-        case .iris: localized("Aperture")
-        case .whiteBalance: localized("Kelvin / preset / tint")
-        case .focus: localized("AF mode · area · subject")
-        case .resolution: localized("Frame rate")
-        case .codec: localized("Recording codec")
-        case .stabilization: localized("VR · electronic VR")
-        case .mode: localized("Exposure program")
-        case .audio: localized("Sensitivity · input · wind · attenuator")
-        case .timecode: localized("Rec TC · run · drop frame · origin")
-        case .stillMode: localized("Exposure program")
-        case .stillISO: localized("Sensitivity")
-        case .stillShutter: localized("Speed")
-        case .stillIris: localized("Aperture")
-        case .stillDrive: localized("Release mode")
-        case .stillFocus: localized("AF mode")
-        case .stillMeter: localized("Metering pattern")
-        case .stillSize: localized("Area · size")
-        case .stillQuality: localized("RAW · JPEG/HEIF")
-        case .stillPicture: localized("Picture control")
-        case .ev, .stillEV: localized("Exposure compensation")
-        }
-    }
-
-    /// The shared readout tile this picker's value shows as, for the operator's show or hide
-    /// switches. Resolution and codec are video status chips (the Format and Codec sections), and
-    /// stabilization, audio and timecode never show in the strip.
-    var readoutTile: MonitorReadoutTile? {
-        switch self {
-        case .mode, .stillMode: .mode
-        case .iso, .stillISO: .iso
-        case .shutter, .stillShutter: .shutter
-        case .iris, .stillIris: .aperture
-        case .whiteBalance: .whiteBalance
-        case .focus, .stillFocus: .focus
-        case .stillDrive: .releaseMode
-        case .stillMeter: .metering
-        case .stillPicture: .pictureControl
-        case .stillSize: .imageArea
-        case .stillQuality: .photoQuality
-        case .ev, .stillEV: .exposureCompensation
-        case .resolution, .codec, .stabilization, .audio, .timecode: nil
-        }
-    }
-
-    /// The tiles the movie strip shows, in its order (`CameraDisplayState.values`), with EV
-    /// after IRIS once the body reports it (`videoStripValues`).
-    static let videoReadoutTiles: [MonitorReadoutTile] = [
-        .iso, .shutter, .aperture, .exposureCompensation, .whiteBalance, .focus,
-    ]
-    /// The tiles the photo strip shows (`photographyCaptureValues`), then the image area and
-    /// quality chips of the photo status row.
-    static let photoReadoutTiles: [MonitorReadoutTile] = [
-        .mode, .iso, .shutter, .aperture, .exposureCompensation, .releaseMode, .focus,
-        .whiteBalance, .metering, .pictureControl, .imageArea, .photoQuality,
-    ]
-
-    var valueLabel: String {
-        switch self {
-        case .iso, .stillISO: localized("ISO")
-        case .shutter, .stillShutter: localized("SHUTTER")
-        case .iris, .stillIris: localized("IRIS")
-        case .whiteBalance: localized("WB")
-        case .focus, .stillFocus: localized("FOCUS")
-        case .resolution: localized("RESOLUTION")
-        case .codec: localized("CODEC")
-        case .stabilization: localized("STAB")
-        case .mode, .stillMode: localized("MODE")
-        case .audio: localized("AUDIO")
-        case .timecode: localized("TC")
-        case .stillDrive: localized("DRIVE")
-        case .stillMeter: localized("METER")
-        case .stillSize: localized("SIZE")
-        case .stillQuality: localized("QUAL")
-        case .stillPicture: localized("PROFILE")
-        case .ev, .stillEV: localized("EV")
-        }
-    }
-
-    /// Reverse lookups from a `valueLabel` (capture-bar / top-deck cell label) to its picker, built
-    /// once — the capture bar re-evaluates per frame, so a per-cell linear scan is too hot. The
-    /// movie and stills strips reuse labels (ISO/SHUTTER/IRIS/FOCUS/MODE), so each chrome has its
-    /// own map.
-    private static let byValueLabel: [String: CameraPicker] =
-        Dictionary(
-            uniqueKeysWithValues: allCases.filter { !$0.isStillPicker }.map { ($0.valueLabel, $0) })
-    private static let byStillValueLabel: [String: CameraPicker] =
-        Dictionary(
-            uniqueKeysWithValues: allCases.filter(\.isStillPicker).map { ($0.valueLabel, $0) })
-
-    /// The picker whose `valueLabel` equals `label`, or nil. `photography` selects the stills
-    /// pickers for the photo-mode strip; the movie map stays the default. WB deliberately
-    /// reuses the movie picker in photography — identical popup, with the writes routed to
-    /// the stills WB properties by the snapshot's selector.
-    static func forValueLabel(_ label: String, photography: Bool = false) -> CameraPicker? {
-        guard photography else { return byValueLabel[label] }
-        if label == "WB" { return .whiteBalance }
-        return byStillValueLabel[label]
-    }
-
-    /// Whether this picker is presented from the *top* information deck (dropping down) rather than
-    /// the bottom capture bar (rising up). Resolution and codec live in the top deck, as does the
-    /// photo SIZE pill; everything else is a bottom-bar exposure setting. Both use the identical
-    /// `PickerPanel` drum — only the anchor and slide direction differ.
-    var isTopBar: Bool {
-        switch self {
-        case .resolution, .codec, .stillSize, .stillQuality: true
-        default: false
-        }
-    }
-
-    var cameraControl: PTPCameraControl? {
-        switch self {
-        case .iso:
-            .iso
-        case .shutter:
-            .shutter
-        case .iris:
-            .iris
-        case .whiteBalance:
-            .whiteBalanceKelvin
-        case .codec:
-            .codec
-        case .resolution:
-            .resolution
-        case .focus:
-            nil
-        case .stabilization:
-            // Writes go through the model funcs (`setVibrationReduction` / `setElectronicVR`), not
-            // `applyPickerValue` — the tile-tap picker never resolves a PTP control from this.
-            nil
-        case .mode:
-            .exposureMode
-        case .audio:
-            // Five independent camera settings chosen by tab — routed per mode in `applyPicker`,
-            // like FOCUS.
-            nil
-        case .timecode:
-            // Four independent timecode settings chosen by tab, routed per mode in `applyPicker`.
-            nil
-        case .stillMode:
-            // Same shared `ExposureProgramMode` (0x500E) property the command MODE tile writes.
-            .exposureMode
-        case .stillISO:
-            .stillISO
-        case .stillShutter:
-            .stillShutter
-        case .stillIris:
-            .stillIris
-        case .stillDrive:
-            .stillDrive
-        case .stillFocus:
-            .stillFocus
-        case .stillMeter:
-            .stillMeter
-        case .stillSize:
-            // Two independent camera settings chosen by tab (area crop / size string) — routed
-            // per mode in `applyPicker`, like FOCUS.
-            nil
-        case .stillQuality:
-            .stillQuality
-        case .stillPicture:
-            .stillPictureControl
-        case .ev:
-            .exposureCompensation
-        case .stillEV:
-            .stillExposureCompensation
-        }
-    }
-
-    var options: [String] {
-        switch self {
-        case .iso: ["500", "640", "800", "1000", "1250", "1600", "3200", "6400"]
-        case .shutter: ["150.0°", "172.8°", "180.0°", "210.0°", "270.0°", "1/50", "1/100"]
-        case .iris: ["f/1.4", "f/2.0", "f/2.8", "f/4.0", "f/5.6", "f/8.0", "f/11.0"]
-        // Nikon K [Choose color temperature]: 2500–10000 K discrete steps
-        // (`WhiteBalanceKelvinPolicy` — ZR K [Choose color temperature] dial).
-        case .whiteBalance: WhiteBalanceKelvinPolicy.kelvinOptions
-        case .focus: ["MF", "AF-S", "AF-C", "AF-F", "Wide-L", "Auto Subject"]
-        case .resolution: ["6K · 24p", "6K · 25p", "6K · 30p", "6K · 50p", "4K · 60p"]
-        case .codec: ["R3D NE", "N-RAW", "ProRes RAW HQ", "ProRes 422 HQ", "H.265 10-bit"]
-        // Stabilization renders its own `StabilizationPickerPanel`, never the flat drum.
-        case .stabilization: []
-        // Conservative fallback only — the drum prefers the body's own `ExposureProgramMode`
-        // enum (see `optionProperty(forMode:)`). No U banks here: a body that has them
-        // advertises them, and inferring them from generic photo capability offered a Zf
-        // three user modes it does not own (#274).
-        case .mode: PTPCameraPropertyDecoders.exposureProgramFallbackOptions
-        case .audio: ["Auto"] + (1...20).map(String.init)
-        // Modes-driven (Rec TC | Run | Drop Frame | Origin tabs).
-        case .timecode: []
-        case .stillMode: PTPCameraPropertyDecoders.exposureProgramFallbackOptions
-        case .stillISO: StillPickerLadders.isoOptions
-        case .stillShutter: StillPickerLadders.shutterOptions
-        case .stillIris: StillPickerLadders.irisOptions
-        // The label union across the lineup minus the dial-only Quick position and the on-body
-        // Self-timer (the app-side Timer tab owns countdowns — a remote release never runs the
-        // body's); a body that lacks one rejects the write and the rejection surface handles it.
-        case .stillDrive: StillPickerLadders.driveOptions
-        case .stillFocus: StillPickerLadders.focusModeOptions
-        case .stillMeter: StillPickerLadders.meterOptions
-        // SIZE is modes-driven (Area | Size tabs).
-        case .stillSize: []
-        // The `CompressionSetting` ladder minus the ★ size-priority variants and TIFF —
-        // labels round-trip through `PTPCameraPropertyDecoders.compressionSetting`.
-        case .stillQuality: StillPickerLadders.qualityOptions
-        // The full picture-control set: built-ins, the creative looks, and the custom and
-        // downloaded cloud slots (a slot with nothing registered rejects through the
-        // queue's surface).
-        case .stillPicture: StillPickerLadders.pictureOptions
-        // Only for a body that lists no values; the drum takes the body's own list, and the
-        // model swaps in the ladder for the body's step (`evOptions`).
-        case .ev: NikonExposureCompensation.ladder(evStep: nil, photography: false)
-        case .stillEV: NikonExposureCompensation.ladder(evStep: nil, photography: true)
-        }
-    }
-
-    /// The FOCUS popup's camera-magnifier tab; the model appends it when the body has a ladder.
-    static let focusPunchTitle = "Punch"
-
-    /// Segmented mode tabs shown beneath the value wheel (e.g. ANGLE / SPEED). Empty when the
-    /// setting is a single flat list.
-    var modes: [PickerMode] {
-        switch self {
-        case .iso:
-            [
-                PickerMode(
-                    title: localized("Low Base"), detail: "800 · 200-3200",
-                    options: [
-                        "200", "250", "320", "400", "500", "640", "800", "1000", "1250", "1600",
-                        "2000", "2500", "3200",
-                    ],
-                    base: "800"),
-                PickerMode(
-                    title: localized("High Base"), detail: "6400 · 1600-25600",
-                    options: [
-                        "1600", "2000", "2500", "3200", "4000", "5000", "6400", "8000", "10000",
-                        "12800", "16000", "20000", "25600",
-                    ],
-                    base: "6400"),
-            ]
-        case .shutter:
-            [
-                PickerMode(
-                    title: localized("Angle"), options: ShutterPickerPolicy.angleOptions,
-                    base: ShutterPickerPolicy.angleBase),
-                PickerMode(
-                    title: localized("Speed"), options: ShutterPickerPolicy.speedOptions,
-                    base: ShutterPickerPolicy.speedBase),
-            ]
-        case .whiteBalance:
-            [
-                PickerMode(
-                    title: localized("Kelvin"),
-                    options: WhiteBalanceKelvinPolicy.kelvinOptions,
-                    base: WhiteBalanceKelvinPolicy.defaultLabel),
-                // Nikon ZR white-balance presets (labels match PTPCameraPropertyDecoders.wbModeNames
-                // so they round-trip with the camera's reported mode).
-                PickerMode(
-                    title: localized("Preset"),
-                    options: [
-                        "Auto", "Natural auto", "Sunny", "Cloudy", "Shade", "Incandescent",
-                        "Fluorescent", "Flash", "Preset",
-                    ],
-                    base: "Auto"),
-                // WB fine-tune grid — rendered as the tint pad, not a drum (empty options).
-                PickerMode(title: localized("Tint"), options: [], base: ""),
-            ]
-        case .focus:
-            [
-                PickerMode(
-                    title: localized("AF Mode"), options: FocusPickerPolicy.afModeOptions,
-                    base: FocusPickerPolicy.afModeBase),
-                PickerMode(
-                    title: localized("Area"), options: FocusPickerPolicy.areaOptions,
-                    base: FocusPickerPolicy.areaBase),
-                PickerMode(
-                    title: localized("Subject"), options: FocusPickerPolicy.subjectOptions,
-                    base: FocusPickerPolicy.subjectBase),
-                // The body's own AF speed and tracking (custom settings), fixed on every Z body.
-                PickerMode(
-                    title: localized("AF Speed"), detail: localized("-5 slow · +5 fast"),
-                    options: NikonMovieAutofocus.speedOptions, base: NikonMovieAutofocus.speedBase),
-                PickerMode(
-                    title: localized("Tracking"), detail: localized("1 high · 7 low"),
-                    options: NikonMovieAutofocus.trackingSensitivityOptions,
-                    base: NikonMovieAutofocus.trackingSensitivityBase),
-            ]
-        case .audio:
-            // Five independent camera audio settings chosen by tab (ZR video-menu sound settings).
-            [
-                PickerMode(
-                    title: localized("Sens"), detail: localized("Auto · 1-20"),
-                    options: ["Auto"] + (1...20).map(String.init), base: "Auto"),
-                PickerMode(
-                    title: localized("Input"), options: ["Microphone", "Line"], base: "Microphone"),
-                PickerMode(title: localized("Wind"), options: ["OFF", "ON"], base: "OFF"),
-                PickerMode(title: localized("Atten"), options: ["OFF", "ON"], base: "OFF"),
-                PickerMode(title: localized("Float"), options: ["OFF", "ON"], base: "OFF"),
-            ]
-        case .timecode:
-            // Four independent timecode settings chosen by tab (video recording menu, Time
-            // codes). The Origin tab's choices grow with the body's own manual value
-            // (`NativeAppModel.pickerModes(for:)`).
-            [
-                PickerMode(
-                    title: localized("Rec TC"), options: NikonTimecodeSettings.recordingOptions,
-                    base: NikonTimecodeSettings.recordingBase),
-                PickerMode(
-                    title: localized("Run"), options: NikonTimecodeSettings.countUpOptions,
-                    base: NikonTimecodeSettings.countUpBase),
-                PickerMode(
-                    title: localized("Drop Frame"), options: NikonTimecodeSettings.dropFrameOptions,
-                    base: NikonTimecodeSettings.dropFrameBase),
-                PickerMode(
-                    title: localized("Origin"), options: NikonTimecodeSettings.originPresets,
-                    base: NikonTimecodeSettings.originBase),
-            ]
-        case .stillSize:
-            // Two independent stills settings chosen by tab: the sensor-crop image area and the
-            // pixel-count image size.
-            [
-                PickerMode(
-                    title: localized("Area"), options: StillPickerLadders.areaOptions, base: "FX"),
-                PickerMode(
-                    title: localized("Size"), options: StillPickerLadders.sizeOptions,
-                    base: "Size L"),
-            ]
-        case .stillDrive:
-            // Release mode plus two timers: Built-in engages the body's self-timer release
-            // mode (its delay and shot count come from the camera menu — no remote property
-            // exposes them), and App is the in-app countdown with a wider ladder. A remote
-            // release never runs the body's countdown, so the two are complementary.
-            [
-                PickerMode(
-                    title: localized("Drive"), options: StillPickerLadders.driveOptions,
-                    base: "Single"),
-                PickerMode(
-                    title: localized("Built-in Timer"), options: ["Off", "On"], base: "Off"),
-                PickerMode(
-                    title: "App-timer", options: StillPickerLadders.appTimerOptions, base: "Off"),
-                // App-driven focus stacking (#458): the drum is the frame count; step,
-                // direction, Start and the body's own focus shift sit in the tab's footer.
-                PickerMode(
-                    title: localized("Stack"), options: NativeAppModel.focusStackFrameOptions,
-                    base: String(NikonFocusStackSettings.defaultFrames)),
-                // App-timed interval sequence (#459): the drum is the gap; shutter, finish,
-                // delay, presets, Start and the body's own interval timer sit in the footer.
-                PickerMode(
-                    title: localized("Interval"), options: NativeAppModel.intervalGapOptions,
-                    base: NikonClockText.duration(NikonIntervalSettings().gapSeconds)),
-            ]
-        case .stillISO:
-            // Auto hands sensitivity to the body (the drum tracks its live pick, locked);
-            // Manual writes the stills ISO ladder — mode-aware, so the full-auto programs
-            // never offer it.
-            [
-                PickerMode(
-                    title: localized("Auto"), options: CameraPicker.stillISO.options, base: "800"),
-                PickerMode(
-                    title: localized("Manual"), options: CameraPicker.stillISO.options, base: "800"),
-            ]
-        case .stillFocus:
-            // AF mode, AF-area, and subject detection — three independent stills settings by
-            // tab, mirroring the movie FOCUS picker.
-            [
-                PickerMode(
-                    title: localized("Mode"), options: StillPickerLadders.focusModeOptions,
-                    base: "AF-S"),
-                PickerMode(
-                    title: localized("Area"), options: StillPickerLadders.focusAreaOptions,
-                    base: "Single"),
-                PickerMode(
-                    title: localized("Subject"), options: StillPickerLadders.focusSubjectOptions,
-                    base: "Auto"),
-            ]
-        case .stillMode:
-            // The main program drum plus the U banks' inner program — settable only while a
-            // bank is active, so the tab grays otherwise.
-            [
-                PickerMode(
-                    title: localized("Mode"), options: CameraPicker.stillMode.options, base: "P"),
-                PickerMode(
-                    title: localized("U Mode"), options: StillPickerLadders.userModeOptions,
-                    base: "P"),
-            ]
-        case .iris, .resolution, .codec, .stabilization, .mode,
-            .stillShutter, .stillIris, .stillMeter,
-            .stillQuality, .stillPicture, .ev, .stillEV:
-            []
-        }
-    }
-
-    /// The PTP property whose camera-advertised enum should populate a given mode's drum, or nil to
-    /// keep the hardcoded options. Flat pickers ignore `mode`. ISO is absent (its circuits switch via
-    /// `movieBaseISO` rather than one enum) as is WB Kelvin (a continuous range, not an enumeration);
-    /// IRIS / resolution / codec have their own dedicated descriptor paths.
-    func optionProperty(forMode mode: Int) -> PTPPropertyCode? {
-        switch self {
-        case .focus:
-            switch mode {
-            case 0: return .movieFocusMode
-            case 1: return .movieFocusMeteringMode
-            case 2: return .movieAFSubjectDetection
-            default: return nil
-            }
-        case .shutter:
-            switch mode {
-            case 0: return .movieShutterAngle
-            case 1: return .movieShutterSpeed
-            default: return nil
-            }
-        case .whiteBalance:
-            return mode == 1 ? .movieWhiteBalance : nil
-        case .audio:
-            switch mode {
-            // Sensitivity is Range-form (Auto + 0…20), not an enumeration — keep the hardcoded
-            // Auto · 1-20 list rather than asking the descriptor path for enum values.
-            case 1: return .audioInputSelection
-            case 2: return .movWindNoiseReduction
-            case 3: return .movieAttenuator
-            case 4: return .movie32BitFloatAudioRecording
-            default: return nil
-            }
-        case .stillSize:
-            // The Size tab's strings come straight from the camera's ImageSize enum (bodies
-            // report resolutions, and the set reshapes with the area crop); Area stays the
-            // fixed crop ladder.
-            return mode == 1 ? .imageSize : nil
-        case .stillShutter:
-            // The body enumerates the stills speeds valid for the active program/flash
-            // state — the drum follows it, with the hardcoded ladder as fallback.
-            return .stillShutterSpeed
-        // Photo-mode function pickers. Each body advertises its own value set and its own order
-        // for these; sourcing them from a fixed union is what offered a Zf the U banks it does
-        // not have and ordered the Z6III's drive wheel CH before CL (#274).
-        case .mode:
-            return .exposureProgramMode
-        case .stillMode:
-            // Mode tab = the program enum; U Mode tab = the bank's inner program.
-            return mode == 0 ? .exposureProgramMode : .userMode
-        case .stillDrive:
-            // Only the Drive tab is a camera enum — the two Timer tabs are app state.
-            return mode == 0 ? .stillCaptureMode : nil
-        case .stillFocus:
-            switch mode {
-            case 0: return .stillFocusMode
-            case 1: return .stillFocusMeteringMode
-            case 2: return .afSubjectDetection
-            default: return nil
-            }
-        case .stillMeter:
-            return .exposureMeteringMode
-        case .stillQuality:
-            return .compressionSetting
-        case .stillPicture:
-            return .activePicCtrlItem
-        // The body's EV list for the side (low to high), which follows its EV step.
-        case .ev:
-            return .movieExposureBiasCompensation
-        case .stillEV:
-            return .exposureBiasCompensation
-        // The body's photo ISO list (OpenCine #433); movie ISO follows the codec
-        // (`NativeAppModel.advertisedProperty`).
-        case .stillISO:
-            return .exposureIndexEx
-        case .iso, .iris, .resolution, .codec, .stabilization, .stillIris, .timecode:
-            // IRIS, resolution and codec have their own dedicated descriptor paths; stabilization
-            // renders its own panel. Timecode choices are fixed by the spec on every body that has
-            // them (`NikonTimecodeSettings`).
-            return nil
-        }
-    }
-}
-
-/// A segmented mode tab under a picker's value wheel, optionally with a small detail line.
-struct PickerMode: Equatable, Sendable {
-    let title: String
-    var detail: String? = nil
-    /// The values this mode's drum offers. Empty for modes that don't yet swap the option set; the
-    /// drum then falls back to the picker's flat `options`.
-    var options: [String] = []
-    /// The value to centre on when this mode is selected (e.g. the native base ISO for that circuit).
-    var base: String = ""
 }
 
 /// The root's live tree: the multicam stage, or the shell with its monitor, pages and covers.
@@ -18276,30 +17096,6 @@ extension NativeAppModel {
     }
 }
 
-// The two pickers the Nikon session seam (OpenCineNikon `NikonCameraSession`) owns.
-extension CameraPicker {
-    init(_ setting: NikonControlSetting) {
-        switch setting {
-        case .iso: self = .iso
-        case .whiteBalance: self = .whiteBalance
-        case .shutter: self = .shutter
-        case .aperture: self = .iris
-        case .exposureCompensation: self = .ev
-        }
-    }
-
-    var nikonControlSetting: NikonControlSetting? {
-        switch self {
-        case .iso: .iso
-        case .whiteBalance: .whiteBalance
-        case .shutter: .shutter
-        case .iris: .aperture
-        case .ev: .exposureCompensation
-        default: nil
-        }
-    }
-}
-
 extension NativeAppModel {
     /// Actual source lease/freshness and decoded camera reports for opted-in physical checks.
     var nativeQualificationSnapshot: MonitorNativeQualificationSnapshot {
@@ -18367,7 +17163,7 @@ extension NativeAppModel {
             publishCameraDisplayState()
             return
         }
-        enqueueCameraWrite(PendingCameraWrite(picker: .codec, value: label, write: write))
+        propertyWrites.enqueue(NikonPropertyWrite(picker: .codec, value: label, write: write))
         cameraPropertySnapshot = cameraPropertySnapshot.applying(
             property: write.property, data: write.data)
         publishCameraDisplayState()

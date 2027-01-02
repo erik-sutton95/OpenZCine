@@ -69,6 +69,11 @@
 		B99D6EF97E8D8305109E60C4 /* MediaLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 644DDD304FCF0ED7CCA39F90 /* MediaLibrary.swift */; };
 		BRND00000000000000000002 /* Branding.swift in Sources */ = {isa = PBXBuildFile; fileRef = BRND00000000000000000001 /* Branding.swift */; };
 		C0DE00000000000000000001 /* NativeAppRoot.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000002 /* NativeAppRoot.swift */; };
+		F7F3A8D5289C49F3B0751918 /* CameraPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E1705DBD1584CF48CC01375 /* CameraPicker.swift */; };
+		909CD4675BFF4580A989C6AB /* NikonPropertyWrite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F47263AA8414FC0B5DDE405 /* NikonPropertyWrite.swift */; };
+		36B3A0A9CA2848DF9B5D2D4F /* NikonPropertyWriteQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = A302465E9F43443D8A83AC17 /* NikonPropertyWriteQueue.swift */; };
+		C0519438C8074E3CA6195733 /* NikonSessionDial.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE8209D4803F4D108C660D68 /* NikonSessionDial.swift */; };
+		62197C74767A4C2B8465BB25 /* NikonSessionEstablisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 467B075525E543B38827A375 /* NikonSessionEstablisher.swift */; };
 		C0DE00000000000000000016 /* NativeCameraConnectionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000017 /* NativeCameraConnectionStore.swift */; };
 		C0DE00000000000000000018 /* NativeCameraDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000019 /* NativeCameraDiscovery.swift */; };
 		C0DE00000000000000000024 /* LinkExperience.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE00000000000000000025 /* LinkExperience.swift */; };
@@ -106,6 +111,8 @@
 		MFFB00000000000000000002 /* MetalFeedFrameBaker.swift in Sources */ = {isa = PBXBuildFile; fileRef = MFFB00000000000000000001 /* MetalFeedFrameBaker.swift */; };
 		TEST00000000000000000002 /* ExternalBetaReadinessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000001 /* ExternalBetaReadinessTests.swift */; };
 		TEST00000000000000000090 /* ConnectionLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000091 /* ConnectionLifecycleTests.swift */; };
+		3A1DC033FDFE459D8618A5FB /* NikonSessionEstablisherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ACCA8C77C7F4C718C77A149 /* NikonSessionEstablisherTests.swift */; };
+		73F19A2FF1C94739ACA4963E /* NikonPropertyWriteQueueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF008EB4B2D4E78B5FC5652 /* NikonPropertyWriteQueueTests.swift */; };
 		TEST00000000000000000120 /* BackgroundLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000121 /* BackgroundLifecycleTests.swift */; };
 		TEST00000000000000000104 /* ShellAdoptionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000105 /* ShellAdoptionTests.swift */; };
 		TEST00000000000000000092 /* RelayRecordControlTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = TEST00000000000000000093 /* RelayRecordControlTests.swift */; };
@@ -276,6 +283,11 @@
 		B99B47BB1FB3BC66DC16FAC8 /* Frameio.local.xcconfig.example */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = Frameio.local.xcconfig.example; sourceTree = "<group>"; };
 		BRND00000000000000000001 /* Branding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Branding.swift; sourceTree = "<group>"; };
 		C0DE00000000000000000002 /* NativeAppRoot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAppRoot.swift; sourceTree = "<group>"; };
+		0E1705DBD1584CF48CC01375 /* CameraPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPicker.swift; sourceTree = "<group>"; };
+		0F47263AA8414FC0B5DDE405 /* NikonPropertyWrite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonPropertyWrite.swift; sourceTree = "<group>"; };
+		A302465E9F43443D8A83AC17 /* NikonPropertyWriteQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonPropertyWriteQueue.swift; sourceTree = "<group>"; };
+		AE8209D4803F4D108C660D68 /* NikonSessionDial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonSessionDial.swift; sourceTree = "<group>"; };
+		467B075525E543B38827A375 /* NikonSessionEstablisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonSessionEstablisher.swift; sourceTree = "<group>"; };
 		C0DE00000000000000000017 /* NativeCameraConnectionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeCameraConnectionStore.swift; sourceTree = "<group>"; };
 		C0DE00000000000000000019 /* NativeCameraDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeCameraDiscovery.swift; sourceTree = "<group>"; };
 		C0DE00000000000000000025 /* LinkExperience.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkExperience.swift; sourceTree = "<group>"; };
@@ -312,6 +324,8 @@
 		MFFB00000000000000000001 /* MetalFeedFrameBaker.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MetalFeedFrameBaker.swift; sourceTree = "<group>"; };
 		TEST00000000000000000001 /* ExternalBetaReadinessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalBetaReadinessTests.swift; sourceTree = "<group>"; };
 		TEST00000000000000000091 /* ConnectionLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionLifecycleTests.swift; sourceTree = "<group>"; };
+		5ACCA8C77C7F4C718C77A149 /* NikonSessionEstablisherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonSessionEstablisherTests.swift; sourceTree = "<group>"; };
+		FCF008EB4B2D4E78B5FC5652 /* NikonPropertyWriteQueueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NikonPropertyWriteQueueTests.swift; sourceTree = "<group>"; };
 		TEST00000000000000000121 /* BackgroundLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundLifecycleTests.swift; sourceTree = "<group>"; };
 		TEST00000000000000000105 /* ShellAdoptionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellAdoptionTests.swift; sourceTree = "<group>"; };
 		TEST00000000000000000093 /* RelayRecordControlTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayRecordControlTests.swift; sourceTree = "<group>"; };
@@ -448,6 +462,8 @@
 				7C31B2E6A90D4F11B3C05A23 /* MediaTimecodeTests.swift */,
 				TEST00000000000000000001 /* ExternalBetaReadinessTests.swift */,
 				TEST00000000000000000091 /* ConnectionLifecycleTests.swift */,
+				5ACCA8C77C7F4C718C77A149 /* NikonSessionEstablisherTests.swift */,
+				FCF008EB4B2D4E78B5FC5652 /* NikonPropertyWriteQueueTests.swift */,
 				TEST00000000000000000121 /* BackgroundLifecycleTests.swift */,
 				TEST00000000000000000105 /* ShellAdoptionTests.swift */,
 				TEST00000000000000000093 /* RelayRecordControlTests.swift */,
@@ -519,6 +535,11 @@
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				DIAG00000000000000000001 /* AppDiagnostics.swift */,
 				C0DE00000000000000000002 /* NativeAppRoot.swift */,
+				0E1705DBD1584CF48CC01375 /* CameraPicker.swift */,
+				0F47263AA8414FC0B5DDE405 /* NikonPropertyWrite.swift */,
+				A302465E9F43443D8A83AC17 /* NikonPropertyWriteQueue.swift */,
+				AE8209D4803F4D108C660D68 /* NikonSessionDial.swift */,
+				467B075525E543B38827A375 /* NikonSessionEstablisher.swift */,
 				N02000000000000000000001 /* NikonCamerasFlow.swift */,
 				C1A000000000000000000001 /* NikonMediaCatalogAdapter.swift */,
 				C1B000000000000000000001 /* NikonMediaLibraryAdapter.swift */,
@@ -857,6 +878,8 @@
 				7C31B2E7A90D4F11B3C05A24 /* MediaTimecodeTests.swift in Sources */,
 				TEST00000000000000000002 /* ExternalBetaReadinessTests.swift in Sources */,
 				TEST00000000000000000090 /* ConnectionLifecycleTests.swift in Sources */,
+				3A1DC033FDFE459D8618A5FB /* NikonSessionEstablisherTests.swift in Sources */,
+				73F19A2FF1C94739ACA4963E /* NikonPropertyWriteQueueTests.swift in Sources */,
 				TEST00000000000000000120 /* BackgroundLifecycleTests.swift in Sources */,
 				TEST00000000000000000104 /* ShellAdoptionTests.swift in Sources */,
 				TEST00000000000000000092 /* RelayRecordControlTests.swift in Sources */,
@@ -897,6 +920,11 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				DIAG00000000000000000002 /* AppDiagnostics.swift in Sources */,
 				C0DE00000000000000000001 /* NativeAppRoot.swift in Sources */,
+				F7F3A8D5289C49F3B0751918 /* CameraPicker.swift in Sources */,
+				909CD4675BFF4580A989C6AB /* NikonPropertyWrite.swift in Sources */,
+				36B3A0A9CA2848DF9B5D2D4F /* NikonPropertyWriteQueue.swift in Sources */,
+				C0519438C8074E3CA6195733 /* NikonSessionDial.swift in Sources */,
+				62197C74767A4C2B8465BB25 /* NikonSessionEstablisher.swift in Sources */,
 				N02000000000000000000002 /* NikonCamerasFlow.swift in Sources */,
 				C1A000000000000000000002 /* NikonMediaCatalogAdapter.swift in Sources */,
 				C1B000000000000000000002 /* NikonMediaLibraryAdapter.swift in Sources */,

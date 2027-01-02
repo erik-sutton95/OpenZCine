@@ -1062,7 +1062,8 @@ import Testing
     }
 }
 
-private actor GroupedQueueTransport: CameraTransport {
+/// Shared simulated native gate for control-panel and property queue tests.
+actor GroupedQueueTransport: CameraTransport {
     enum Hold { case read, write, capture }
     nonisolated let kind = CameraTransportKind.usb
     private let establishment = LargeTransferTransport(operations: [
