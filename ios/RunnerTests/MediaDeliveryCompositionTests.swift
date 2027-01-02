@@ -55,19 +55,30 @@ final class MediaDeliveryCompositionTests: XCTestCase {
                     onClose: { closes += 1 }))
             let (window, originalKeyWindow) = try mount(host, size: size)
             defer { retire(window, restoring: originalKeyWindow) }
-            try await activate(identifier: "monitor.share.destination.nativeShare", in: host)
-            let back = try await element(identifier: "monitor.share.back", in: host, button: true)
-            XCTAssertTrue(contained(back, in: window))
+            let share = try await element(
+                identifier: "monitor.share.destination.nativeShare", in: host, button: true)
+            XCTAssertTrue(share.accessibilityTraits.contains(.selected))
+            XCTAssertFalse(share.accessibilityTraits.contains(.notEnabled))
+            let close = try await element(identifier: "monitor.share.close", in: host, button: true)
+            XCTAssertTrue(contained(close, in: window))
+            let details = try await element(
+                identifier: "monitor.share.details", in: host, button: true, scroll: true)
+            XCTAssertEqual(details.accessibilityValue, "Collapsed")
+            XCTAssertTrue(details.accessibilityActivate())
             let format = try await element(label: "MP4", in: host, button: true, scroll: true)
             XCTAssertTrue(format.accessibilityActivate())
             XCTAssertTrue(
                 HostedAccessibility.elements(in: host.view).contains {
                     $0.accessibilityLabel == "Include metadata"
                 })
-            let save = try await element(label: "Save to Photos", in: host, button: true)
+            let save = try await element(
+                label: "Save to Photos", identifier: "monitor.share.destination.saveToPhotos",
+                in: host, button: true, scroll: true)
             XCTAssertTrue(save.accessibilityActivate())
-            let begin = try await element(identifier: "monitor.share.begin", in: host, button: true)
+            let begin = try await element(
+                label: "Save to Photos", identifier: "monitor.share.begin", in: host, button: true)
             XCTAssertTrue(contained(begin, in: window))
+            XCTAssertFalse(begin.accessibilityTraits.contains(.notEnabled))
             capture(
                 host, "SIMULATED-actual-delivery-options-\(Int(size.width))x\(Int(size.height))")
             XCTAssertTrue(begin.accessibilityActivate())
@@ -87,9 +98,9 @@ final class MediaDeliveryCompositionTests: XCTestCase {
                 identifier: "monitor.share.begin", in: host, button: true)
             XCTAssertTrue(refused.accessibilityTraits.contains(.notEnabled))
             XCTAssertEqual(requests.count, 1)
-            try await activate(identifier: "monitor.share.back", in: host)
-            _ = try await element(
+            let unavailable = try await element(
                 identifier: "monitor.share.destination.nativeShare", in: host, button: true)
+            XCTAssertTrue(unavailable.accessibilityTraits.contains(.notEnabled))
             try await activate(identifier: "monitor.share.close", in: host)
             XCTAssertEqual(closes, 2)
             XCTAssertEqual(requests.count, 1)
@@ -254,7 +265,9 @@ final class MediaDeliveryCompositionTests: XCTestCase {
             })
         let originalKeyWindow = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(origin: .zero, size: size)
+        // A screen-sized landscape frame can snap back to the portrait scene on iOS 27.
+        window.bounds = CGRect(origin: .zero, size: size)
+        window.center = CGPoint(x: size.width / 2, y: size.height / 2)
         host.view.backgroundColor = UIColor(MonitorTheme.background)
         window.rootViewController = host
         window.makeKeyAndVisible()
@@ -306,7 +319,8 @@ final class MediaDeliveryCompositionTests: XCTestCase {
         while ContinuousClock.now < deadline {
             host.view.layoutIfNeeded()
             await Task.yield()
-            let matches = HostedAccessibility.elements(in: host.view).filter { object in
+            let elements = HostedAccessibility.elements(in: host.view)
+            let matches = elements.filter { object in
                 (label == nil || object.accessibilityLabel == label)
                     && (identifier == nil || publicIdentifier(of: object) == identifier)
                     && (!button || object.accessibilityTraits.contains(.button))
@@ -314,7 +328,19 @@ final class MediaDeliveryCompositionTests: XCTestCase {
                     && object.isAccessibilityElement
             }
             if matches.count == 1, let object = matches.first, let window = host.view.window {
-                if contained(object, in: window) {
+                // In landscape the destinations and file options scroll independently.
+                let frame = object.accessibilityFrame
+                if scroll,
+                    let viewport = elements.compactMap({ $0 as? UIScrollView }).first(where: {
+                        let bounds = $0.accessibilityFrame
+                        return $0.contentSize.height > $0.bounds.height
+                            && (bounds.minX...bounds.maxX).contains(frame.midX)
+                    }),
+                    !viewport.accessibilityFrame.contains(frame)
+                {
+                    viewport.scrollRectToVisible(
+                        viewport.convert(frame, from: nil), animated: false)
+                } else if contained(object, in: window) {
                     if let identifier {
                         let attachment = XCTAttachment(
                             string:
@@ -325,16 +351,6 @@ final class MediaDeliveryCompositionTests: XCTestCase {
                         add(attachment)
                     }
                     return object
-                }
-                if scroll,
-                    let viewport = HostedAccessibility.elements(in: host.view)
-                        .compactMap({ $0 as? UIScrollView })
-                        .first(where: {
-                            $0.contentSize.height > $0.bounds.height && !$0.isHidden
-                        })
-                {
-                    viewport.scrollRectToVisible(
-                        viewport.convert(object.accessibilityFrame, from: nil), animated: false)
                 }
             }
             try await Task.sleep(for: .milliseconds(20))

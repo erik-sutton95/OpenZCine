@@ -104,18 +104,12 @@ import os
                 admission: .init { admission.isCurrent() && self.account.isCurrent }),
             tokens: NikonFrameioCapturedTokens(account: account))
     }
-    /// The output name: the camera original, re-extended only when a LUT bake transcodes it.
+    /// File details and export use the same requested name. Without a LUT, MOV is the
+    /// preset, so only picking MP4 for a MOV clip changes the extension.
     func filename(_ clip: MediaClip, configuration: NikonDeliveryConfiguration) -> String {
-        MonitorDeliveryFileNaming.filename(
+        let name = MonitorDeliveryFileNaming.filename(
             original: clip.filename, configuration: configuration,
             formatExtension: configuration.exportFormat.rawValue)
-    }
-    /// Without a LUT only an MP4 picked for a MOV clip asks for another container: MOV is the
-    /// popup's preset, so an MP4 clip stays the camera's own file.
-    private func outputFilename(_ clip: MediaClip, configuration: NikonDeliveryConfiguration)
-        -> String
-    {
-        let name = filename(clip, configuration: configuration)
         guard configuration.exportFormat == .mp4,
             (name as NSString).pathExtension.lowercased() == "mov"
         else { return name }
@@ -130,8 +124,7 @@ import os
         guard admission.isCurrent(), let source = localURL(clip) else { throw CancellationError() }
         guard isCached(clip) else { throw MonitorClipDeliveryError.notCached(clip.filename) }
         if configuration.bakeLUT, cube == nil { throw MonitorClipDeliveryError.noLook }
-        let output = try exports.outputURL(
-            filename: outputFilename(clip, configuration: configuration))
+        let output = try exports.outputURL(filename: filename(clip, configuration: configuration))
         do {
             let exported = try await MonitorReaderWriterMediaExporter.export(
                 sourceURL: source, outputURL: output, format: configuration.exportFormat,

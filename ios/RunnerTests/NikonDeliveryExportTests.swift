@@ -100,9 +100,8 @@ import XCTest
                 at: original.deletingLastPathComponent(), withIntermediateDirectories: true)
             try await Self.writeSupportedMovie(to: original, as: type)
         }
-        let capture = try XCTUnwrap(
-            NikonMediaDeliveryCapture(
-                model: NativeAppModel(mediaClipStore: clips), clips: [mp4, mov]))
+        let model = NativeAppModel(mediaClipStore: clips)
+        let capture = try XCTUnwrap(NikonMediaDeliveryCapture(model: model, clips: [mp4, mov]))
         let exports = MonitorDeliveryExportStore(
             root: root.appendingPathComponent("delivery", isDirectory: true))
         var configuration = NikonDeliveryConfiguration(
@@ -116,11 +115,18 @@ import XCTest
             let original = try XCTUnwrap(capture.localURL(clip))
             XCTAssertEqual(try Data(contentsOf: shared), try Data(contentsOf: original))
         }
+        let single = try XCTUnwrap(NikonMediaDeliveryCapture(model: model, clips: [mov]))
+        let popup = try XCTUnwrap(model.deliveryPopup(single, coordinator: model.delivery))
+        let options = try XCTUnwrap(popup.model.clipExportOptions)
+        XCTAssertEqual(options.filename(configuration), mov.filename)
         configuration.exportFormat = .mp4
-        let picked = try await capture.export(
+        let picked = try await single.export(
             mov, configuration: configuration, store: exports, admission: .init { true },
             progress: { _ in })
         XCTAssertEqual(picked.lastPathComponent, "SIMULATED.mp4")
+        XCTAssertEqual(
+            options.filename(configuration), picked.lastPathComponent,
+            "File details must show the name of the requested MP4")
         let tracks = try await AVURLAsset(url: picked).loadTracks(withMediaType: .video)
         XCTAssertEqual(tracks.count, 1)
     }
